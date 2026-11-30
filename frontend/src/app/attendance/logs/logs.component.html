@@ -117,50 +117,57 @@
             </div>
           </div>
         </div>
-        <div class="justify-content-between dt-layout-table att-logs-table-area">
-          <!-- Top scrollbar — no need to scroll to bottom -->
+        <div class="att-logs-table-area">
+          <!-- Top horizontal scrollbar (always visible, no need to scroll down) -->
           <div class="att-scroll-top" #topScroll (scroll)="syncFromTop()">
             <div class="att-scroll-top__spacer" [style.width.px]="tableScrollWidth"></div>
           </div>
 
-          <div class="att-table-scroll" #tableScroll (scroll)="syncFromTable()">
-            <table class="datatables-basic table table-bordered dataTable dtr-column bg-white att-logs-table"
-              id="DataTables_Table_0" aria-describedby="DataTables_Table_0_info" #attTable>
-              <thead>
-                <tr role="row">
-                  <th class="att-sticky att-sticky--name">Employee</th>
-                  <th class="att-sticky att-sticky--code">Emp Code</th>
-                  <th *ngFor="let day of dayList" class="att-day-col">
-                    {{ day }}
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr *ngFor="let item of AttendanceMasterList">
-                  <td class="att-sticky att-sticky--name">
-                    {{ item.employee_name }}
-                  </td>
-                  <td class="att-sticky att-sticky--code">
-                    {{ item.empCode }}
-                  </td>
-                  <ng-container *ngFor="let day of dayList">
-                    <td class="att-day-col">
+          <div class="att-freeze">
+            <!-- Frozen left: Employee + Emp Code (header + body stay put) -->
+            <div class="att-freeze__left" #leftPane (scroll)="syncVerticalFromLeft()">
+              <table class="table table-bordered att-freeze__table att-freeze__table--left">
+                <thead>
+                  <tr>
+                    <th class="att-col-name">Employee</th>
+                    <th class="att-col-code">Emp Code</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr *ngFor="let item of AttendanceMasterList">
+                    <td class="att-col-name" [title]="item.employee_name">{{ item.employee_name }}</td>
+                    <td class="att-col-code">{{ item.empCode }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <!-- Scrollable right: day columns -->
+            <div class="att-freeze__right" #tableScroll (scroll)="onRightScroll()">
+              <table class="table table-bordered att-freeze__table att-freeze__table--right" #attTable>
+                <thead>
+                  <tr>
+                    <th *ngFor="let day of dayList" class="att-day-col">{{ day }}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr *ngFor="let item of AttendanceMasterList">
+                    <td *ngFor="let day of dayList" class="att-day-col">
                       <span [ngClass]="{
-                          'text-danger':item.dayTime[day] == 'A',
-                          'text-primary':item.dayTime[day]== 'WO',
-                          'text-success':item.dayTime[day] == 'H',
-                          'text-orange':item.dayTime[day] == 'L',
-                          'text-fh':item.dayTime[day] == 'FH',
-                          'text-info':item.dayTime[day] == 'SH',
+                          'text-danger': item.dayTime[day] == 'A',
+                          'text-primary': item.dayTime[day] == 'WO',
+                          'text-success': item.dayTime[day] == 'H',
+                          'text-orange': item.dayTime[day] == 'L',
+                          'text-fh': item.dayTime[day] == 'FH',
+                          'text-info': item.dayTime[day] == 'SH',
                         }">
                         {{ item.dayTime[day] || '--' }}
                       </span>
                     </td>
-                  </ng-container>
-                </tr>
-              </tbody>
-              <tfoot></tfoot>
-            </table>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
         <!-- Pagination & Info -->

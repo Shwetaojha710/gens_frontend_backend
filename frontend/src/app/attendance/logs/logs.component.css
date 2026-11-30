@@ -30,19 +30,20 @@
     justify-content: space-between !important;
 }
 
-/* ── Attendance logs sticky + dual scrollbar ── */
+/* ── Freeze-pane attendance logs ── */
 .att-logs-table-area {
   display: block;
   width: 100%;
-  padding: 0 0.75rem 0.5rem;
+  padding: 0 0.75rem 0.75rem;
 }
 
 .att-scroll-top {
   overflow-x: auto;
   overflow-y: hidden;
-  height: 14px;
-  margin-bottom: 2px;
+  height: 16px;
+  margin-bottom: 4px;
   border-radius: 4px;
+  background: #f8fafc;
 }
 
 .att-scroll-top__spacer {
@@ -50,17 +51,41 @@
   pointer-events: none;
 }
 
-.att-table-scroll {
-  overflow: auto;
+.att-freeze {
+  display: flex;
+  align-items: stretch;
   width: 100%;
-  max-width: 100%;
-  max-height: min(70vh, 620px);
+  max-height: min(70vh, 640px);
   border: 1px solid #e2e8f0;
   border-radius: 8px;
-  position: relative;
+  overflow: hidden;
+  background: #fff;
 }
 
-.att-logs-table {
+.att-freeze__left {
+  flex: 0 0 270px;
+  width: 270px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  border-right: 2px solid #cbd5e1;
+  background: #fff;
+  z-index: 2;
+  scrollbar-width: none; /* Firefox — vertical sync from right pane */
+}
+
+.att-freeze__left::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+}
+
+.att-freeze__right {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: auto;
+  background: #fff;
+}
+
+.att-freeze__table {
   margin-bottom: 0 !important;
   border-collapse: separate !important;
   border-spacing: 0;
@@ -68,140 +93,118 @@
   min-width: 100%;
 }
 
-/* Day headers stick to top while scrolling vertically */
-.att-logs-table thead th {
+.att-freeze__table--left {
+  width: 270px !important;
+  min-width: 270px !important;
+  table-layout: fixed;
+}
+
+.att-freeze__table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 3;
   font-size: 12px;
   font-weight: 700;
   white-space: nowrap;
-  background: #f8fafc !important;
-  vertical-align: middle;
-  border-bottom: 1px solid #e2e8f0;
-  position: sticky !important;
-  top: 0;
-  z-index: 6;
+  background: #f1f5f9 !important;
+  color: #334155;
+  border-bottom: 1px solid #e2e8f0 !important;
+  padding: 0.65rem 0.6rem !important;
+  height: 42px;
+  box-sizing: border-box;
 }
 
-.att-logs-table tbody td {
+.att-freeze__table tbody td {
   font-size: 12px;
   white-space: nowrap;
   vertical-align: middle;
   background: #fff;
+  padding: 0.5rem 0.6rem !important;
+  height: 40px;
+  box-sizing: border-box;
+  border-color: #e2e8f0 !important;
+}
+
+.att-freeze__table tbody tr:hover td {
+  background: #f8fafc !important;
+}
+
+.att-col-name {
+  width: 160px;
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 600;
+  color: #0f172a;
+}
+
+.att-col-code {
+  width: 110px;
+  max-width: 110px;
+  color: #475569;
 }
 
 .att-day-col {
-  width: 72px;
-  min-width: 72px;
-  max-width: 100px;
+  min-width: 88px;
+  width: 88px;
   text-align: center !important;
-  padding: 0.45rem 0.35rem !important;
-}
-
-/* Body: Employee + Emp Code freeze horizontally */
-.att-sticky {
-  position: sticky !important;
-  z-index: 4;
-  background: #fff !important;
-  box-shadow: 2px 0 4px rgba(15, 23, 42, 0.06);
-}
-
-.att-sticky--name {
-  left: 0 !important;
-  min-width: 160px;
-  max-width: 200px;
-  width: 160px;
-  padding-left: 0.75rem !important;
-  padding-right: 0.5rem !important;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.att-sticky--code {
-  left: 160px !important;
-  min-width: 110px;
-  max-width: 130px;
-  width: 110px;
-  padding-left: 0.5rem !important;
-  padding-right: 0.75rem !important;
-  border-right: 1px solid #e2e8f0 !important;
-}
-
-/*
-  Header Employee + Emp Code: freeze BOTH ways
-  (top while vertical scroll, left while horizontal scroll)
-*/
-.att-logs-table thead th.att-sticky {
-  position: sticky !important;
-  top: 0 !important;
-  z-index: 10 !important;
-  background: #f8fafc !important;
-  box-shadow: 2px 2px 4px rgba(15, 23, 42, 0.08);
-}
-
-.att-logs-table thead th.att-sticky--name {
-  left: 0 !important;
-}
-
-.att-logs-table thead th.att-sticky--code {
-  left: 160px !important;
-}
-
-tbody tr:hover .att-sticky {
-  background: #f1f5f9 !important;
-}
-
-tbody tr:hover td:not(.att-sticky) {
-  background: #f8fafc;
+  padding: 0.45rem 0.3rem !important;
 }
 
 /* Dark theme */
-:host-context(html.dark) .att-table-scroll,
-:host-context(html.dark-style) .att-table-scroll,
-:host-context([data-bs-theme='dark']) .att-table-scroll {
-  border-color: rgba(148, 163, 184, 0.18);
+:host-context(html.dark) .att-freeze,
+:host-context(html.dark-style) .att-freeze,
+:host-context([data-bs-theme='dark']) .att-freeze {
+  border-color: rgba(148, 163, 184, 0.2);
+  background: #0f172a;
 }
 
-:host-context(html.dark) .att-logs-table thead th,
-:host-context(html.dark-style) .att-logs-table thead th,
-:host-context([data-bs-theme='dark']) .att-logs-table thead th,
-:host-context(html.dark) thead .att-sticky,
-:host-context(html.dark-style) thead .att-sticky,
-:host-context([data-bs-theme='dark']) thead .att-sticky,
-:host-context(html.dark) thead .att-sticky--name,
-:host-context(html.dark-style) thead .att-sticky--name,
-:host-context([data-bs-theme='dark']) thead .att-sticky--name,
-:host-context(html.dark) thead .att-sticky--code,
-:host-context(html.dark-style) thead .att-sticky--code,
-:host-context([data-bs-theme='dark']) thead .att-sticky--code {
+:host-context(html.dark) .att-scroll-top,
+:host-context(html.dark-style) .att-scroll-top,
+:host-context([data-bs-theme='dark']) .att-scroll-top {
+  background: #1e293b;
+}
+
+:host-context(html.dark) .att-freeze__left,
+:host-context(html.dark-style) .att-freeze__left,
+:host-context([data-bs-theme='dark']) .att-freeze__left,
+:host-context(html.dark) .att-freeze__right,
+:host-context(html.dark-style) .att-freeze__right,
+:host-context([data-bs-theme='dark']) .att-freeze__right {
+  background: #0f172a;
+  border-right-color: rgba(148, 163, 184, 0.25);
+}
+
+:host-context(html.dark) .att-freeze__table thead th,
+:host-context(html.dark-style) .att-freeze__table thead th,
+:host-context([data-bs-theme='dark']) .att-freeze__table thead th {
   background: #1e293b !important;
   color: #cbd5e1;
   border-color: rgba(148, 163, 184, 0.14) !important;
 }
 
-:host-context(html.dark) .att-logs-table tbody td,
-:host-context(html.dark-style) .att-logs-table tbody td,
-:host-context([data-bs-theme='dark']) .att-logs-table tbody td,
-:host-context(html.dark) .att-sticky,
-:host-context(html.dark-style) .att-sticky,
-:host-context([data-bs-theme='dark']) .att-sticky {
+:host-context(html.dark) .att-freeze__table tbody td,
+:host-context(html.dark-style) .att-freeze__table tbody td,
+:host-context([data-bs-theme='dark']) .att-freeze__table tbody td {
   background: #0f172a !important;
   color: #e2e8f0;
   border-color: rgba(148, 163, 184, 0.1) !important;
 }
 
-:host-context(html.dark) tbody tr:hover .att-sticky,
-:host-context(html.dark-style) tbody tr:hover .att-sticky,
-:host-context([data-bs-theme='dark']) tbody tr:hover .att-sticky {
+:host-context(html.dark) .att-col-name,
+:host-context(html.dark-style) .att-col-name,
+:host-context([data-bs-theme='dark']) .att-col-name {
+  color: #f1f5f9;
+}
+
+:host-context(html.dark) .att-col-code,
+:host-context(html.dark-style) .att-col-code,
+:host-context([data-bs-theme='dark']) .att-col-code {
+  color: #94a3b8;
+}
+
+:host-context(html.dark) .att-freeze__table tbody tr:hover td,
+:host-context(html.dark-style) .att-freeze__table tbody tr:hover td,
+:host-context([data-bs-theme='dark']) .att-freeze__table tbody tr:hover td {
   background: #1e293b !important;
-}
-
-:host-context(html.dark) tbody tr:hover td:not(.att-sticky),
-:host-context(html.dark-style) tbody tr:hover td:not(.att-sticky),
-:host-context([data-bs-theme='dark']) tbody tr:hover td:not(.att-sticky) {
-  background: rgba(30, 41, 59, 0.85);
-}
-
-:host-context(html.dark) .att-sticky--code,
-:host-context(html.dark-style) .att-sticky--code,
-:host-context([data-bs-theme='dark']) .att-sticky--code {
-  border-right-color: rgba(148, 163, 184, 0.2) !important;
 }

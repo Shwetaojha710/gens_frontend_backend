@@ -25,6 +25,7 @@ import * as FileSaver from 'file-saver';
 export class LogsComponent implements AfterViewChecked {
   @ViewChild('topScroll') topScrollRef?: ElementRef<HTMLDivElement>;
   @ViewChild('tableScroll') tableScrollRef?: ElementRef<HTMLDivElement>;
+  @ViewChild('leftPane') leftPaneRef?: ElementRef<HTMLDivElement>;
   @ViewChild('attTable') attTableRef?: ElementRef<HTMLTableElement>;
 
   tableScrollWidth = 0;
@@ -62,30 +63,44 @@ export class LogsComponent implements AfterViewChecked {
     const w = table.scrollWidth;
     if (w && w !== this.lastMeasuredWidth) {
       this.lastMeasuredWidth = w;
-      // Defer to avoid ExpressionChangedAfterItHasBeenCheckedError
       Promise.resolve().then(() => {
         this.tableScrollWidth = w;
       });
     }
   }
 
+  /** Top scrollbar → right pane horizontal */
   syncFromTop(): void {
     if (this.syncingScroll) return;
     const top = this.topScrollRef?.nativeElement;
-    const table = this.tableScrollRef?.nativeElement;
-    if (!top || !table) return;
+    const right = this.tableScrollRef?.nativeElement;
+    if (!top || !right) return;
     this.syncingScroll = true;
-    table.scrollLeft = top.scrollLeft;
+    right.scrollLeft = top.scrollLeft;
     this.syncingScroll = false;
   }
 
-  syncFromTable(): void {
+  /** Right pane scroll → sync top bar (x) + left pane (y) */
+  onRightScroll(): void {
     if (this.syncingScroll) return;
     const top = this.topScrollRef?.nativeElement;
-    const table = this.tableScrollRef?.nativeElement;
-    if (!top || !table) return;
+    const right = this.tableScrollRef?.nativeElement;
+    const left = this.leftPaneRef?.nativeElement;
+    if (!right) return;
     this.syncingScroll = true;
-    top.scrollLeft = table.scrollLeft;
+    if (top) top.scrollLeft = right.scrollLeft;
+    if (left) left.scrollTop = right.scrollTop;
+    this.syncingScroll = false;
+  }
+
+  /** Left pane vertical → right pane */
+  syncVerticalFromLeft(): void {
+    if (this.syncingScroll) return;
+    const left = this.leftPaneRef?.nativeElement;
+    const right = this.tableScrollRef?.nativeElement;
+    if (!left || !right) return;
+    this.syncingScroll = true;
+    right.scrollTop = left.scrollTop;
     this.syncingScroll = false;
   }
   onItemsPerPageChange(event: any) {
