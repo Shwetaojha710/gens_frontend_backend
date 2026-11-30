@@ -67,6 +67,18 @@ GeneratedDocument.sync({ alter: false }).catch(err =>
   require('./app/models/as_event'),
   // Employee-wise week off roster
   require('./app/models/employeeWeekOffRoster'),
+  // WhatsApp AI Customer Relationship Agent
+  require('./app/models/ai_agent'),
+  require('./app/models/ai_agent_settings'),
+  require('./app/models/ai_agent_knowledge'),
+  require('./app/models/ai_agent_conversations'),
+  require('./app/models/ai_agent_messages'),
+  require('./app/models/ai_agent_memory'),
+  require('./app/models/ai_agent_intents'),
+  require('./app/models/ai_agent_leads'),
+  require('./app/models/ai_agent_actions'),
+  require('./app/models/ai_agent_handover'),
+  require('./app/models/ai_agent_demo_slots'),
 ].forEach((model) =>
   model.sync({ alter: false }).catch(err =>
     console.error(`${model.getTableName()} sync error:`, err)
@@ -103,12 +115,22 @@ app.use(cors({
 
 
 
-app.use(bodyParser.json({ limit: '100mb' }));
+// Capture raw body for WhatsApp webhook signature verification (X-Hub-Signature-256)
+app.use(bodyParser.json({
+  limit: '100mb',
+  verify: (req, res, buf) => {
+    if (req.originalUrl && req.originalUrl.includes('/whatsapp/webhook')) {
+      req.rawBody = buf;
+    }
+  },
+}));
+
 app.use(bodyParser.urlencoded({ limit: '100mb', extended: true }));
 
 
 app.use(express.static(path.join(__dirname, 'upload')));
 app.use('/upload', express.static(path.join(__dirname, 'upload')));
+
 
 // Employee face / profile photos (attendance facedata)
 try {
@@ -126,8 +148,13 @@ app.use((req, res, next) => {
 });
 
 
+// Mount under /api for local/direct access (http://host:3002/api/...).
+// Also mount at / because production nginx typically proxies
+// https://domain/api/X → http://node/X (strips the /api prefix).
 readdirSync('./app/routes').forEach((route) => {
-  app.use('/api', require('./app/routes/' + route));
+  const router = require('./app/routes/' + route);
+  app.use('/api', router);
+  app.use('/', router);
 });
 app.use("/uploads", express.static(path.join(__dirname, "uploads")));
 
@@ -143,4 +170,7 @@ app.get("/download/:file", (req, res) => {
   });
 });
 
+
 app.listen(port, () => console.log(`Server running on port ${port}`));
+
+
