@@ -1,4 +1,4 @@
-import { Component, ViewChild } from '@angular/core';
+import { Component, HostListener, ViewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { EmployeeService } from '../../services/employee.service';
 import { CommonModule } from '@angular/common';
@@ -22,6 +22,9 @@ export class JoiningComponent {
   @ViewChild(SearchPaginationComponent) searchPaginationRef?: SearchPaginationComponent;
   notyf: Notyf
   maxDate: any
+  openActionMenuId: string | number | null = null;
+  actionMenuStyle: { top: string; left: string } | null = null;
+
   constructor(public dataService: DataService, private employeeService: EmployeeService, private master: MasterService, public statusService: StatusService, private router: Router,) {
     this.notyf = new Notyf();
     const today = new Date();
@@ -30,7 +33,82 @@ export class JoiningComponent {
     const day = today.getDate().toString().padStart(2, '0');
     this.maxDate = `${year}-${month}-${day}`;
   }
-  shift: any = [{ value: 'Day', label: 'Day' }, { value: 'Afternoon', label: 'Afternoon' }, { value: 'Night', label: 'Night' }]
+
+  toggleActionMenu(itemId: string | number, event: Event): void {
+    event.stopPropagation();
+    if (this.openActionMenuId === itemId) {
+      this.closeActionMenu();
+      return;
+    }
+    const btn = event.currentTarget as HTMLElement | null;
+    const rect = btn?.getBoundingClientRect();
+    const menuWidth = 260;
+    const pad = 8;
+    let left = (rect?.right ?? 0) - menuWidth;
+    let top = (rect?.bottom ?? 0) + 4;
+    if (left < pad) left = pad;
+    if (left + menuWidth > window.innerWidth - pad) {
+      left = window.innerWidth - menuWidth - pad;
+    }
+    if (top + 320 > window.innerHeight - pad) {
+      top = Math.max(pad, (rect?.top ?? 0) - 4 - 280);
+    }
+    this.actionMenuStyle = { top: `${top}px`, left: `${left}px` };
+    this.openActionMenuId = itemId;
+  }
+
+  closeActionMenu(): void {
+    this.openActionMenuId = null;
+    this.actionMenuStyle = null;
+  }
+
+  @HostListener('document:click')
+  handleDocumentClick(): void {
+    this.closeActionMenu();
+  }
+
+  @HostListener('window:scroll')
+  @HostListener('window:resize')
+  handleViewportChange(): void {
+    if (this.openActionMenuId != null) this.closeActionMenu();
+  }
+
+  runAction(item: any, action: string): void {
+    this.closeActionMenu();
+    switch (action) {
+      case 'attendanceAllTime':
+        this.enableDisableLoc(item, 'attendanceAllTime');
+        break;
+      case 'attendance':
+        this.enableDisableLoc(item, 'attendance');
+        break;
+      case 'location':
+        this.enableDisableLoc(item, 'location');
+        break;
+      case 'view':
+        this.view(item);
+        break;
+      case 'assignBranches':
+        this.openAssignBranches(item);
+        break;
+      case 'update':
+        this.update(item);
+        break;
+      case 'delete':
+        this.delete(item);
+        break;
+    }
+  }
+  // shift: any = [{ value: 'Day', label: 'Day' }, { value: 'Afternoon', label: 'Afternoon' }, { value: 'Night', label: 'Night' }]
+
+  shift: any = [];
+  // Employee-wise week off (blank = use shift week off)
+  weekDays: any = [
+    { value: 'Monday', label: 'Monday' }, { value: 'Tuesday', label: 'Tuesday' },
+    { value: 'Wednesday', label: 'Wednesday' }, { value: 'Thursday', label: 'Thursday' },
+    { value: 'Friday', label: 'Friday' }, { value: 'Saturday', label: 'Saturday' },
+    { value: 'Sunday', label: 'Sunday' }
+  ]
   role: any = [
     { value: 'director', label: 'Director' },
     { value: 'manager', label: 'Manager' },
@@ -59,8 +137,35 @@ export class JoiningComponent {
     await this.getEmploymentTypes();
     await this.DepartmentDD()
     await this.applyFilters()
-    await this. getBranchDD()
+    await this.getBranchDD()
+    await this.loadShifts()
     this.baseurl = this.master.getBaseUrl();
+  }
+
+  /** Load unique shift names from Shift Master for the joining form dropdown */
+  loadShifts() {
+    this.shift = [];
+    this.master.getshifts().subscribe({
+      next: (data: any) => {
+        if (data?.status === true) {
+          const rows = Array.isArray(data.data) ? data.data : [];
+          // getShift returns grouped: [{ shift: 'Day', shifts: [...] }, ...]
+          this.shift = rows
+            .map((g: any) => {
+              const name = (g?.shift ?? g?.value ?? g?.label ?? '').toString().trim();
+              return name ? { value: name, label: name } : null;
+            })
+            .filter(Boolean);
+        } else if (data?.status === 'expired') {
+          this.router.navigate(['login']);
+        } else {
+          this.notyf.error(data?.message || 'Unable to load shifts');
+        }
+      },
+      error: () => {
+        this.notyf.error('Unable to load shifts');
+      },
+    });
   }
 
   pageSize = 10;

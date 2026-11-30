@@ -1,5 +1,6 @@
 const { Op, Sequelize, fn, where, col, literal } = require("sequelize");
 const Helper = require("../../helper/helper");
+const WeekOff = require("../../helper/weekOff");
 const attendance = require("../../models/attendance");
 const attendanceSetting = require("../../models/attendanceSetting");
 const deduction = require("../../models/deductions");
@@ -26,6 +27,7 @@ const reimbursement = require("../../models/reimbursement");
 const comp_off = require("../../models/comp_off");
 const leave_application = require("../../models/leave_application");
 const { writeAudit, toPlain } = require("../../helper/auditLog");
+const { isWorkflowClaim } = require("../../helper/expense");
 
 exports.attendanceMaster = async (req, res) => {
   const {
@@ -263,7 +265,7 @@ exports.getMonthlyAttendance = async (req, res) => {
           ["lastName", "ASC"],
         ],
 
-        attributes: ["id", "firstName", "lastName", "shift_id", "empCode"],
+        attributes: ["id", "firstName", "lastName", "shift_id", "empCode", "week_off_days"],
         raw: true,
       });
 
@@ -271,12 +273,28 @@ exports.getMonthlyAttendance = async (req, res) => {
         where: {
           tenantId,
           branchId,
-          check_in_time: {
-            [Op.between]: [
-              startDate.format("YYYY-MM-DD 00:00:00"),
-              endDate.format("YYYY-MM-DD 23:59:59"),
-            ],
-          },
+          [Op.or]: [
+            {
+              date: {
+                [Op.between]: [
+                  startDate.format("YYYY-MM-DD"),
+                  endDate.format("YYYY-MM-DD"),
+                ],
+              },
+            },
+            {
+              month: Number(month),
+              year: Number(year),
+            },
+            {
+              check_in_time: {
+                [Op.between]: [
+                  startDate.format("YYYY-MM-DD 00:00:00"),
+                  endDate.format("YYYY-MM-DD 23:59:59"),
+                ],
+              },
+            },
+          ],
         },
         raw: true,
       });
@@ -291,7 +309,7 @@ exports.getMonthlyAttendance = async (req, res) => {
             [Op.lte]: monthEnd,
           },
         },
-        attributes: ["id", "firstName", "lastName", "shift_id", "empCode"],
+        attributes: ["id", "firstName", "lastName", "shift_id", "empCode", "week_off_days"],
         raw: true,
       });
 
@@ -305,12 +323,28 @@ exports.getMonthlyAttendance = async (req, res) => {
           employeeId: emp_id,
           tenantId,
           branchId,
-          check_in_time: {
-            [Op.between]: [
-              startDate.format("YYYY-MM-DD 00:00:00"),
-              endDate.format("YYYY-MM-DD 23:59:59"),
-            ],
-          },
+          [Op.or]: [
+            {
+              date: {
+                [Op.between]: [
+                  startDate.format("YYYY-MM-DD"),
+                  endDate.format("YYYY-MM-DD"),
+                ],
+              },
+            },
+            {
+              month: Number(month),
+              year: Number(year),
+            },
+            {
+              check_in_time: {
+                [Op.between]: [
+                  startDate.format("YYYY-MM-DD 00:00:00"),
+                  endDate.format("YYYY-MM-DD 23:59:59"),
+                ],
+              },
+            },
+          ],
         },
         raw: true,
       });
@@ -323,11 +357,23 @@ exports.getMonthlyAttendance = async (req, res) => {
     const groupedRecords = {};
 
     records.forEach((r) => {
-      const day = moment(r.check_in_time).date();
+      const isWeekOffMarker = r.check_in_time === "WEEK_OFF" || r.check_in_time === "WO";
+      let day = null;
+      if (r.date) {
+        day = moment(r.date).date();
+      } else if (r.check_in_time && !isWeekOffMarker) {
+        const parsed = moment(r.check_in_time);
+        if (parsed.isValid()) day = parsed.date();
+      }
+      if (!day) return;
+
       if (!groupedRecords[r.employeeId]) groupedRecords[r.employeeId] = {};
       groupedRecords[r.employeeId][day] = {
-        checkIn: r.check_in_time,
+        checkIn: isWeekOffMarker ? null : r.check_in_time,
         checkOut: r.check_out_time,
+        isWeekOff: isWeekOffMarker,
+        isPresent: !!r.is_present,
+        hasRecord: true,
       };
     });
 
@@ -389,6 +435,14 @@ exports.getMonthlyAttendance = async (req, res) => {
 
     const finalResult = [];
 
+    // Employee-wise week off overrides (fixed days + roster)
+    const weekOffRosterMap = await WeekOff.loadRosterMap({
+      tenantId,
+      employeeIds: employees.map((e) => e.id),
+      from: moment(`${year}-${month}-01`, "YYYY-MM-DD").startOf("month"),
+      to: moment(`${year}-${month}-01`, "YYYY-MM-DD").endOf("month"),
+    });
+
     for (const emp of employees) {
       const recordMap = groupedRecords[emp.id] || {};
       const empLeaveMap = leaveMap[emp.id] || {};
@@ -418,10 +472,15 @@ exports.getMonthlyAttendance = async (req, res) => {
 
         let status = "Absent";
 
-        if (entry) {
+        if (entry?.isWeekOff) {
+          status = "Week Off";
+        } else if (entry?.checkIn || entry?.checkOut) {
           status = "Present";
+        } else if (entry?.hasRecord) {
+          // Explicit Absent uploaded (no check-in / check-out)
+          status = "Absent";
         } else {
-          // priority logic
+          // priority logic when no uploaded attendance row
 
           if (holidayMap[i]) {
             status = "Holiday";
@@ -432,7 +491,14 @@ exports.getMonthlyAttendance = async (req, res) => {
             else if (leave.duration_type === "second_half")
               status = "Second Half";
             else status = "On Leave";
-          } else if (weekOffDays.includes(dayName)) {
+          } else if (
+            WeekOff.resolveWeekOff({
+              emp,
+              date: currentDate,
+              shiftIsWeekOff: weekOffDays.includes(dayName),
+              rosterMap: weekOffRosterMap,
+            })
+          ) {
             status = "Week Off";
           } else {
             status = "Absent";
@@ -744,13 +810,13 @@ exports.getLateAttendance = async (req, res) => {
     if (emp_id == "All" || emp_id == "all") {
       employees = await empPersonal.findAll({
         where: { tenantId, branchId },
-        attributes: ["id", "firstName", "lastName", "shift_id", "empCode"],
+        attributes: ["id", "firstName", "lastName", "shift_id", "empCode", "week_off_days"],
         raw: true,
       });
     } else {
       const emp = await empPersonal.findOne({
         where: { id: emp_id, tenantId, branchId },
-        attributes: ["id", "firstName", "lastName", "shift_id", "empCode"],
+        attributes: ["id", "firstName", "lastName", "shift_id", "empCode", "week_off_days"],
         raw: true,
       });
       if (!emp)
@@ -787,6 +853,12 @@ exports.getLateAttendance = async (req, res) => {
 
     const finalLateData = [];
     let status;
+    const weekOffRosterMap = await WeekOff.loadRosterMap({
+      tenantId,
+      employeeIds: employees.map((e) => e.id),
+      from: startDate,
+      to: endDate,
+    });
     for (const emp of employees) {
       const empRecords = attendanceRecords.filter(
         (r) => r.employeeId == emp.id,
@@ -800,6 +872,8 @@ exports.getLateAttendance = async (req, res) => {
             "day_of_week",
             "is_week_off",
             "startTime",
+            "endTime",
+            "status",
             "shift",
           ],
           raw: true,
@@ -809,10 +883,17 @@ exports.getLateAttendance = async (req, res) => {
         const dayName = checkInTime.format("dddd");
         shiftMap = shiftMap.filter((item) => item.shift == emp?.shift_id);
 
-        const empShift = shiftMap.find(
-          (s) => s.day_of_week == dayName && !s.is_week_off,
-        );
-        if (!empShift) continue;
+        // Employee-wise week off: unchanged row when no override
+        const empShift = WeekOff.effectiveShiftRow({
+          emp,
+          date: checkInTime,
+          shiftRow:
+            shiftMap.find((s) => s.day_of_week == dayName && !s.is_week_off) ||
+            null,
+          shiftRows: shiftMap,
+          rosterMap: weekOffRosterMap,
+        });
+        if (!empShift || empShift.is_week_off) continue;
 
         const shiftStart = moment(
           `${checkInTime.format("YYYY-MM-DD")} ${empShift.startTime}`,
@@ -938,17 +1019,32 @@ exports.getDateWiseAttendance = async (req, res) => {
 
     let employees = [];
     let records = [];
+    // Null joiningDate must still appear (common for new companies / incomplete profiles).
+    // Pending self-registration is excluded — only real employees.
+    const employeeListWhere = {
+      tenantId,
+      branchId,
+      status: "active",
+      [Op.and]: [
+        {
+          [Op.or]: [
+            { joiningDate: { [Op.is]: null } },
+            { joiningDate: { [Op.lte]: monthEnd } },
+          ],
+        },
+        {
+          [Op.or]: [
+            { emp_status: { [Op.is]: null } },
+            { emp_status: "approved" },
+          ],
+        },
+      ],
+    };
+
     if (emp_id == "All" || emp_id == "all") {
       employees = await empPersonal.findAll({
-        where: {
-          tenantId,
-          branchId,
-          status: "active",
-          joiningDate: { [Op.lte]: monthEnd },
-          // rejected self-registration requests are not employees
-          [Op.or]: [{ emp_status: { [Op.is]: null } }, { emp_status: { [Op.ne]: "rejected" } }],
-        },
-        attributes: ["id", "firstName", "lastName", "shift_id"],
+        where: employeeListWhere,
+        attributes: ["id", "firstName", "lastName", "shift_id", "week_off_days"],
         order: [
           ["firstName", "ASC"],
           ["lastName", "ASC"],
@@ -977,14 +1073,39 @@ exports.getDateWiseAttendance = async (req, res) => {
       const emp = await empPersonal.findOne({
         where: {
           id: emp_id,
-          tenantId,
-          branchId,
-          joiningDate: { [Op.lte]: monthEnd },
+          ...employeeListWhere,
         },
-        attributes: ["id", "firstName", "lastName", "shift_id"],
+        attributes: ["id", "firstName", "lastName", "shift_id", "week_off_days"],
         raw: true,
       });
       if (!emp) {
+        // Distinguish missing vs not yet eligible (pending / future join)
+        const anyEmp = await empPersonal.findOne({
+          where: { id: emp_id, tenantId },
+          attributes: ["id", "branchId", "status", "emp_status", "joiningDate"],
+          raw: true,
+        });
+        if (!anyEmp) {
+          return Helper.response(false, "Employee not found", [], res, 404);
+        }
+        if (String(anyEmp.branchId) !== String(branchId)) {
+          return Helper.response(
+            false,
+            "Employee not found in the selected branch",
+            [],
+            res,
+            404,
+          );
+        }
+        if (String(anyEmp.emp_status || "").toLowerCase() === "pending") {
+          return Helper.response(
+            false,
+            "Employee is still pending approval",
+            [],
+            res,
+            404,
+          );
+        }
         return Helper.response(false, "Employee not found", [], res, 404);
       }
 
@@ -1010,6 +1131,16 @@ exports.getDateWiseAttendance = async (req, res) => {
       });
     }
 
+    if (!employees.length) {
+      return Helper.response(
+        true,
+        "No active approved employees found for this branch. Add or approve employees first.",
+        [],
+        res,
+        200,
+      );
+    }
+
     const shiftIds = [
       ...new Set(employees.map((e) => e.shift_id).filter(Boolean)),
     ];
@@ -1020,10 +1151,12 @@ exports.getDateWiseAttendance = async (req, res) => {
           where: {
             tenantId,
             branchId,
-            status: "active",
             ...(shiftIds.length ? { shift: { [Op.in]: shiftIds } } : {}),
+            // Week-off days are often saved as status=inactive + is_week_off=true.
+            // Include those or Sunday/Saturday never become WO.
+            [Op.or]: [{ status: "active" }, { is_week_off: true }],
           },
-          attributes: ["shift", "day_of_week", "is_week_off"],
+          attributes: ["shift", "day_of_week", "is_week_off", "status"],
           raw: true,
         }),
         holiday.findAll({
@@ -1101,31 +1234,59 @@ exports.getDateWiseAttendance = async (req, res) => {
       });
     }
 
+    const isWeekOffFlag = (v) =>
+      v === true || v === 1 || v === "1" || String(v).toLowerCase() === "true";
+
     const weekOffByShift = new Map();
     for (const s of shiftMap || []) {
-      if (!s.is_week_off) continue;
+      if (!isWeekOffFlag(s.is_week_off)) continue;
+      const dayKey = String(s.day_of_week || "").trim().toLowerCase();
+      if (!dayKey) continue;
       if (!weekOffByShift.has(s.shift)) weekOffByShift.set(s.shift, new Set());
-      weekOffByShift.get(s.shift).add(s.day_of_week);
+      weekOffByShift.get(s.shift).add(dayKey);
     }
     // Fallback: any week-off day across branch shifts
     const allWeekOffDays = new Set(
-      (shiftMap || []).filter((s) => s.is_week_off).map((s) => s.day_of_week),
+      (shiftMap || [])
+        .filter((s) => isWeekOffFlag(s.is_week_off))
+        .map((s) => String(s.day_of_week || "").trim().toLowerCase())
+        .filter(Boolean),
     );
 
     const groupedRecords = {};
     records.forEach((r) => {
+      const isWoMarker =
+        r.check_in_time === "WEEK_OFF" || r.check_in_time === "WO";
       const dateKey = r.date
         ? moment(r.date).format("YYYY-MM-DD")
-        : moment(r.check_in_time).format("YYYY-MM-DD");
+        : !isWoMarker && r.check_in_time
+          ? moment(r.check_in_time).format("YYYY-MM-DD")
+          : null;
+      if (!dateKey || dateKey === "Invalid date") return;
       if (!groupedRecords[r.employeeId]) groupedRecords[r.employeeId] = {};
+      const hasRealPunch =
+        !isWoMarker &&
+        !!(r.check_in_time && String(r.check_in_time).match(/^\d{4}-\d{2}-\d{2}/));
       groupedRecords[r.employeeId][dateKey] = {
         id: r.id,
-        checkIn: r.check_in_time || null,
+        checkIn: isWoMarker ? null : r.check_in_time || null,
         checkOut: r.check_out_time || null,
-        // Marked present (e.g. by admin) or checked in — same rule as the dashboard
-        isPresent: !!r.is_present || !!r.check_in_time,
-        status: r.check_in_time || r.is_present ? "Present" : "Absent",
+        isWeekOff: isWoMarker,
+        // Marked present or real check-in — never treat WEEK_OFF marker as Present
+        isPresent: !!r.is_present || hasRealPunch,
+        status: isWoMarker
+          ? "Week Off"
+          : hasRealPunch || r.is_present
+            ? "Present"
+            : "Absent",
       };
+    });
+
+    const weekOffRosterMap = await WeekOff.loadRosterMap({
+      tenantId,
+      employeeIds: employees.map((e) => e.id),
+      from: start,
+      to: end,
     });
 
     for (const emp of employees) {
@@ -1137,7 +1298,7 @@ exports.getDateWiseAttendance = async (req, res) => {
       let currentDate = start.clone();
       while (currentDate.isSameOrBefore(end)) {
         const dateStr = currentDate.format("YYYY-MM-DD");
-        const dayName = currentDate.format("dddd");
+        const dayName = currentDate.format("dddd").toLowerCase();
         const entry = recordMap[dateStr];
         const hol = holidayMap.get(dateStr);
         const leaveData = empLeaves.find(
@@ -1146,19 +1307,23 @@ exports.getDateWiseAttendance = async (req, res) => {
             moment(l.toDate).format("YYYY-MM-DD") >= dateStr,
         );
         const leaveStatus = resolveLeaveStatus(leaveData, dateStr);
+        const isShiftWeekOff = WeekOff.resolveWeekOff({
+          emp,
+          date: dateStr,
+          shiftIsWeekOff: empWeekOff.has(dayName),
+          rosterMap: weekOffRosterMap,
+        });
 
+        // Present (real punch) > Week Off > Holiday > Leave > Absent
         let status = "Absent";
-        // Leave first (First Half / Second Half / Full Day Leave)
-        if (leaveStatus) {
-          status = leaveStatus;
-        } else if (entry?.isPresent) {
+        if (entry?.isPresent && !entry?.isWeekOff) {
           status = "Present";
+        } else if (entry?.isWeekOff || isShiftWeekOff) {
+          status = "Week Off";
         } else if (hol) {
           status = hol.statusLabel; // Restricted Holiday | Gazetted Holiday
-        } else if (empWeekOff.has(dayName)) {
-          status = "Week Off";
-        } else {
-          status = "Absent";
+        } else if (leaveStatus) {
+          status = leaveStatus;
         }
 
         data.push({
@@ -1575,7 +1740,7 @@ exports.updateempattendance = async (req, res) => {
 };
 
 exports.addAttendance = async (req, res) => {
-  const { empCode, check_in_time, date } = req.body;
+  const { empCode, check_in_time, date, eventType } = req.body;
   const tenantId = req.users?.tenantId;
   const branchId = req.users && req.users.branchId;
 
@@ -1595,63 +1760,28 @@ exports.addAttendance = async (req, res) => {
       );
     }
 
-    const employeedetails = await empPersonal.findOne({
-      where: { empCode, tenantId, branchId, status: "active" },
-      attributes: ["id"],
+    const { recordAttendancePunch } = require("../../helper/attendancePunch");
+    const result = await recordAttendancePunch({
+      tenantId,
+      branchId,
+      empCode,
+      datetime: check_in_time,
+      date,
+      ip_address: Helper.getIpAddress(req),
+      imageFilename: req.files?.[0]?.filename || null,
+      eventType: eventType || "auto",
+      actorId: req.users?.id,
     });
 
-    if (!employeedetails) {
-      return Helper.response(false, "Employee not found", [], res, 404);
-    }
-
-    const employeeId = employeedetails.id;
-    const ip_address = Helper.getIpAddress(req);
-
-    let existingAttendance = await attendance.findOne({
-      where: { employeeId, date, tenantId, branchId },
-    });
-
-    if (existingAttendance) {
-      await existingAttendance.update({
-        check_out_time: check_in_time || existingAttendance.check_out_time,
-        is_present: true,
-        ip_address,
-        branchId,
-        updatedBy: req.users?.id,
-      });
-
-      return Helper.response(
-        true,
-        "Attendance updated successfully (Check-out)",
-        existingAttendance,
-        res,
-        200,
-      );
-    } else {
-      const createAttendance = await attendance.create({
-        employeeId,
-        tenantId,
-        check_in_time,
-        is_present: true,
-        date,
-        ip_address,
-        branchId,
-        createdBy: req.users?.id,
-        month: new Date(check_in_time).getMonth() + 1,
-        year: new Date(check_in_time).getFullYear(),
-      });
-
-      return Helper.response(
-        true,
-        "Attendance added successfully (Check-in)",
-        createAttendance,
-        res,
-        200,
-      );
-    }
+    const msg =
+      result.action === "check_out"
+        ? "Attendance updated successfully (Check-out)"
+        : "Attendance added successfully (Check-in)";
+    return Helper.response(true, msg, result.record, res, 200);
   } catch (error) {
     console.error("Error adding/updating attendance:", error);
-    return Helper.response(false, error?.message, null, res, 500);
+    const code = error.message === "Employee not found" ? 404 : 500;
+    return Helper.response(false, error?.message, null, res, code);
   }
 };
 
@@ -2165,7 +2295,7 @@ exports.downloadAttendance = async (req, res) => {
 
     const employees = await empPersonal.findAll({
       where: { tenantId, status: "active", branchId },
-      attributes: ["id", "firstName", "lastName", "empCode", "shift_id"],
+      attributes: ["id", "firstName", "lastName", "empCode", "shift_id", "week_off_days"],
       raw: true,
       order: [["firstName", "ASC"]],
     });
@@ -2197,9 +2327,16 @@ exports.downloadAttendance = async (req, res) => {
     attendances.forEach((att) => {
       if (!attendanceMap[att.employeeId]) attendanceMap[att.employeeId] = {};
 
-      const day = moment(att.date).date();
+      const day = att.date
+        ? moment(att.date).date()
+        : att.check_in_time && att.check_in_time !== "WEEK_OFF" && att.check_in_time !== "WO"
+          ? moment(att.check_in_time).date()
+          : null;
+      if (!day) return;
 
-      if (att.check_in_time || att.check_out_time) {
+      if (att.check_in_time === "WEEK_OFF" || att.check_in_time === "WO") {
+        attendanceMap[att.employeeId][day] = "WO";
+      } else if (att.check_in_time || att.check_out_time) {
         let checkIn = att.check_in_time
           ? moment(att.check_in_time).format("HH:mm")
           : "";
@@ -2213,10 +2350,18 @@ exports.downloadAttendance = async (req, res) => {
         if (checkIn == "Invalid date") {
           checkIn = "00:00";
         }
-        // console.log(checkIn,checkOut);
 
         attendanceMap[att.employeeId][day] = `${checkIn} ${checkOut}`;
+      } else if (att.is_present === false) {
+        attendanceMap[att.employeeId][day] = "A";
       }
+    });
+
+    const weekOffRosterMap = await WeekOff.loadRosterMap({
+      tenantId,
+      employeeIds: employees.map((e) => e.id),
+      from: moment(`${year}-${month}-01`, "YYYY-MM-DD").startOf("month"),
+      to: moment(`${year}-${month}-01`, "YYYY-MM-DD").endOf("month"),
     });
 
     /* ================= BUILD EXCEL ================= */
@@ -2246,7 +2391,14 @@ exports.downloadAttendance = async (req, res) => {
         // Check week off from shift table
         const shiftDay = shiftMap?.[emp.shift_id]?.[dayName];
 
-        if (shiftDay && shiftDay.is_week_off) {
+        if (
+          WeekOff.resolveWeekOff({
+            emp,
+            date,
+            shiftIsWeekOff: !!(shiftDay && shiftDay.is_week_off),
+            rosterMap: weekOffRosterMap,
+          })
+        ) {
           value = "WO";
         }
 
@@ -2650,17 +2802,20 @@ exports.uploadAttendance = async (req, res) => {
 
       // 🔁 Loop dates
       for (let d = 0; d < dateColumns.length; d++) {
-        const day = dateColumns[d];
-        const value = row[d + 2];
+        const day = parseInt(dateColumns[d], 10);
+        const rawValue = row[d + 2];
 
-        if (!day || !value) continue;
-        if (value === "WO") continue; // skip weekly off
+        if (!day || rawValue === undefined || rawValue === null || rawValue === "") continue;
+
+        const normalized = String(rawValue).trim().toUpperCase().replace(/\s+/g, " ");
+        const isWO = ["WO", "WEEK OFF", "WEEKOFF", "W/OFF", "WEEK-OFF"].includes(normalized);
+        const isAbsent = ["A", "ABSENT", "AB"].includes(normalized);
 
         const dateStr = `${year}-${String(month).padStart(2, "0")}-${String(
           day,
         ).padStart(2, "0")}`;
 
-        // ✅ collect delete condition
+        // Always clear existing row for this day (including WO / Absent overrides)
         deleteConditions.push({
           tenantId,
           branchId,
@@ -2672,10 +2827,17 @@ exports.uploadAttendance = async (req, res) => {
         let checkOut = null;
         let isPresent = false;
 
-        if (value == "A") {
+        if (isWO) {
+          // Marker so Attendance Logs can show WO even when shift master differs
+          checkIn = "WEEK_OFF";
+          checkOut = null;
+          isPresent = false;
+        } else if (isAbsent) {
+          checkIn = null;
+          checkOut = null;
           isPresent = false;
         } else {
-          const parts = value.split(" ");
+          const parts = String(rawValue).trim().split(/\s+/);
 
           if (parts.length >= 2) {
             const checkInTime = parts[0];
@@ -2688,6 +2850,9 @@ exports.uploadAttendance = async (req, res) => {
               checkOutTime == "00:00" ? null : `${dateStr} ${checkOutTime}`;
 
             isPresent = true;
+          } else {
+            // Unrecognized cell — skip insert but still deleted stale row above
+            continue;
           }
         }
 
@@ -2708,7 +2873,7 @@ exports.uploadAttendance = async (req, res) => {
       }
     }
 
-    if (!bulkData.length) {
+    if (!bulkData.length && !deleteConditions.length) {
       return Helper.response(
         false,
         "No valid attendance records found in Excel",
@@ -2722,16 +2887,21 @@ exports.uploadAttendance = async (req, res) => {
     const transaction = await sequelize.transaction();
 
     try {
-      await attendance.destroy(
-        {
+      // Chunk OR deletes to avoid Postgres "out of shared memory" / lock pressure
+      const DELETE_CHUNK = 100;
+      for (let i = 0; i < deleteConditions.length; i += DELETE_CHUNK) {
+        const chunk = deleteConditions.slice(i, i + DELETE_CHUNK);
+        await attendance.destroy({
           where: {
-            [Op.or]: deleteConditions,
+            [Op.or]: chunk,
           },
-        },
-        { transaction },
-      );
+          transaction,
+        });
+      }
 
-      await attendance.bulkCreate(bulkData, { transaction });
+      if (bulkData.length) {
+        await attendance.bulkCreate(bulkData, { transaction });
+      }
 
       await transaction.commit();
     } catch (err) {
@@ -3624,6 +3794,10 @@ exports.updateReimbursementStatus = async (req, res) => {
       );
     }
 
+    if (await isWorkflowClaim(id)) {
+      return Helper.response(false, "This is an expense claim; manage it from Expense Claims", null, res, 200);
+    }
+
     const existingDoc = await Reimbursement.findOne({
       where: { id, tenantId, branchId },
     });
@@ -3697,6 +3871,11 @@ exports.updateReimbursement = async (req, res) => {
         res,
         400,
       );
+    }
+
+    if (await isWorkflowClaim(id)) {
+      Helper.deleteUploadedFiles(req.files);
+      return Helper.response(false, "This is an expense claim; manage it from Expense Claims", null, res, 200);
     }
 
     const existingDoc = await Reimbursement.findOne({
@@ -3819,6 +3998,10 @@ exports.deleteReimbursement = async (req, res) => {
       );
     }
 
+    if (await isWorkflowClaim(id)) {
+      return Helper.response(false, "This is an expense claim; manage it from Expense Claims", null, res, 200);
+    }
+
     const delteholiday = await Reimbursement.findOne({
       where: { id: id, tenantId, branchId },
     });
@@ -3886,13 +4069,13 @@ exports.getWeekendAttendance = async (req, res) => {
     if (emp_id == "All" || emp_id == "all") {
       employees = await empPersonal.findAll({
         where: { tenantId, branchId },
-        attributes: ["id", "firstName", "lastName", "shift_id", "empCode"],
+        attributes: ["id", "firstName", "lastName", "shift_id", "empCode", "week_off_days"],
         raw: true,
       });
     } else {
       const emp = await empPersonal.findOne({
         where: { id: emp_id, tenantId, branchId },
-        attributes: ["id", "firstName", "lastName", "shift_id", "empCode"],
+        attributes: ["id", "firstName", "lastName", "shift_id", "empCode", "week_off_days"],
         raw: true,
       });
 
@@ -3957,6 +4140,12 @@ exports.getWeekendAttendance = async (req, res) => {
     }
 
     const weekendAttendance = [];
+    const weekOffRosterMap = await WeekOff.loadRosterMap({
+      tenantId,
+      employeeIds: employees.map((e) => e.id),
+      from: startDate,
+      to: endDate,
+    });
 
     for (const emp of employees) {
       const empRecords = attendanceMap[emp.id] || [];
@@ -3977,12 +4166,26 @@ exports.getWeekendAttendance = async (req, res) => {
 
         const duration = `${hours} hr ${minutes} min`;
 
+        // Employee-wise week off (fixed days / roster) overrides shift week off
+        const isEmpWeekOff = WeekOff.hasOverride({
+          emp,
+          date: checkInTime,
+          rosterMap: weekOffRosterMap,
+        })
+          ? WeekOff.resolveWeekOff({
+              emp,
+              date: checkInTime,
+              shiftIsWeekOff: !!empShift?.is_week_off,
+              rosterMap: weekOffRosterMap,
+            })
+          : !!(empShift && empShift.is_week_off);
+
         // console.log(duration);
-        if (!empShift) continue;
+        if (!empShift && !isEmpWeekOff) continue;
 
         // 🎯 MAIN CONDITION:
         // If week off BUT employee present
-        if (empShift.is_week_off) {
+        if (isEmpWeekOff) {
           weekendAttendance.push({
             id: rec.id,
             employeeId: emp.id,

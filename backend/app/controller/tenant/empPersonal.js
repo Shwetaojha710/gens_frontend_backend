@@ -23,6 +23,7 @@ const Subscription = require("../../models/subscription");
 const pin_code_master = require("../../models/pin_code_master");
 const Department = require("../../models/department");
 const { writeAudit, toPlain } = require("../../helper/auditLog");
+const WeekOff = require("../../helper/weekOff");
 const {
   resolveProfileImagePath,
   mirrorProfileImageToUpload,
@@ -321,13 +322,13 @@ exports.RegisterAppEmp = async (req, res) => {
       }
     }
 
-    const existsMobile = await empPersonal.findOne({ where: { mobile, tenantId } });
+    const existsMobile = await empPersonal.findOne({ where: { mobile, tenantId ,status: "active"} });
     if (existsMobile) {
       cleanupUpload();
       return Helper.response(false, "Mobile Already Exists", {}, res, 400);
     }
     if (email) {
-      const existsEmail = await empPersonal.findOne({ where: { email, tenantId } });
+      const existsEmail = await empPersonal.findOne({ where: { email, tenantId ,status: "active"} });
       if (existsEmail) {
         cleanupUpload();
         return Helper.response(false, "Email Already Exists", {}, res, 400);
@@ -700,6 +701,7 @@ exports.createEmp = async (req, res) => {
       profileImage: null,
       empType: empType,
       shift_id,
+      week_off_days: WeekOff.sanitizeWeekOffDays(req.body?.week_off_days),
       branchId,
       branchIds: branchIds.length ? branchIds : [branchId],
       guarantorName,
@@ -1269,6 +1271,8 @@ exports.updateEmp = async (req, res) => {
     if (designationId !== undefined) updateData.designationId = designationId;
     if (departmentId !== undefined) updateData.departmentId = departmentId;
     if (shift_id !== undefined) updateData.shift_id = shift_id;
+    if (req.body?.week_off_days !== undefined)
+      updateData.week_off_days = WeekOff.sanitizeWeekOffDays(req.body.week_off_days);
     if (reportingPersonId !== undefined)
       updateData.reportingPersonId = reportingPersonId;
     if (joiningDate !== undefined) updateData.joiningDate = joiningDate;
@@ -1628,6 +1632,158 @@ exports.employeeList = async (req, res) => {
   } catch (error) {
     console.error("Error fetching employee list:", error);
     return Helper.response(false, "Internal server error", [], res, 500);
+  }
+};
+
+/**
+ * Bulk-approve all (or selected) pending employees into one branch.
+ * body: { branchId, employeeIds?: string[] }
+ */
+exports.approveAllPendingEmp = async (req, res) => {
+  const tenantId = req.users && req.users.tenantId;
+  let branchId = req.body?.branchId;
+  const employeeIds = Array.isArray(req.body?.employeeIds)
+    ? req.body.employeeIds.filter(Boolean)
+    : [];
+
+  if (!tenantId) {
+    return Helper.response(false, "Tenant ID is required", {}, res, 400);
+  }
+  if (!branchId || branchId === "null") {
+    return Helper.response(false, "Please select a branch", {}, res, 400);
+  }
+  if (!employeeIds.length) {
+    return Helper.response(
+      false,
+      "Please select at least one employee to approve",
+      {},
+      res,
+      400,
+    );
+  }
+
+  try {
+    const where = {
+      tenantId,
+      emp_status: "pending",
+      id: { [Op.in]: employeeIds },
+    };
+
+    const pending = await empPersonal.findAll({ where });
+    if (!pending.length) {
+      return Helper.response(false, "No pending employees to approve", {}, res, 200);
+    }
+
+    const approved = [];
+    const skipped = [];
+
+    for (const emp of pending) {
+      try {
+        const mobile = emp.mobile;
+        if (mobile) {
+          const dup = await empPersonal.findOne({
+            where: {
+              tenantId,
+              branchId,
+              id: { [Op.ne]: emp.id },
+              emp_status: "approved",
+              mobile,
+            },
+            attributes: ["id", "empCode"],
+            raw: true,
+          });
+          if (dup) {
+            skipped.push({
+              id: emp.id,
+              name: `${emp.firstName || ""} ${emp.lastName || ""}`.trim(),
+              reason: `Mobile already exists in branch${dup.empCode ? ` (${dup.empCode})` : ""}`,
+            });
+            continue;
+          }
+        }
+
+        let empCode = emp.empCode;
+        if (isBlankEmpCode(empCode)) {
+          try {
+            empCode = await generateNextEmpCode(tenantId, branchId);
+          } catch (genErr) {
+            skipped.push({
+              id: emp.id,
+              name: `${emp.firstName || ""} ${emp.lastName || ""}`.trim(),
+              reason: genErr?.message || "Could not generate emp code",
+            });
+            continue;
+          }
+        }
+
+        const oldEmp = toPlain(emp);
+        await emp.update({
+          emp_status: "approved",
+          branchId,
+          branchIds: [branchId],
+          empCode,
+          updatedBy: req.users && req.users.id,
+          deviceId: Helper.getIpAddress(req),
+        });
+
+        try {
+          await Helper.updateEmployeeBranchEverywhere({
+            employeeId: emp.id,
+            tenantId,
+            newBranchId: branchId,
+            updatedBy: req.users && req.users.id,
+          });
+        } catch (_) {
+          /* optional cascade */
+        }
+
+        await writeAudit({
+          req,
+          actionType: "EMP_UPDATE",
+          referenceId: emp.id,
+          employeeId: emp.id,
+          oldValue: oldEmp,
+          newValue: toPlain(emp),
+          remarks: "Bulk approved pending employee",
+        });
+
+        approved.push({
+          id: emp.id,
+          name: `${emp.firstName || ""} ${emp.lastName || ""}`.trim(),
+          empCode,
+        });
+      } catch (rowErr) {
+        skipped.push({
+          id: emp.id,
+          name: `${emp.firstName || ""} ${emp.lastName || ""}`.trim(),
+          reason: rowErr?.message || "Failed to approve",
+        });
+      }
+    }
+
+    const msg =
+      approved.length === 0
+        ? "No employees were approved"
+        : skipped.length
+          ? `${approved.length} approved, ${skipped.length} skipped`
+          : `${approved.length} employee(s) approved successfully`;
+
+    return Helper.response(
+      approved.length > 0,
+      msg,
+      { approved, skipped, branchId },
+      res,
+      200,
+    );
+  } catch (error) {
+    console.error("approveAllPendingEmp error:", error);
+    return Helper.response(
+      false,
+      error?.message || "Internal server error",
+      {},
+      res,
+      500,
+    );
   }
 };
 

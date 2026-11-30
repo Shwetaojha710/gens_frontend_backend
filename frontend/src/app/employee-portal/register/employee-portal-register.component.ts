@@ -19,6 +19,11 @@ import { Router, RouterLink } from '@angular/router';
 import { Notyf } from 'notyf';
 import { Subscription } from 'rxjs';
 import { EmployeePortalService } from '../services/employee-portal.service';
+import {
+  detectFaces,
+  disposeFaceDetector,
+  loadFaceDetector,
+} from './face-detection.helper';
 
 const MIN_REGISTER_AGE = 18;
 
@@ -172,6 +177,7 @@ export class EmployeePortalRegisterComponent implements OnDestroy {
     this.stopSensorLoop();
     this.stopCamera();
     this.subs.unsubscribe();
+    disposeFaceDetector();
   }
 
   private startSensorLoop(): void {
@@ -208,7 +214,10 @@ export class EmployeePortalRegisterComponent implements OnDestroy {
   }
 
   private readonly NO_PERSON_HINT =
-    'A clear face is required — do not upload bottles, bags, or other objects.';
+    'No face detected — show your face clearly inside the oval (not hand / bag / object).';
+  private readonly FACE_COVERED_HINT =
+    'Face is covered — remove objects (bag, wrapper, phone) and show full face.';
+  private faceDetectorReady = false;
 
   /** True if RGB looks like human skin (rejects bottles/bags/walls). */
   private isSkinTone(r: number, g: number, b: number): boolean {
@@ -220,6 +229,92 @@ export class EmployeePortalRegisterComponent implements OnDestroy {
     const cb = 128 - 0.168736 * r - 0.331264 * g + 0.5 * b;
     const cr = 128 + 0.5 * r - 0.418688 * g - 0.081312 * b;
     return y > 50 && y < 240 && cb >= 77 && cb <= 135 && cr >= 133 && cr <= 180;
+  }
+
+  /** Packaging / object colors (bright purple, neon, solid brand colors). */
+  private isLikelyObjectColor(r: number, g: number, b: number): boolean {
+    const max = Math.max(r, g, b);
+    const min = Math.min(r, g, b);
+    const sat = max === 0 ? 0 : (max - min) / max;
+    // High saturation non-skin (wrappers, bags, logos)
+    if (sat > 0.35 && (b > r + 20 || (r > 140 && b > 100 && g < 100))) return true;
+    // Near-white paper / packaging patch
+    if (r > 200 && g > 200 && b > 200 && sat < 0.08) return true;
+    return false;
+  }
+
+  /**
+   * Check that the face box is not blocked by an object (wrapper/bag/phone).
+   * Lower half of face (nose+mouth) must show enough skin; packaging fails.
+   */
+  private faceRegionClear(
+    canvas: HTMLCanvasElement,
+    box: { x: number; y: number; width: number; height: number },
+  ): { ok: boolean; hint: string } {
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) return { ok: false, hint: 'Could not analyze camera frame.' };
+
+    const { width: cw, height: ch } = canvas;
+    const x0 = Math.max(0, Math.floor(box.x));
+    const y0 = Math.max(0, Math.floor(box.y));
+    const x1 = Math.min(cw, Math.ceil(box.x + box.width));
+    const y1 = Math.min(ch, Math.ceil(box.y + box.height));
+    if (x1 - x0 < 8 || y1 - y0 < 8) {
+      return { ok: false, hint: this.FACE_COVERED_HINT };
+    }
+
+    const midY = y0 + Math.floor((y1 - y0) * 0.42); // below eyes → nose/mouth
+    let total = 0;
+    let skin = 0;
+    let objectish = 0;
+    let lowerTotal = 0;
+    let lowerSkin = 0;
+    let lowerObject = 0;
+
+    const data = ctx.getImageData(x0, y0, x1 - x0, y1 - y0).data;
+    const bw = x1 - x0;
+    for (let y = y0; y < y1; y += 2) {
+      for (let x = x0; x < x1; x += 2) {
+        const lx = x - x0;
+        const ly = y - y0;
+        const i = (ly * bw + lx) * 4;
+        const r = data[i];
+        const g = data[i + 1];
+        const b = data[i + 2];
+        total++;
+        const skinPx = this.isSkinTone(r, g, b);
+        const objPx = this.isLikelyObjectColor(r, g, b);
+        if (skinPx) skin++;
+        if (objPx) objectish++;
+        if (y >= midY) {
+          lowerTotal++;
+          if (skinPx) lowerSkin++;
+          if (objPx) lowerObject++;
+        }
+      }
+    }
+
+    if (total < 40 || lowerTotal < 20) {
+      return { ok: false, hint: this.FACE_COVERED_HINT };
+    }
+
+    const skinRatio = skin / total;
+    const lowerSkinRatio = lowerSkin / lowerTotal;
+    const objectRatio = objectish / total;
+    const lowerObjectRatio = lowerObject / lowerTotal;
+
+    // Covered by wrapper/bag: little skin on lower face, or lots of packaging color
+    if (lowerSkinRatio < 0.18) {
+      return { ok: false, hint: this.FACE_COVERED_HINT };
+    }
+    if (skinRatio < 0.22) {
+      return { ok: false, hint: this.FACE_COVERED_HINT };
+    }
+    if (lowerObjectRatio > 0.28 || objectRatio > 0.32) {
+      return { ok: false, hint: this.FACE_COVERED_HINT };
+    }
+
+    return { ok: true, hint: 'Looking good — tap Capture.' };
   }
 
   /**
@@ -239,13 +334,24 @@ export class EmployeePortalRegisterComponent implements OnDestroy {
     let total = 0;
     let skin = 0;
     let edge = 0;
+    let objectish = 0;
+    let lowerTotal = 0;
+    let lowerSkin = 0;
+    const midY = y0 + Math.floor((y1 - y0) * 0.45);
     for (let y = y0; y < y1; y += 2) {
       for (let x = x0; x < x1; x += 2) {
         const i = (y * width + x) * 4;
         total++;
-        if (this.isSkinTone(data[i], data[i + 1], data[i + 2])) skin++;
+        const r = data[i];
+        const g = data[i + 1];
+        const b = data[i + 2];
+        if (this.isSkinTone(r, g, b)) skin++;
+        if (this.isLikelyObjectColor(r, g, b)) objectish++;
+        if (y >= midY) {
+          lowerTotal++;
+          if (this.isSkinTone(r, g, b)) lowerSkin++;
+        }
         if (x > x0 && y > y0 && x < x1 - 1 && y < y1 - 1) {
-          const c = gray[y * width + x];
           const gx = Math.abs(gray[y * width + (x + 1)] - gray[y * width + (x - 1)]);
           const gy = Math.abs(gray[(y + 1) * width + x] - gray[(y - 1) * width + x]);
           if (gx + gy > 28) edge++;
@@ -255,86 +361,123 @@ export class EmployeePortalRegisterComponent implements OnDestroy {
     if (total < 80) return false;
     const skinRatio = skin / total;
     const edgeRatio = edge / total;
-    // Face: meaningful skin + facial feature edges; objects usually fail one of these
-    return skinRatio >= 0.12 && edgeRatio >= 0.04 && skin >= 40;
+    const objectRatio = objectish / total;
+    const lowerSkinRatio = lowerTotal ? lowerSkin / lowerTotal : 0;
+    return (
+      skinRatio >= 0.2 &&
+      lowerSkinRatio >= 0.16 &&
+      objectRatio < 0.28 &&
+      edgeRatio >= 0.04 &&
+      skin >= 50
+    );
   }
 
-  /** Require a single person face in frame (blocks bottles/bags/etc.). */
+  /** Require a single clear face from ML detector only (hands/bags never pass). */
   private async requirePersonFace(
     canvas: HTMLCanvasElement,
   ): Promise<{ ok: boolean; hint: string }> {
     const { width, height } = canvas;
-    const FaceDetectorCtor = (
-      window as unknown as {
-        FaceDetector?: new (opts?: {
-          fastMode?: boolean;
-          maxDetectedFaces?: number;
-        }) => {
-          detect: (src: CanvasImageSource) => Promise<
-            Array<{ boundingBox: DOMRectReadOnly }>
-          >;
-        };
-      }
-    ).FaceDetector;
 
-    if (FaceDetectorCtor) {
-      try {
-        const detector = new FaceDetectorCtor({ fastMode: true, maxDetectedFaces: 3 });
-        const faces = await detector.detect(canvas);
-        if (!faces.length) {
-          return { ok: false, hint: this.NO_PERSON_HINT };
-        }
-        if (faces.length > 1) {
-          return { ok: false, hint: 'Multiple faces detected — only one person in frame.' };
-        }
-        const box = faces[0].boundingBox;
-        const cx = box.x + box.width / 2;
-        const cy = box.y + box.height / 2;
-        const aspect = box.height / Math.max(box.width, 1);
-        const inOval =
-          cx > width * 0.15 &&
-          cx < width * 0.85 &&
-          cy > height * 0.1 &&
-          cy < height * 0.9 &&
-          box.width > width * 0.12 &&
-          box.height > height * 0.12 &&
-          aspect > 0.7 &&
-          aspect < 2.2;
-        if (!inOval) {
-          return {
-            ok: false,
-            hint: 'Center your face in the oval — a clear person photo is required.',
-          };
-        }
-        return { ok: true, hint: 'Looking good — tap Capture.' };
-      } catch {
+    if (!this.faceDetectorReady) {
+      const det = await loadFaceDetector();
+      this.faceDetectorReady = !!det || !!(window as unknown as { FaceDetector?: unknown }).FaceDetector;
+      if (!this.faceDetectorReady) {
         return {
           ok: false,
-          hint: 'Could not verify face. Hold still and try again.',
+          hint: 'Face detection is loading… wait a moment, then try again.',
         };
       }
     }
 
-    // No FaceDetector (e.g. Firefox) — skin + structure heuristic
-    const ctx = canvas.getContext('2d', { willReadFrequently: true });
-    if (!ctx) return { ok: false, hint: 'Could not analyze camera frame.' };
-    const data = ctx.getImageData(0, 0, width, height).data;
-    const x0 = Math.floor(width * 0.22);
-    const y0 = Math.floor(height * 0.18);
-    const x1 = Math.floor(width * 0.78);
-    const y1 = Math.floor(height * 0.78);
-    const gray = new Float32Array(width * height);
-    for (let y = 0; y < height; y++) {
-      for (let x = 0; x < width; x++) {
-        const i = (y * width + x) * 4;
-        gray[y * width + x] =
-          0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
-      }
+    const { faces } = await detectFaces(canvas);
+
+    if (faces.length > 1) {
+      return { ok: false, hint: 'Multiple faces detected — only one person in frame.' };
     }
-    if (!this.looksLikePersonHeuristic(data, width, height, x0, y0, x1, y1, gray)) {
+
+    if (!faces.length) {
+      // No ML face → reject (hand / bag / object will hit this)
       return { ok: false, hint: this.NO_PERSON_HINT };
     }
+
+    const box = faces[0];
+    if (box.score != null && box.score < 0.6) {
+      return { ok: false, hint: this.FACE_COVERED_HINT };
+    }
+    const cx = box.x + box.width / 2;
+    const cy = box.y + box.height / 2;
+    const aspect = box.height / Math.max(box.width, 1);
+    const inOval =
+      cx > width * 0.12 &&
+      cx < width * 0.88 &&
+      cy > height * 0.08 &&
+      cy < height * 0.92 &&
+      box.width > width * 0.16 &&
+      box.height > height * 0.16 &&
+      aspect > 0.75 &&
+      aspect < 2.0;
+    if (!inOval) {
+      return {
+        ok: false,
+        hint: 'Center your face in the oval — a clear person photo is required.',
+      };
+    }
+
+    const clear = this.faceRegionClear(canvas, box);
+    if (!clear.ok) return clear;
+
+    // Hands / flat skin patches lack eye-socket contrast in upper face
+    if (!this.hasEyeLikeContrast(canvas, box)) {
+      return { ok: false, hint: this.NO_PERSON_HINT };
+    }
+
     return { ok: true, hint: 'Looking good — tap Capture.' };
+  }
+
+  /** Eyes create darker patches in upper face — hands usually don't. */
+  private hasEyeLikeContrast(
+    canvas: HTMLCanvasElement,
+    box: { x: number; y: number; width: number; height: number },
+  ): boolean {
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) return false;
+    const { width: cw, height: ch } = canvas;
+    const x0 = Math.max(0, Math.floor(box.x + box.width * 0.1));
+    const x1 = Math.min(cw, Math.ceil(box.x + box.width * 0.9));
+    const y0 = Math.max(0, Math.floor(box.y + box.height * 0.12));
+    const y1 = Math.min(ch, Math.ceil(box.y + box.height * 0.48));
+    if (x1 - x0 < 10 || y1 - y0 < 8) return false;
+
+    const data = ctx.getImageData(x0, y0, x1 - x0, y1 - y0).data;
+    const bw = x1 - x0;
+    const midX = Math.floor((x1 - x0) / 2);
+    let leftDark = 0;
+    let rightDark = 0;
+    let leftN = 0;
+    let rightN = 0;
+    let sum = 0;
+    let n = 0;
+    for (let y = 0; y < y1 - y0; y += 2) {
+      for (let x = 0; x < bw; x += 2) {
+        const i = (y * bw + x) * 4;
+        const g = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+        sum += g;
+        n++;
+        if (x < midX) {
+          leftN++;
+          if (g < 95) leftDark++;
+        } else {
+          rightN++;
+          if (g < 95) rightDark++;
+        }
+      }
+    }
+    if (n < 30) return false;
+    const mean = sum / n;
+    const leftRatio = leftN ? leftDark / leftN : 0;
+    const rightRatio = rightN ? rightDark / rightN : 0;
+    // Both eye regions need some darkness, and face not uniformly bright (hand palm)
+    return leftRatio > 0.06 && rightRatio > 0.06 && mean < 195;
   }
 
   /** Brightness + sharpness + mandatory person/face check. */
@@ -599,9 +742,25 @@ export class EmployeePortalRegisterComponent implements OnDestroy {
     this.capturing = false;
     this.cameraOpen = true;
     this.cameraStarting = true;
+    this.sensorHint = 'Loading face detection…';
     this.cdr.detectChanges();
 
     try {
+      // Preload MediaPipe face model in parallel with camera open
+      const faceModelReady = loadFaceDetector()
+        .then((d) => {
+          this.faceDetectorReady =
+            !!d ||
+            !!(window as unknown as { FaceDetector?: unknown }).FaceDetector;
+          return d;
+        })
+        .catch(() => {
+          this.faceDetectorReady = !!(
+            window as unknown as { FaceDetector?: unknown }
+          ).FaceDetector;
+          return null;
+        });
+
       this.stopCameraTracksOnly();
       this.stream = await this.requestCameraStream();
 
@@ -629,6 +788,17 @@ export class EmployeePortalRegisterComponent implements OnDestroy {
       }
 
       await this.waitForVideoFrame(video);
+      await faceModelReady;
+
+      if (!this.faceDetectorReady) {
+        this.cameraStarting = false;
+        this.cameraReady = false;
+        this.cameraError =
+          'Face detection could not load. Check internet and refresh, then try again.';
+        this.notyf.error(this.cameraError);
+        this.stopCamera();
+        return;
+      }
 
       this.cameraStarting = false;
       this.cameraReady = true;

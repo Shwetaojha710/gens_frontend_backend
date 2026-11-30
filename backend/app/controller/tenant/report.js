@@ -2,6 +2,9 @@ const Helper = require("../../helper/helper");
 const empPersonal = require("../../models/empPersonal");
 const Department = require("../../models/department");
 const Designation = require("../../models/designation");
+const Branch = require("../../models/branch");
+const EmploymentType = require("../../models/employmentType");
+const Country = require("../../models/country");
 const bill = require("../../models/bill");
 const bill_info = require("../../models/bill_info");
 const Basic = require("../../models/basic");
@@ -11,6 +14,31 @@ const reimbursement = require("../../models/reimbursement");
 const EmployeeOldSalary = require("../../models/employeeOldSalary");
 const { Op } = require("sequelize");
 const moment = require("moment");
+
+const ROLE_LABELS = {
+  manager: "Manager",
+  teamLeader: "Team Leader",
+  employee: "Employee",
+  director: "Director",
+  hr: "HR",
+};
+
+const displayOrNA = (v) =>
+  v == null || String(v).trim() === "" ? "N/A" : String(v).trim();
+
+const formatWeekOffDays = (days) => {
+  if (!days) return "N/A";
+  if (Array.isArray(days)) return days.length ? days.join(", ") : "N/A";
+  if (typeof days === "string") {
+    try {
+      const parsed = JSON.parse(days);
+      if (Array.isArray(parsed)) return parsed.length ? parsed.join(", ") : "N/A";
+    } catch (_) {
+      return days.trim() || "N/A";
+    }
+  }
+  return "N/A";
+};
 
 const DEPARTMENT_COLORS = [
   "#154D71",
@@ -293,54 +321,204 @@ exports.getEmployeeReport = async (req, res) => {
       employeeWhere.status = status;
     }
 
-    const [departments, employees, designations] = await Promise.all([
-      Department.findAll({
-        where: { tenantId, branchId, status: "active" },
-        attributes: ["id", "name"],
-        raw: true,
-        order: [["name", "ASC"]],
-      }),
-      empPersonal.findAll({
-        where: employeeWhere,
-        attributes: [
-          "id",
-          "firstName",
-          "lastName",
-          "empCode",
-          "email",
-          "mobile",
-          "gender",
-          "status",
-          "joiningDate",
-          "departmentId",
-          "designationId",
-          "profileImage",
-        ],
-        raw: true,
-      }),
-      Designation.findAll({
-        where: { tenantId, branchId },
-        attributes: ["id", "name"],
-        raw: true,
-      }),
-    ]);
+    const [departments, employees, designations, branches, empTypes, countries] =
+      await Promise.all([
+        Department.findAll({
+          where: { tenantId, branchId, status: "active" },
+          attributes: ["id", "name"],
+          raw: true,
+          order: [["name", "ASC"]],
+        }),
+        empPersonal.findAll({
+          where: employeeWhere,
+          attributes: [
+            "id",
+            "firstName",
+            "lastName",
+            "empCode",
+            "email",
+            "mobile",
+            "alternateMobile",
+            "gender",
+            "status",
+            "joiningDate",
+            "dateOfBirth",
+            "age",
+            "adhaarNo",
+            "panNo",
+            "bloodGroup",
+            "martialStatus",
+            "fatherName",
+            "motherName",
+            "guarantorName",
+            "guarantorAge",
+            "guarantorRelation",
+            "guarantorAddress",
+            "nationality",
+            "branchId",
+            "branchIds",
+            "shift_id",
+            "week_off_days",
+            "departmentId",
+            "designationId",
+            "empType",
+            "isContractual",
+            "hourlyRate",
+            "role",
+            "reportingPersonId",
+            "country",
+            "pinCode",
+            "state",
+            "city",
+            "permanentAddress",
+            "currentAddress",
+            "profileImage",
+          ],
+          raw: true,
+        }),
+        Designation.findAll({
+          where: { tenantId, branchId },
+          attributes: ["id", "name"],
+          raw: true,
+        }),
+        Branch.findAll({
+          where: { tenantId },
+          attributes: ["id", "name"],
+          raw: true,
+        }),
+        EmploymentType.findAll({
+          where: { tenantId },
+          attributes: ["id", "name"],
+          raw: true,
+        }),
+        Country.findAll({
+          attributes: ["id", "name"],
+          raw: true,
+        }),
+      ]);
 
-    const designationMap = Object.fromEntries(designations.map((item) => [item.id, item.name]));
-    const departmentMap = Object.fromEntries(departments.map((item) => [item.id, item.name]));
+    const designationMap = Object.fromEntries(
+      designations.map((item) => [item.id, item.name]),
+    );
+    const departmentMap = Object.fromEntries(
+      departments.map((item) => [item.id, item.name]),
+    );
+    const branchMap = Object.fromEntries(branches.map((item) => [item.id, item.name]));
+    const empTypeMap = Object.fromEntries(empTypes.map((item) => [item.id, item.name]));
+    const countryMap = Object.fromEntries(
+      countries.map((item) => [String(item.id), item.name]),
+    );
+    const employeeNameMap = Object.fromEntries(
+      employees.map((e) => [
+        e.id,
+        `${e.firstName || ""} ${e.lastName || ""}`.trim(),
+      ]),
+    );
 
-    const employeeData = employees.map((employee) => ({
-      id: employee.id,
-      name: `${employee.firstName} ${employee.lastName}`.trim(),
-      empCode: employee.empCode || "N/A",
-      department: departmentMap[employee.departmentId] || "Unassigned",
-      designation: designationMap[employee.designationId] || "N/A",
-      gender: employee.gender || "N/A",
-      email: employee.email || "N/A",
-      mobile: employee.mobile || "N/A",
-      status: employee.status || "N/A",
-      joiningDate: employee.joiningDate ? Helper.newDateFormat(employee.joiningDate) : "NA",
-      profileImage: employee.profileImage ? `${process.env.IMG_BASE_URL}/${employee.profileImage}` : null,
-    }));
+    // Reporting persons may be outside the filtered status set — fetch missing names
+    const missingManagerIds = [
+      ...new Set(
+        employees
+          .map((e) => e.reportingPersonId)
+          .filter((id) => id && !employeeNameMap[id]),
+      ),
+    ];
+    if (missingManagerIds.length) {
+      const managers = await empPersonal.findAll({
+        where: { tenantId, id: { [Op.in]: missingManagerIds } },
+        attributes: ["id", "firstName", "lastName"],
+        raw: true,
+      });
+      managers.forEach((m) => {
+        employeeNameMap[m.id] = `${m.firstName || ""} ${m.lastName || ""}`.trim();
+      });
+    }
+
+    const resolveBranches = (employee) => {
+      const ids = [];
+      if (employee.branchId) ids.push(employee.branchId);
+      if (Array.isArray(employee.branchIds)) {
+        employee.branchIds.forEach((id) => {
+          if (id && !ids.includes(id)) ids.push(id);
+        });
+      }
+      const names = ids.map((id) => branchMap[id]).filter(Boolean);
+      return names.length ? names.join(", ") : "N/A";
+    };
+
+    const resolveCountry = (countryVal) => {
+      if (countryVal == null || countryVal === "") return "N/A";
+      const asId = String(countryVal);
+      if (countryMap[asId]) return countryMap[asId];
+      if (/^\d+$/.test(asId)) return "N/A";
+      return asId;
+    };
+
+    const employeeData = employees.map((employee) => {
+      let age = employee.age;
+      if ((age == null || age === "") && employee.dateOfBirth) {
+        const years = moment().diff(moment(employee.dateOfBirth), "years");
+        if (years > 0 && years < 120) age = years;
+      }
+
+      return {
+        id: employee.id,
+        name: `${employee.firstName || ""} ${employee.lastName || ""}`.trim() || "N/A",
+        firstName: displayOrNA(employee.firstName),
+        lastName: displayOrNA(employee.lastName),
+        empCode: employee.empCode || "N/A",
+        mobile: displayOrNA(employee.mobile),
+        alternateMobile: displayOrNA(employee.alternateMobile),
+        gender: displayOrNA(employee.gender),
+        email: displayOrNA(employee.email),
+        adhaarNo: displayOrNA(employee.adhaarNo),
+        panNo: displayOrNA(employee.panNo),
+        bloodGroup: displayOrNA(employee.bloodGroup),
+        martialStatus: displayOrNA(employee.martialStatus),
+        joiningDate: employee.joiningDate
+          ? Helper.newDateFormat(employee.joiningDate)
+          : "N/A",
+        fatherName: displayOrNA(employee.fatherName),
+        motherName: displayOrNA(employee.motherName),
+        guarantorName: displayOrNA(employee.guarantorName),
+        guarantorAge:
+          employee.guarantorAge != null && employee.guarantorAge !== ""
+            ? String(employee.guarantorAge)
+            : "N/A",
+        guarantorRelation: displayOrNA(employee.guarantorRelation),
+        guarantorAddress: displayOrNA(employee.guarantorAddress),
+        nationality: displayOrNA(employee.nationality),
+        dateOfBirth: employee.dateOfBirth
+          ? Helper.newDateFormat(employee.dateOfBirth)
+          : "N/A",
+        age: age != null && age !== "" ? String(age) : "N/A",
+        branch: resolveBranches(employee),
+        shift: displayOrNA(employee.shift_id),
+        weekOffDays: formatWeekOffDays(employee.week_off_days),
+        department: departmentMap[employee.departmentId] || "Unassigned",
+        designation: designationMap[employee.designationId] || "N/A",
+        employmentType: empTypeMap[employee.empType] || "N/A",
+        isContractual: employee.isContractual ? "Yes" : "No",
+        hourlyRate:
+          employee.hourlyRate != null && employee.hourlyRate !== ""
+            ? String(employee.hourlyRate)
+            : "N/A",
+        role: ROLE_LABELS[employee.role] || displayOrNA(employee.role),
+        reportingPerson: employee.reportingPersonId
+          ? employeeNameMap[employee.reportingPersonId] || "N/A"
+          : "N/A",
+        country: resolveCountry(employee.country),
+        pinCode: displayOrNA(employee.pinCode),
+        state: displayOrNA(employee.state),
+        city: displayOrNA(employee.city),
+        permanentAddress: displayOrNA(employee.permanentAddress),
+        currentAddress: displayOrNA(employee.currentAddress),
+        status: employee.status || "N/A",
+        profileImage: employee.profileImage
+          ? `${process.env.IMG_BASE_URL}/${employee.profileImage}`
+          : null,
+      };
+    });
 
     return Helper.response(
       true,

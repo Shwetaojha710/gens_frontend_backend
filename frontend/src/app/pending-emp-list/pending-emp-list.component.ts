@@ -80,6 +80,7 @@ export class PendingEmpListComponent implements OnDestroy {
     const start = (this.currentPage - 1) * this.pageSize;
     const end = start + this.pageSize;
     this.filteredDesignation = this.employees.slice(start, end);
+    this.isAllSelected();
   }
 
   employees: any = []
@@ -89,6 +90,29 @@ export class PendingEmpListComponent implements OnDestroy {
   currentPage = 1
   pageSize = 10
   filteredDesignation: any = []
+  masterSelected = false;
+
+  get selectedPendingCount(): number {
+    return (this.originalList || []).filter((e: any) => e?.isSelected).length;
+  }
+
+  checkUncheckAll(): void {
+    // Toggle only currently filtered/visible list (employees after search)
+    (this.employees || []).forEach((item: any) => {
+      item.isSelected = this.masterSelected;
+    });
+  }
+
+  isAllSelected(): void {
+    const list = this.employees || [];
+    this.masterSelected = list.length > 0 && list.every((item: any) => item.isSelected);
+  }
+
+  getSelectedPendingIds(): string[] {
+    return (this.originalList || [])
+      .filter((e: any) => e?.isSelected && e?.id)
+      .map((e: any) => e.id);
+  }
 
   async getEmploymentTypes() {
     let obj: any = {}
@@ -238,6 +262,82 @@ rejectEmployee(item: any) {
   });
 }
 
+openApproveAll(): void {
+  const ids = this.getSelectedPendingIds();
+  if (!ids.length) {
+    this.notyf.error('Please select at least one employee');
+    return;
+  }
+  if (!this.branchList?.length) {
+    this.getBranchDD();
+  }
+  this.approveAllBranchId = null;
+  this.approveAllOpen = true;
+}
+
+closeApproveAll(): void {
+  if (this.approveAllSaving) return;
+  this.approveAllOpen = false;
+  this.approveAllBranchId = null;
+}
+
+confirmApproveAll(): void {
+  if (!this.approveAllBranchId) {
+    this.notyf.error('Please select a branch');
+    return;
+  }
+  const ids = this.getSelectedPendingIds();
+  if (!ids.length) {
+    this.notyf.error('Please select at least one employee');
+    return;
+  }
+  const count = ids.length;
+  Swal.fire({
+    title: 'Approve selected?',
+    text: `${count} selected employee(s) will be approved for the selected branch.`,
+    icon: 'question',
+    showCancelButton: true,
+    confirmButtonText: 'Yes, approve',
+    confirmButtonColor: '#0f766e',
+  }).then((result) => {
+    if (!result.isConfirmed) return;
+    this.approveAllSaving = true;
+    this.employeeService
+      .approveAllPendingEmp({
+        branchId: this.approveAllBranchId as string,
+        employeeIds: ids,
+      })
+      .subscribe({
+        next: (response) => {
+          this.approveAllSaving = false;
+          const status = this.statusService.handleResponseStatus(
+            response?.status,
+            response?.message,
+          );
+          if (status === true) {
+            const skipped = response?.data?.skipped?.length || 0;
+            this.notyf.success(response?.message || 'Approved successfully');
+            if (skipped) {
+              this.notyf.error(`${skipped} skipped (duplicate mobile / missing prefix)`);
+            }
+            this.approveAllOpen = false;
+            this.approveAllBranchId = null;
+            this.masterSelected = false;
+            this.loadEmployees();
+          } else if (status === 'expired') {
+            this.router.navigate(['login']);
+          } else {
+            this.notyf.error(response?.message || 'Approve selected failed');
+          }
+        },
+        error: (err) => {
+          this.approveAllSaving = false;
+          this.notyf.error(err?.error?.message || 'Approve selected failed');
+        },
+      });
+  });
+}
+
 rejectform() {
   const dob = new Date(this.personalDetails.dateOfBirth);
   const formattedDob = `${dob.getDate().toString().padStart(2, '0')}/${(dob.getMonth() + 1).toString().padStart(2, '0')}/${dob.getFullYear()}`;
@@ -287,11 +387,12 @@ rejectform() {
           this.originalList = response.data || [];
         }
 
-        this.employees = this.employees.map((item: any, index: any) => {
+        const mapped = this.employees.map((item: any, index: any) => {
           const rawPhoto = item.profileImage || null;
           return {
             ...item,
             si_no: index + 1,
+            isSelected: false,
             profileImageRaw: rawPhoto,
             profileImage: rawPhoto
               ? `${this.baseurl}${rawPhoto}`
@@ -300,19 +401,10 @@ rejectform() {
                 : '../../assets/img/avatars/1.png',
           };
         });
-        this.originalList = this.originalList.map((item: any, index: any) => {
-          const rawPhoto = item.profileImage || null;
-          return {
-            ...item,
-            si_no: index + 1,
-            profileImageRaw: rawPhoto,
-            profileImage: rawPhoto
-              ? `${this.baseurl}${rawPhoto}`
-              : item.gender == 'Female'
-                ? '../../assets/img/avatars/2.png'
-                : '../../assets/img/avatars/1.png',
-          };
-        });
+        // Same object refs so checkbox selection stays in sync across filter/pagination
+        this.employees = mapped;
+        this.originalList = mapped;
+        this.masterSelected = false;
 
         // pagination
         const start = (this.currentPage - 1) * this.pageSize;
@@ -365,6 +457,9 @@ stats:any
   cameraBusy = false;
   cameraError: string | null = null;
   private cameraStream: MediaStream | null = null;
+  approveAllOpen = false;
+  approveAllSaving = false;
+  approveAllBranchId: string | null = null;
 
   opencreate() {
     this.closeAdminCamera();

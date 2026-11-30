@@ -1,5 +1,10 @@
 import { CommonModule } from '@angular/common';
-import { Component } from '@angular/core';
+import {
+  AfterViewChecked,
+  Component,
+  ElementRef,
+  ViewChild,
+} from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { NgSelectModule } from '@ng-select/ng-select';
@@ -17,7 +22,16 @@ import * as FileSaver from 'file-saver';
   styleUrl: './logs.component.css'
 })
 
-export class LogsComponent {
+export class LogsComponent implements AfterViewChecked {
+  @ViewChild('topScroll') topScrollRef?: ElementRef<HTMLDivElement>;
+  @ViewChild('tableScroll') tableScrollRef?: ElementRef<HTMLDivElement>;
+  @ViewChild('leftPane') leftPaneRef?: ElementRef<HTMLDivElement>;
+  @ViewChild('attTable') attTableRef?: ElementRef<HTMLTableElement>;
+
+  tableScrollWidth = 0;
+  private syncingScroll = false;
+  private lastMeasuredWidth = 0;
+
   obj: any = {}
   notyf: Notyf;
   monthList = [
@@ -37,6 +51,57 @@ export class LogsComponent {
 
   getMin(a: number, b: number): number {
     return Math.min(a, b);
+  }
+
+  ngAfterViewChecked(): void {
+    this.measureTableScrollWidth();
+  }
+
+  measureTableScrollWidth(): void {
+    const table = this.attTableRef?.nativeElement;
+    if (!table) return;
+    const w = table.scrollWidth;
+    if (w && w !== this.lastMeasuredWidth) {
+      this.lastMeasuredWidth = w;
+      Promise.resolve().then(() => {
+        this.tableScrollWidth = w;
+      });
+    }
+  }
+
+  /** Top scrollbar → right pane horizontal */
+  syncFromTop(): void {
+    if (this.syncingScroll) return;
+    const top = this.topScrollRef?.nativeElement;
+    const right = this.tableScrollRef?.nativeElement;
+    if (!top || !right) return;
+    this.syncingScroll = true;
+    right.scrollLeft = top.scrollLeft;
+    this.syncingScroll = false;
+  }
+
+  /** Right pane scroll → sync top bar (x) + left pane (y) */
+  onRightScroll(): void {
+    if (this.syncingScroll) return;
+    const top = this.topScrollRef?.nativeElement;
+    const right = this.tableScrollRef?.nativeElement;
+    const left = this.leftPaneRef?.nativeElement;
+    if (!right) return;
+    this.syncingScroll = true;
+    if (top) top.scrollLeft = right.scrollLeft;
+    if (left) left.scrollTop = right.scrollTop;
+    this.syncingScroll = false;
+  }
+
+  /** Left pane vertical → right pane */
+  syncVerticalFromLeft(): void {
+    if (this.syncingScroll) return;
+    const left = this.leftPaneRef?.nativeElement;
+    const right = this.tableScrollRef?.nativeElement;
+    if (!left || !right) return;
+    this.syncingScroll = true;
+    right.scrollTop = left.scrollTop;
+    this.syncingScroll = false;
   }
   onItemsPerPageChange(event: any) {
     this.itemsPerPage = +event.target.value;
@@ -220,21 +285,19 @@ export class LogsComponent {
               let checkInTime = formatTime(match?.checkIn);
               let checkOutTime = formatTime(match?.checkOut);
               if (checkOutTime == "Invalid Date") {
-                checkOutTime = '00:00'
+                checkOutTime = ''
               }
               if (checkInTime == "Invalid Date") {
-                checkInTime = '00:00'
+                checkInTime = ''
               }
-              // Present
-              if (checkInTime || checkOutTime) {
-                employee.dayTime[day] = `${checkInTime} - ${checkOutTime}`;
-              }
-
-              // Week Off
-              else if (match?.status == 'WO') {
+              // Week Off / status first so uploaded WO is not overridden by bad times
+              if (match?.status == 'WO') {
                 employee.dayTime[day] = 'WO';
               }
-
+              // Present
+              else if (checkInTime || checkOutTime) {
+                employee.dayTime[day] = `${checkInTime} - ${checkOutTime}`;
+              }
               // Absent
               else if (match?.status == 'A') {
                 employee.dayTime[day] = 'A';
@@ -403,6 +466,31 @@ export class LogsComponent {
 
   //   }
 
+  /** Same sample file as Upload Attendance (POST /download). */
+  downloadSample(): void {
+    if (!this.obj?.year || !this.obj?.month) {
+      this.notyf?.error('Please select month and year');
+      return;
+    }
+    const payload = {
+      month: Number(this.obj.month),
+      year: Number(this.obj.year),
+    };
+    this.attendanceService.downloadAttendance(payload).subscribe({
+      next: (blob) => {
+        const file = new Blob([blob], {
+          type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        });
+        FileSaver.saveAs(file, `attendance_${payload.month}_${payload.year}.xlsx`);
+        this.notyf?.success('Download completed');
+      },
+      error: (err) => {
+        const errorMessage = err?.error?.message ? err?.error?.message : err?.message;
+        this.notyf?.error(errorMessage || 'Failed to download sample');
+      },
+    });
+  }
+
   export(): void {
 
     const exportData: any[] = [];
@@ -436,21 +524,17 @@ export class LogsComponent {
         let checkInTime = formatTime(match?.checkIn);
         let checkOutTime = formatTime(match?.checkOut);
         if (checkOutTime == "Invalid Date") {
-          checkOutTime = '00:00'
+          checkOutTime = ''
         }
         if (checkInTime == "Invalid Date") {
-          checkInTime = '00:00'
+          checkInTime = ''
         }
-             if (checkInTime || checkOutTime) {
-                row[day] = `${checkInTime} - ${checkOutTime}`;
-              }
-
-              // Week Off
-              else if (match?.status == 'WO') {
+              if (match?.status == 'WO') {
                 row[day] = 'WO';
               }
-
-              // Absent
+              else if (checkInTime || checkOutTime) {
+                row[day] = `${checkInTime} - ${checkOutTime}`;
+              }
               else if (match?.status == 'A') {
                 row[day] = 'A';
               }
