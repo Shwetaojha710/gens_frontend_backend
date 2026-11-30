@@ -41,8 +41,9 @@ const COMPANY = process.argv[2] || "quaeretech";
 
   counts.leads = await AiAgentLead.destroy({ where });
   counts.conversations = await AiAgentConversation.destroy({ where });
-
   console.log("Deleted:", counts);
+
+  
   process.exit(0);
 })().catch((e) => {
   console.error("FAIL", e.message || e);

@@ -287,11 +287,9 @@ sequenceDiagram
 | **Approval** | Level must match actor type |
 | **Final result** | Paid claim |
 | **Gaps** | “Payroll” payment mode records month/year but **no automatic payroll deduction link found** |
-
 ---
 
 ## 12. Legacy reimbursement (parallel path)
-
 | | |
 |---|---|
 | **Status** | PARTIALLY_IMPLEMENTED |
@@ -302,7 +300,6 @@ sequenceDiagram
 | **Note** | Coexists with expense module — AI assistant must not confuse the two |
 
 ---
-
 ## 13. Asset allocation
 
 | | |
@@ -474,7 +471,10 @@ flowchart TB
 | Tenant filter gaps | Some updates by id without tenantId | noted in `BUSINESS_RULES.md` R-X-01 |
 | Backup routes | `app_6_10_2026.js` mounted but shadowed — do not document as alternate live flow | `server.js` + catalog |
 ---
+
+
 ## Workflow coverage checklist
+
 
 | Workflow | Documented | Runtime tested in this investigation |
 |---|---|---|
@@ -494,11 +494,10 @@ flowchart TB
 | Document generation | Yes | No |
 | AI face punch | Yes | No |
 | Full F&F / exit offboarding | Partial only | Soft exit fields exist; end-to-end workflow UNKNOWN |
-
 ---
-
 ## How to update
-
 1. When a controller changes, update the matching section and status label.
 2. After a successful Postman/runtime test, change `NEEDS_VERIFICATION` → note “runtime verified on \<date\>”.
 3. Keep API paths synchronized with `API_CATALOG.md` / `_gen_api_catalog.js`.
+
+

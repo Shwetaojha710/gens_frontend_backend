@@ -116,6 +116,7 @@ const callbackUrl = `${publicBase}/api/whatsapp/webhook`;
         validateStatus: () => true,
       }
     );
+  
     console.log("subscriptions response:", subRes.status, JSON.stringify(subRes.data, null, 2));
     if (subRes.data?.success || subRes.status === 200) subscribedOk = true;
   } else if (!subscribedOk) {
@@ -128,10 +129,13 @@ const callbackUrl = `${publicBase}/api/whatsapp/webhook`;
     process.exit(2);
   }
 
+
+
   if (subscribedOk) {
     console.log("\nSUCCESS: Meta webhook callback set to", callbackUrl);
     process.exit(0);
   }
+
 
   console.log(
     "\nAPI could not fully set webhook (token permissions may be limited).",
@@ -145,3 +149,5 @@ const callbackUrl = `${publicBase}/api/whatsapp/webhook`;
   console.error("FAIL", e?.response?.data || e.message);
   process.exit(1);
 });
+
+

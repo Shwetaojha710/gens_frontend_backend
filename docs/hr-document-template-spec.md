@@ -45,3 +45,7 @@ True `.docx` import/export, custom HR-defined variables, news popups, Form 16 / 
 - [ ] HR edits body with bold/fonts/alignment like Word and inserts `{{employee_name}}`.
 - [ ] Generate shows DB values (or blanks); print includes letterhead when selected.
 - [ ] Old letter screens unchanged.
+
+
+
+
