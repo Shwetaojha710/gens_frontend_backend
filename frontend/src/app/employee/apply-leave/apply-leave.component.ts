@@ -39,9 +39,18 @@ function calcLeaveDays(
   styleUrl: './apply-leave.component.css'
 })
 export class ApplyLeaveComponent {
+  /** Create / edit form only */
   obj: any = {
     duration_type: 'full',
     to_duration_type: 'full',
+  }
+  /** List filters — kept separate so edit/update does not wipe or leak into list API */
+  filter: any = {
+    emp_id: null,
+    leave_type_id: null,
+    year: null,
+    month: null,
+    status: null,
   }
   notyf: Notyf;
 
@@ -126,10 +135,10 @@ export class ApplyLeaveComponent {
     this.fromDashboard = this.route.snapshot.queryParamMap.get('fromDashboard') === 'true';
     this.emergencyOnly = this.route.snapshot.queryParamMap.get('emergencyOnly') === 'true';
     if (this.fromDashboard) {
-      this.obj['todayActive'] = true;
+      this.filter['todayActive'] = true;
     }
     if (this.emergencyOnly) {
-      this.obj['emergencyOnly'] = true;
+      this.filter['emergencyOnly'] = true;
     }
   }
   // This will return either today (for "from date") or selected fromDate (for "to date")
@@ -291,11 +300,25 @@ export class ApplyLeaveComponent {
   }
   applyLeaveList: any = []
   originalList: any = []
+  /** Only filter fields — never use create/edit `obj` here */
+  private buildLeaveFilterPayload(): any {
+    const payload: any = {
+      emp_id: this.filter?.['emp_id'] ?? null,
+      leave_type_id: this.filter?.['leave_type_id'] ?? null,
+      year: this.filter?.['year'] ?? null,
+      month: this.filter?.['month'] ?? null,
+      status: this.filter?.['status'] ?? null,
+    };
+    if (this.filter?.['todayActive']) payload.todayActive = true;
+    if (this.filter?.['emergencyOnly']) payload.emergencyOnly = true;
+    return payload;
+  }
+
   async getApplyLeaveList() {
     this.applyLeaveList = []
     this.originalList = []
      this.filteredDesignation = []
-    this.master.getapplyLeaveList(this.obj).subscribe({
+    this.master.getapplyLeaveList(this.buildLeaveFilterPayload()).subscribe({
       next: (response: any) => {
         console.log('response', response);
 
@@ -684,10 +707,6 @@ export class ApplyLeaveComponent {
 
   openEdit(item: any) {
     if (!item?.id) return;
-    if (!['pending', 'recommended'].includes(String(item.status || '').toLowerCase())) {
-      this.notyf.error('Only pending/recommended leaves can be edited');
-      return;
-    }
     this.editingId = item.id;
     this.updateFlag = true;
     this.createFlag = true;

@@ -166,28 +166,28 @@
             <div class="col-12 col-md-6 col-xl">
               <label class="form-label alv-label">Select Employee</label>
               <ng-select class="alv-select" [items]="EmpList" bindLabel="label" bindValue="value"
-                [(ngModel)]="obj['emp_id']" [multiple]="false" placeholder="Select Employee"
+                [(ngModel)]="filter['emp_id']" [multiple]="false" placeholder="Select Employee"
                 name="filterEmp" [searchable]="true">
               </ng-select>
             </div>
             <div class="col-12 col-md-6 col-xl">
               <label class="form-label alv-label">Select Leave Type</label>
               <ng-select class="alv-select" [items]="leaveTypeList" bindLabel="label" bindValue="value"
-                [(ngModel)]="obj['leave_type_id']" [multiple]="false" placeholder="Select Leave Type"
+                [(ngModel)]="filter['leave_type_id']" [multiple]="false" placeholder="Select Leave Type"
                 name="filterLeaveType">
               </ng-select>
             </div>
             <div class="col-12 col-md-6 col-xl">
               <label class="form-label alv-label">Select Year</label>
               <ng-select class="alv-select" [items]="yearList" bindLabel="label" bindValue="value"
-                [(ngModel)]="obj['year']" [multiple]="false" [clearable]="true"
+                [(ngModel)]="filter['year']" [multiple]="false" [clearable]="true"
                 placeholder="All Years" name="filterYear">
               </ng-select>
             </div>
             <div class="col-12 col-md-6 col-xl alv-month-col">
               <label class="form-label alv-label">Select Month</label>
               <ng-select class="alv-select alv-select--month" [items]="monthList" bindLabel="label" bindValue="value"
-                [(ngModel)]="obj['month']" [multiple]="false" [clearable]="true"
+                [(ngModel)]="filter['month']" [multiple]="false" [clearable]="true"
                 placeholder="All Months" name="filterMonth"
                 [searchable]="false" [dropdownPosition]="'bottom'">
               </ng-select>
@@ -195,7 +195,7 @@
             <div class="col-12 col-md-6 col-xl">
               <label class="form-label alv-label">Select Status</label>
               <ng-select class="alv-select" [items]="leaveStatus" bindLabel="label" bindValue="value"
-                [(ngModel)]="obj['status']" [multiple]="false" [clearable]="true"
+                [(ngModel)]="filter['status']" [multiple]="false" [clearable]="true"
                 placeholder="All Status" name="filterStatus">
               </ng-select>
             </div>
