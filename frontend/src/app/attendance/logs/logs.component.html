@@ -117,36 +117,34 @@
             </div>
           </div>
         </div>
-        <div class="justify-content-between dt-layout-table">
-          <div class="d-md-flex justify-content-between align-items-center dt-layout-full table-responsive">
-            <table class="datatables-basic table table-bordered table-responsive dataTable dtr-column bg-white"
-              id="DataTables_Table_0" aria-describedby="DataTables_Table_0_info">
+        <div class="justify-content-between dt-layout-table att-logs-table-area">
+          <!-- Top scrollbar — no need to scroll to bottom -->
+          <div class="att-scroll-top" #topScroll (scroll)="syncFromTop()">
+            <div class="att-scroll-top__spacer" [style.width.px]="tableScrollWidth"></div>
+          </div>
+
+          <div class="att-table-scroll" #tableScroll (scroll)="syncFromTable()">
+            <table class="datatables-basic table table-bordered dataTable dtr-column bg-white att-logs-table"
+              id="DataTables_Table_0" aria-describedby="DataTables_Table_0_info" #attTable>
               <thead>
                 <tr role="row">
-                  <th style="width: 120px; font-size: 12px">Employee</th>
-                  <th style="width: 120px; font-size: 12px">Emp Code</th>
-
-                  <th *ngFor="let day of dayList" style="width: 50px; font-size: 12px;">
+                  <th class="att-sticky att-sticky--name">Employee</th>
+                  <th class="att-sticky att-sticky--code">Emp Code</th>
+                  <th *ngFor="let day of dayList" class="att-day-col">
                     {{ day }}
                   </th>
                 </tr>
               </thead>
-
-
-
               <tbody>
                 <tr *ngFor="let item of AttendanceMasterList">
-                  <td style="width: 100px; font-size: 12px">
+                  <td class="att-sticky att-sticky--name">
                     {{ item.employee_name }}
                   </td>
-                  <td style="width: 100px; font-size: 12px">
+                  <td class="att-sticky att-sticky--code">
                     {{ item.empCode }}
                   </td>
-
                   <ng-container *ngFor="let day of dayList">
-                    <td style="width: 60px; font-size: 12px; text-align: center;">
-                      <!-- {{item}}
-      {{day}} -->
+                    <td class="att-day-col">
                       <span [ngClass]="{
                           'text-danger':item.dayTime[day] == 'A',
                           'text-primary':item.dayTime[day]== 'WO',
@@ -154,41 +152,12 @@
                           'text-orange':item.dayTime[day] == 'L',
                           'text-fh':item.dayTime[day] == 'FH',
                           'text-info':item.dayTime[day] == 'SH',
-
                         }">
                         {{ item.dayTime[day] || '--' }}
                       </span>
-                      <!-- {{ item.dayTime[day] || '--' }} -->
-                      <!-- {{item}}
-      {{item.dayTime}}
-      {{day}} -->
                     </td>
                   </ng-container>
                 </tr>
-
-                <!-- <tr *ngFor="let item of AttendanceMasterList">
-                  <td style="width: 100px; font-size: 12px">
-                    {{ item.employee_name }}
-                  </td>
-
-
-                  <ng-container *ngFor="let day of item.data">
-                      <td style="width: 60px; font-size: 12px; text-align: center">
-  {{ employee.dayTime[day] || '--' }}
-</td>
-                    <td style="width: 50px; font-size: 12px">
-                      <span [ngClass]="{
-                          'text-success': day?.status == 'P',
-                          'text-danger': day?.status == 'A',
-                          'text-primary': day?.status == 'WO'
-                        }">
-                        {{ day?.status }}
-                      </span>
-
-
-                    </td>
-                  </ng-container>
-                </tr> -->
               </tbody>
               <tfoot></tfoot>
             </table>

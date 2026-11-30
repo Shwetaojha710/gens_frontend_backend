@@ -1,5 +1,10 @@
 import { CommonModule } from '@angular/common';
-import { Component } from '@angular/core';
+import {
+  AfterViewChecked,
+  Component,
+  ElementRef,
+  ViewChild,
+} from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { NgSelectModule } from '@ng-select/ng-select';
@@ -17,7 +22,15 @@ import * as FileSaver from 'file-saver';
   styleUrl: './logs.component.css'
 })
 
-export class LogsComponent {
+export class LogsComponent implements AfterViewChecked {
+  @ViewChild('topScroll') topScrollRef?: ElementRef<HTMLDivElement>;
+  @ViewChild('tableScroll') tableScrollRef?: ElementRef<HTMLDivElement>;
+  @ViewChild('attTable') attTableRef?: ElementRef<HTMLTableElement>;
+
+  tableScrollWidth = 0;
+  private syncingScroll = false;
+  private lastMeasuredWidth = 0;
+
   obj: any = {}
   notyf: Notyf;
   monthList = [
@@ -37,6 +50,43 @@ export class LogsComponent {
 
   getMin(a: number, b: number): number {
     return Math.min(a, b);
+  }
+
+  ngAfterViewChecked(): void {
+    this.measureTableScrollWidth();
+  }
+
+  measureTableScrollWidth(): void {
+    const table = this.attTableRef?.nativeElement;
+    if (!table) return;
+    const w = table.scrollWidth;
+    if (w && w !== this.lastMeasuredWidth) {
+      this.lastMeasuredWidth = w;
+      // Defer to avoid ExpressionChangedAfterItHasBeenCheckedError
+      Promise.resolve().then(() => {
+        this.tableScrollWidth = w;
+      });
+    }
+  }
+
+  syncFromTop(): void {
+    if (this.syncingScroll) return;
+    const top = this.topScrollRef?.nativeElement;
+    const table = this.tableScrollRef?.nativeElement;
+    if (!top || !table) return;
+    this.syncingScroll = true;
+    table.scrollLeft = top.scrollLeft;
+    this.syncingScroll = false;
+  }
+
+  syncFromTable(): void {
+    if (this.syncingScroll) return;
+    const top = this.topScrollRef?.nativeElement;
+    const table = this.tableScrollRef?.nativeElement;
+    if (!top || !table) return;
+    this.syncingScroll = true;
+    top.scrollLeft = table.scrollLeft;
+    this.syncingScroll = false;
   }
   onItemsPerPageChange(event: any) {
     this.itemsPerPage = +event.target.value;

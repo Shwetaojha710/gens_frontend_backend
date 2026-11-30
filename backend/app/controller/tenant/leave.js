@@ -1483,13 +1483,57 @@ exports.getAppliedLeaves = async (req, res) => {
     const employeeIds = [...new Set(appliedLeaves.map((a) => a.employeeId))];
     const leaveTypeIds = [...new Set(appliedLeaves.map((a) => a.leaveTypeId))];
 
+    // Actor IDs (approver / rejector / canceller / self-decliner) — may be emp or admin user
+    const actorIds = [
+      ...new Set(
+        appliedLeaves
+          .flatMap((a) => [
+            a.approverId,
+            a.canceledId,
+            a.recommendedId,
+            a.updatedBy,
+            a.createdBy,
+          ])
+          .filter(Boolean),
+      ),
+    ];
+
+    const allPersonIds = [...new Set([...employeeIds, ...actorIds])];
+
     const employees = await empPersonal.findAll({
-      where: { id: { [Op.in]: employeeIds }, branchId },
+      where: { id: { [Op.in]: allPersonIds }, tenantId },
       attributes: ["id", "firstName", "lastName", "email"],
       raw: true,
     });
 
     const employeeMap = Object.fromEntries(employees.map((e) => [e.id, e]));
+
+    const personName = (id) => {
+      if (!id) return null;
+      const e = employeeMap[id];
+      if (e) {
+        const n = `${e.firstName || ""} ${e.lastName || ""}`.trim();
+        return n || null;
+      }
+      return null;
+    };
+
+    // Fallback: admin/hr users live in `user` table (not empPersonal)
+    const missingActorIds = actorIds.filter((id) => !personName(id));
+    let userNameMap = {};
+    if (missingActorIds.length) {
+      const User = require("../../models/users");
+      const users = await User.findAll({
+        where: { id: { [Op.in]: missingActorIds }, tenantId },
+        attributes: ["id", "name"],
+        raw: true,
+      });
+      userNameMap = Object.fromEntries(
+        users.map((u) => [u.id, (u.name || "").trim() || null]),
+      );
+    }
+
+    const resolveName = (id) => personName(id) || userNameMap[id] || null;
 
     const leaveTypes = await leaveMaster.findAll({
       where: { id: { [Op.in]: leaveTypeIds }, branchId },
@@ -1498,32 +1542,58 @@ exports.getAppliedLeaves = async (req, res) => {
 
     const leaveTypeMap = Object.fromEntries(leaveTypes.map((l) => [l.id, l]));
 
-    const final = appliedLeaves.map((r) => ({
-      ...r,
-      employeeName:
-        `${employeeMap[r.employeeId]?.firstName || ""} ${employeeMap[r.employeeId]?.lastName || ""}`.trim(),
-      employeeEmail: employeeMap[r.employeeId]?.email || null,
-      leaveName: leaveTypeMap[r.leaveTypeId]?.leaveName || null,
-      leaveCode: leaveTypeMap[r.leaveTypeId]?.leaveCode || null,
-      duration_type_name:
-        r.duration_type === "full"
-          ? "Full Day"
-          : r.duration_type === "first_half"
-            ? "First Half"
-            : "Second Half",
-      to_duration_type_name:
-        r.to_duration_type === "full"
-          ? "Full Day"
-          : r.to_duration_type === "first_half"
-            ? "First Half"
-            : r.to_duration_type === "second_half"
-              ? "Second Half"
-              : r.duration_type === "full"
-                ? "Full Day"
-                : r.duration_type === "first_half"
-                  ? "First Half"
-                  : "Second Half",
-    }));
+    const final = appliedLeaves.map((r) => {
+      const recommendedByName = resolveName(r.recommendedId);
+      const approvedByName =
+        r.status === "approved" ? resolveName(r.approverId) : null;
+      const rejectedByName =
+        r.status === "rejected"
+          ? resolveName(r.canceledId) || resolveName(r.updatedBy)
+          : null;
+      // Cancelled By: same actor as reject (canceledId) when leave was rejected/cancelled by admin
+      const cancelledByName =
+        r.status === "rejected"
+          ? resolveName(r.canceledId) || resolveName(r.updatedBy)
+          : null;
+      const selfDeclinedByName =
+        r.status === "self_declined"
+          ? resolveName(r.canceledId) ||
+            resolveName(r.updatedBy) ||
+            resolveName(r.employeeId)
+          : null;
+
+      return {
+        ...r,
+        employeeName:
+          `${employeeMap[r.employeeId]?.firstName || ""} ${employeeMap[r.employeeId]?.lastName || ""}`.trim(),
+        employeeEmail: employeeMap[r.employeeId]?.email || null,
+        leaveName: leaveTypeMap[r.leaveTypeId]?.leaveName || null,
+        leaveCode: leaveTypeMap[r.leaveTypeId]?.leaveCode || null,
+        recommendedByName,
+        approvedByName,
+        rejectedByName,
+        cancelledByName,
+        selfDeclinedByName,
+        duration_type_name:
+          r.duration_type === "full"
+            ? "Full Day"
+            : r.duration_type === "first_half"
+              ? "First Half"
+              : "Second Half",
+        to_duration_type_name:
+          r.to_duration_type === "full"
+            ? "Full Day"
+            : r.to_duration_type === "first_half"
+              ? "First Half"
+              : r.to_duration_type === "second_half"
+                ? "Second Half"
+                : r.duration_type === "full"
+                  ? "Full Day"
+                  : r.duration_type === "first_half"
+                    ? "First Half"
+                    : "Second Half",
+      };
+    });
 
     return Helper.response(true, "Applied leaves fetched", final, res, 200);
   } catch (error) {
@@ -1639,7 +1709,7 @@ exports.updateAppliedLeave = async (req, res) => {
       if (nextStatus === "approved") {
         existingLeave.approverId = updatedBy;
       }
-      if (nextStatus === "rejected") {
+      if (nextStatus === "rejected" || nextStatus === "self_declined") {
         existingLeave.canceledId = updatedBy;
       }
       if (nextStatus === "recommended") {
@@ -1713,7 +1783,7 @@ exports.updatedApplyLeaveStatus = async (req, res) => {
     if (status == "approved") {
       existingLeave.approverId = req.users && req.users.id;
     }
-    if (status == "rejected") {
+    if (status == "rejected" || status == "self_declined") {
       existingLeave.canceledId = req.users && req.users.id;
     }
     if (status == "recommended") {

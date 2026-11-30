@@ -1,0 +1,26 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(awk '/^    [a-zA-Z_]+: *\\\\{/{f=$1} /allowNull: *false/{print f}' empPersonal.js)",
+      "Bash(node --check app/controller/tenant/empPersonal.js)",
+      "Bash(node --check app/controller/tenant/branch.js)",
+      "Bash(node -e ' *)",
+      "Bash(node --check app/controller/tenant/dashboard.js)",
+      "Bash(grep -v \"^\\\\s*//\")",
+      "Bash(node --check app/controller/tenant/attendance.js)",
+      "Bash(echo \"exit=$?\")",
+      "Bash(sed 's/\\\\x1b\\\\[[0-9;]*m//g' C:/Users/Lakshya/AppData/Local/Temp/claude/c--Users-Lakshya-Documents-GitHub-gens-frontend-backend/526fa89f-6c24-437b-bc93-f40597699be5/scratchpad/build.log)",
+      "Bash(DB_PASSWORD=x node test-branch-emp.js)",
+      "Bash(sed -i \"s/^const hasNotRejected = \\(where\\) =>/const util = require\\('util'\\);\\\\nconst hasNotRejected = \\(where\\) =>/; s/  Array.isArray\\(where?.\\\\[Op.or\\\\]\\) \\\\&\\\\& JSON.stringify\\(where\\\\[Op.or\\\\]\\).includes\\('rejected'\\);/  Array.isArray\\(where?.[Op.or]\\) \\\\&\\\\& util.inspect\\(where[Op.or], { depth: 6 }\\).includes\\('rejected'\\);/; s/check\\('mobile lookup includes pending regardless of branch', JSON.stringify\\(/check\\('mobile lookup includes pending regardless of branch', util.inspect\\(/; s/\\({ id: 'e1', role: 'employee', update: async \\(\\) => {} }\\)/\\({ id: 'e1', role: 'employee', branchId: 'b1', update: async \\(\\) => {} }\\)/\" test-branch-emp.js)",
+      "Bash(sed -i \"s/where\\\\[Op.and\\\\]\\).includes\\('pending'\\)\\)/where[Op.and], { depth: 6 }\\).includes\\('pending'\\)\\)/\" test-branch-emp.js)",
+      "Bash(DB_PASSWORD=x node test-dashboard-attendance.js)",
+      "Bash(sed -i '293s/where: { tenantId, branchId, isLocation: true },/where: { tenantId, branchId, isLocation: true, ...NOT_REJECTED },/; 1086s/where: { tenantId, branchId, status: \"active\" },/where: { tenantId, branchId, status: \"active\", ...NOT_REJECTED },/' dashboard.js)",
+      "Bash(node --check dashboard.js)",
+      "Bash(git diff *)",
+      "Bash([ -f \"$M\" ])",
+      "PowerShell(git cherry-pick df45162)",
+      "PowerShell(node --check backend/app/controller/tenant/dashboard.js)",
+      "Bash(node --check backend/app/controller/tenant/appApi.js)"
+    ]
+  }
+}

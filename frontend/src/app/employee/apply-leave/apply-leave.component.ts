@@ -452,8 +452,50 @@ export class ApplyLeaveComponent {
       case 'rejected': return 'badge-outline-danger';
       case 'pending': return 'badge-outline-warning';
       case 'recommended': return 'badge-outline-info';
+      case 'self_declined': return 'badge-outline-secondary';
       default: return 'badge-outline-secondary';
     }
+  }
+
+  getStatusLabel(status: string): string {
+    const map: Record<string, string> = {
+      pending: 'Pending',
+      recommended: 'Recommended',
+      approved: 'Approved',
+      rejected: 'Rejected',
+      escalate: 'Escalated',
+      self_declined: 'Self Declined',
+    };
+    const key = (status || '').toLowerCase();
+    return map[key] || status || '—';
+  }
+
+  getDurationLabel(item: any): string {
+    const from = item?.duration_type_name || '';
+    const to = item?.to_duration_type_name || from;
+    if (!from) return '—';
+    if (!to || to === from) return from;
+    return `${from} → ${to}`;
+  }
+
+  getActionedBy(item: any): { label: string; name: string }[] {
+    if (!item) return [];
+    const rows: { label: string; name: string }[] = [];
+    if (item.recommendedByName) {
+      rows.push({ label: 'Recommended', name: item.recommendedByName });
+    }
+    if (item.approvedByName) {
+      rows.push({ label: 'Approved', name: item.approvedByName });
+    }
+    if (item.rejectedByName) {
+      rows.push({ label: 'Rejected', name: item.rejectedByName });
+    } else if (item.cancelledByName) {
+      rows.push({ label: 'Cancelled', name: item.cancelledByName });
+    }
+    if (item.selfDeclinedByName) {
+      rows.push({ label: 'Self Declined', name: item.selfDeclinedByName });
+    }
+    return rows;
   }
 
   statuschange(item: any, status: any) {
