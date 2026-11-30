@@ -82,6 +82,9 @@ export class LoginComponent {
           localStorage.removeItem('empPortalTenant');
           localStorage.removeItem('empPortalCurrency');
           localStorage.removeItem('empPortalBaseUrl');
+          // Company login must not keep SuperAdmin session (AI Agent is SA-only)
+          localStorage.removeItem('superadminToken');
+          localStorage.removeItem('superadminUser');
           localStorage.setItem('token', data.data.token);
           localStorage.setItem('base_url', data.data.baseUrl);
           localStorage.setItem('PORT', data.data.PORT);

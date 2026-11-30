@@ -182,18 +182,19 @@ export const DEFAULT_PERMISSIONS: PermissionSection[] = [
     ]
   },
   {
+    // AI Agent is SuperAdmin-panel only (/superadmin/login). Hidden from company roles.
     key: 'ai-agent', label: 'AI Agent', icon: 'ri-customer-service-2-line',
-    roles: ['superadmin'],
+    roles: [],
     children: [
-      { key: 'aiagent.dashboard',      label: 'Dashboard',           roles: ['superadmin'] },
-      { key: 'aiagent.crm',            label: 'CRM Dashboard',       roles: ['superadmin'] },
-      { key: 'aiagent.config',         label: 'Agent Configuration', roles: ['superadmin'] },
-      { key: 'aiagent.knowledge',      label: 'Knowledge Base',      roles: ['superadmin'] },
-      { key: 'aiagent.leads',          label: 'Leads',               roles: ['superadmin'] },
-      { key: 'aiagent.demos',          label: 'Demo Tracking',       roles: ['superadmin'] },
-      { key: 'aiagent.handoffs',       label: 'Sales Handoff',       roles: ['superadmin'] },
-      { key: 'aiagent.conversations',  label: 'Live Conversations',  roles: ['superadmin'] },
-      { key: 'aiagent.analytics',      label: 'Analytics',           roles: ['superadmin'] },
+      { key: 'aiagent.dashboard',      label: 'Dashboard',           roles: [] },
+      { key: 'aiagent.crm',            label: 'CRM Dashboard',       roles: [] },
+      { key: 'aiagent.config',         label: 'Agent Configuration', roles: [] },
+      { key: 'aiagent.knowledge',      label: 'Knowledge Base',      roles: [] },
+      { key: 'aiagent.leads',          label: 'Leads',               roles: [] },
+      { key: 'aiagent.demos',          label: 'Demo Tracking',       roles: [] },
+      { key: 'aiagent.handoffs',       label: 'Sales Handoff',       roles: [] },
+      { key: 'aiagent.conversations',  label: 'Live Conversations',  roles: [] },
+      { key: 'aiagent.analytics',      label: 'Analytics',           roles: [] },
     ]
   },
   // ── Portal-level visibility keys (control landing-home cards) ───────────────
@@ -250,7 +251,7 @@ export class PermissionService {
   private readonly ROLE_PERM_KEY   = 'app_role_permissions';
   private readonly USER_PERM_KEY   = 'custom_user_permissions';
   // Bump this version whenever DEFAULT_PERMISSIONS changes — forces a fresh load
-  private readonly PERM_VERSION    = 'v12';
+  private readonly PERM_VERSION    = 'v13';
   private readonly VERSION_KEY     = 'app_role_permissions_version';
 
   // ── Role-based permissions (admin configures per role) ──────────────────

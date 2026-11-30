@@ -7,10 +7,10 @@
       </p>
     </div>
     <div class="d-flex flex-wrap gap-2">
-      <a class="btn btn-sm btn-outline-primary" routerLink="/layout/ai-agent/leads">Leads</a>
-      <a class="btn btn-sm btn-outline-primary" routerLink="/layout/ai-agent/demos">Demo tracking</a>
-      <a class="btn btn-sm btn-outline-primary" routerLink="/layout/ai-agent/handoffs">Sales handoff</a>
-      <a class="btn btn-sm btn-outline-secondary" routerLink="/layout/ai-agent/analytics">Reporting</a>
+      <a class="btn btn-sm btn-outline-primary" routerLink="/superadmin/ai-agent/leads">Leads</a>
+      <a class="btn btn-sm btn-outline-primary" routerLink="/superadmin/ai-agent/demos">Demo tracking</a>
+      <a class="btn btn-sm btn-outline-primary" routerLink="/superadmin/ai-agent/handoffs">Sales handoff</a>
+      <a class="btn btn-sm btn-outline-secondary" routerLink="/superadmin/ai-agent/analytics">Reporting</a>
     </div>
   </div>
 
@@ -65,7 +65,7 @@
         <div class="card h-100">
           <h6 class="card-header d-flex justify-content-between">
             <span>Disposition funnel</span>
-            <a class="small" [routerLink]="['/layout/ai-agent/leads']" [queryParams]="{ disposition: 'interested' }">Filter →</a>
+            <a class="small" [routerLink]="['/superadmin/ai-agent/leads']" [queryParams]="{ disposition: 'interested' }">Filter →</a>
           </h6>
           <ul class="list-group list-group-flush">
             <li class="list-group-item d-flex justify-content-between align-items-center">
@@ -92,7 +92,7 @@
         <div class="card h-100">
           <h6 class="card-header d-flex justify-content-between">
             <span>Upcoming demos</span>
-            <a class="small" routerLink="/layout/ai-agent/demos">All →</a>
+            <a class="small" routerLink="/superadmin/ai-agent/demos">All →</a>
           </h6>
           <ul class="list-group list-group-flush">
             <li *ngIf="!data.upcomingDemos?.length" class="list-group-item small text-muted">No upcoming demos.</li>
@@ -108,7 +108,7 @@
         <div class="card h-100">
           <h6 class="card-header d-flex justify-content-between">
             <span>Due follow-ups</span>
-            <a class="small" [routerLink]="['/layout/ai-agent/leads']" [queryParams]="{ disposition: 'not_ready' }">Nurturing →</a>
+            <a class="small" [routerLink]="['/superadmin/ai-agent/leads']" [queryParams]="{ disposition: 'not_ready' }">Nurturing →</a>
           </h6>
           <ul class="list-group list-group-flush">
             <li *ngIf="!data.dueFollowUps?.length" class="list-group-item small text-muted">None due right now.</li>
@@ -127,7 +127,7 @@
         <div class="card">
           <h6 class="card-header d-flex justify-content-between">
             <span>Recent disposition leads</span>
-            <a class="small" routerLink="/layout/ai-agent/leads">Open leads →</a>
+            <a class="small" routerLink="/superadmin/ai-agent/leads">Open leads →</a>
           </h6>
           <div class="table-responsive">
             <table class="table table-sm mb-0">
@@ -162,7 +162,7 @@
         <div class="card">
           <h6 class="card-header d-flex justify-content-between">
             <span>Pending sales handoffs</span>
-            <a class="small" routerLink="/layout/ai-agent/handoffs">Manage →</a>
+            <a class="small" routerLink="/superadmin/ai-agent/handoffs">Manage →</a>
           </h6>
           <ul class="list-group list-group-flush">
             <li *ngIf="!data.recentHandovers?.length" class="list-group-item small text-muted">None pending.</li>

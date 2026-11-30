@@ -554,72 +554,7 @@ export const layoutRoutes: Routes = [
           ),
       },
 
-      // ── WhatsApp AI Customer Relationship Agent ───────────────────────────
-      {
-        path: 'ai-agent/dashboard',
-        canActivate: [PermissionGuard],
-        data: { permKey: 'aiagent.dashboard' },
-        loadComponent: () =>
-          import('../ai-agent/dashboard/aa-dashboard.component').then((m) => m.AaDashboardComponent),
-      },
-      {
-        path: 'ai-agent/crm',
-        canActivate: [PermissionGuard],
-        data: { permKey: 'aiagent.crm' },
-        loadComponent: () =>
-          import('../ai-agent/crm/aa-crm.component').then((m) => m.AaCrmComponent),
-      },
-      {
-        path: 'ai-agent/config',
-        canActivate: [PermissionGuard],
-        data: { permKey: 'aiagent.config' },
-        loadComponent: () =>
-          import('../ai-agent/config/aa-config.component').then((m) => m.AaConfigComponent),
-      },
-      {
-        path: 'ai-agent/knowledge',
-        canActivate: [PermissionGuard],
-        data: { permKey: 'aiagent.knowledge' },
-        loadComponent: () =>
-          import('../ai-agent/knowledge/aa-knowledge.component').then((m) => m.AaKnowledgeComponent),
-      },
-      {
-        path: 'ai-agent/leads',
-        canActivate: [PermissionGuard],
-        data: { permKey: 'aiagent.leads' },
-        loadComponent: () =>
-          import('../ai-agent/leads/aa-leads.component').then((m) => m.AaLeadsComponent),
-      },
-      {
-        path: 'ai-agent/demos',
-        canActivate: [PermissionGuard],
-        data: { permKey: 'aiagent.demos' },
-        loadComponent: () =>
-          import('../ai-agent/demos/aa-demos.component').then((m) => m.AaDemosComponent),
-      },
-      {
-        path: 'ai-agent/handoffs',
-        canActivate: [PermissionGuard],
-        data: { permKey: 'aiagent.handoffs' },
-        loadComponent: () =>
-          import('../ai-agent/handoffs/aa-handoffs.component').then((m) => m.AaHandoffsComponent),
-      },
-      {
-        path: 'ai-agent/conversations',
-        canActivate: [PermissionGuard],
-        data: { permKey: 'aiagent.conversations' },
-        loadComponent: () =>
-          import('../ai-agent/conversations/aa-conversations.component').then(
-            (m) => m.AaConversationsComponent,
-          ),
-      },
-      {
-        path: 'ai-agent/analytics',
-        canActivate: [PermissionGuard],
-        data: { permKey: 'aiagent.analytics' },
-        loadComponent: () =>
-          import('../ai-agent/analytics/aa-analytics.component').then((m) => m.AaAnalyticsComponent),
-      },
+      // AI Agent lives under /superadmin/ai-agent (SuperAdmin login only)
 
       // ── Tracking (no permission restriction) ──────────────────────────────
       {

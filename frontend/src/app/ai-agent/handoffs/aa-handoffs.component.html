@@ -6,7 +6,7 @@
         Pending human takeovers from AI conversations — review reason and resolve.
       </p>
     </div>
-    <a class="btn btn-sm btn-outline-secondary" routerLink="/layout/ai-agent/crm">← CRM</a>
+    <a class="btn btn-sm btn-outline-secondary" routerLink="/superadmin/ai-agent/crm">← CRM</a>
   </div>
 
   <div class="row g-2 mb-3" *ngIf="!selected">
@@ -113,12 +113,12 @@
             >Cancel handoff</button>
             <a
               class="btn btn-outline-primary btn-sm"
-              [routerLink]="['/layout/ai-agent/conversations']"
+              [routerLink]="['/superadmin/ai-agent/conversations']"
             >Open inbox</a>
             <a
               *ngIf="selected.lead?.id"
               class="btn btn-outline-secondary btn-sm"
-              [routerLink]="['/layout/ai-agent/leads']"
+              [routerLink]="['/superadmin/ai-agent/leads']"
               [queryParams]="{ open: selected.lead.id }"
             >Open lead</a>
           </div>

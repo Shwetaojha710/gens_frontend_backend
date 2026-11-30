@@ -5,8 +5,8 @@
       <p class="text-muted small mb-0">WhatsApp customer relationship agent overview</p>
     </div>
     <div class="d-flex gap-2">
-      <a class="btn btn-sm btn-outline-primary" routerLink="/layout/ai-agent/crm">CRM &amp; Sales</a>
-      <a class="btn btn-sm btn-primary" routerLink="/layout/ai-agent/config">Configure agent</a>
+      <a class="btn btn-sm btn-outline-primary" routerLink="/superadmin/ai-agent/crm">CRM &amp; Sales</a>
+      <a class="btn btn-sm btn-primary" routerLink="/superadmin/ai-agent/config">Configure agent</a>
     </div>
   </div>
 
@@ -45,7 +45,7 @@
         <div class="card">
           <h6 class="card-header d-flex justify-content-between">
             <span>Recent leads</span>
-            <a class="small" routerLink="/layout/ai-agent/leads">All →</a>
+            <a class="small" routerLink="/superadmin/ai-agent/leads">All →</a>
           </h6>
           <ul class="list-group list-group-flush">
             <li *ngIf="!data.recentLeads?.length" class="list-group-item small text-muted">No leads yet.</li>
@@ -60,7 +60,7 @@
         <div class="card">
           <h6 class="card-header d-flex justify-content-between">
             <span>Pending handovers</span>
-            <a class="small" routerLink="/layout/ai-agent/conversations">Inbox →</a>
+            <a class="small" routerLink="/superadmin/ai-agent/conversations">Inbox →</a>
           </h6>
           <ul class="list-group list-group-flush">
             <li *ngIf="!data.recentHandovers?.length" class="list-group-item small text-muted">None pending.</li>

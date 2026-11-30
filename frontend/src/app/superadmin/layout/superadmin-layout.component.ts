@@ -18,6 +18,7 @@ export class SuperadminLayoutComponent {
   pageTitle = 'Overview';
   sidebarOpen = false;
   profileMenuOpen = false;
+  aiAgentOpen = false;
 
   // Settings drawer
   saSettingsOpen = false;
@@ -41,7 +42,9 @@ export class SuperadminLayoutComponent {
       .pipe(filter((e): e is NavigationEnd => e instanceof NavigationEnd))
       .subscribe(() => {
         const url = this.router.url || '';
-        if (url.includes('/superadmin/plans')) this.pageTitle = 'Plan Management';
+        this.aiAgentOpen = url.includes('/superadmin/ai-agent');
+        if (url.includes('/superadmin/ai-agent')) this.pageTitle = 'AI Agent';
+        else if (url.includes('/superadmin/plans')) this.pageTitle = 'Plan Management';
         else if (url.includes('/superadmin/landing')) this.pageTitle = 'Home page CMS';
         else if (url.includes('/superadmin/contact-inquiries')) this.pageTitle = 'Demo Requests';
         else if (url.includes('/superadmin/users')) this.pageTitle = 'Users Management';
@@ -52,6 +55,14 @@ export class SuperadminLayoutComponent {
         this.closeSidebar();
         this.profileMenuOpen = false;
       });
+
+    this.aiAgentOpen = (this.router.url || '').includes('/superadmin/ai-agent');
+  }
+
+  toggleAiAgent(event: MouseEvent): void {
+    event.preventDefault();
+    event.stopPropagation();
+    this.aiAgentOpen = !this.aiAgentOpen;
   }
 
   @HostListener('window:resize')

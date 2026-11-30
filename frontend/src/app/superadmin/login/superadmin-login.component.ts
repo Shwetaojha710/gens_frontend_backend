@@ -61,6 +61,13 @@ export class SuperadminLoginComponent {
           return;
         }
 
+        // Clear company / other sessions so AI Agent is SuperAdmin-only
+        localStorage.removeItem('token');
+        localStorage.removeItem('user');
+        localStorage.removeItem('tenant');
+        localStorage.removeItem('branch');
+        localStorage.removeItem('branchId');
+        localStorage.removeItem('custom_user_permissions');
         localStorage.setItem('superadminToken', data.data.token);
         localStorage.setItem('superadminUser', JSON.stringify(data.data.user));
         if (data.data.baseUrl) {

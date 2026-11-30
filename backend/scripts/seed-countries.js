@@ -92,7 +92,6 @@ const client = new Client({
 
 async function run() {
   await client.connect();
-
   const existing = await client.query('SELECT shortname, name FROM countries');
   const codes = new Set(existing.rows.map((r) => String(r.shortname || '').toUpperCase()));
   const names = new Set(existing.rows.map((r) => String(r.name || '').trim().toLowerCase()));
@@ -104,6 +103,7 @@ async function run() {
   console.log(`Existing countries: ${existing.rows.length}. Missing: ${missing.length}.`);
   if (!missing.length) return;
 
+  
   if (!APPLY) {
     console.log('Dry run — would add:', missing.map(([, name]) => name).join(', '));
     console.log('Re-run with --apply to insert them.');
