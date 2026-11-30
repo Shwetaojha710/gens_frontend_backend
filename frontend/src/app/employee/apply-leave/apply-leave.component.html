@@ -166,28 +166,28 @@
             <div class="col-12 col-md-6 col-xl">
               <label class="form-label alv-label">Select Employee</label>
               <ng-select class="alv-select" [items]="EmpList" bindLabel="label" bindValue="value"
-                [(ngModel)]="obj['emp_id']" [multiple]="false" placeholder="Select Employee"
+                [(ngModel)]="filter['emp_id']" [multiple]="false" placeholder="Select Employee"
                 name="filterEmp" [searchable]="true">
               </ng-select>
             </div>
             <div class="col-12 col-md-6 col-xl">
               <label class="form-label alv-label">Select Leave Type</label>
               <ng-select class="alv-select" [items]="leaveTypeList" bindLabel="label" bindValue="value"
-                [(ngModel)]="obj['leave_type_id']" [multiple]="false" placeholder="Select Leave Type"
+                [(ngModel)]="filter['leave_type_id']" [multiple]="false" placeholder="Select Leave Type"
                 name="filterLeaveType">
               </ng-select>
             </div>
             <div class="col-12 col-md-6 col-xl">
               <label class="form-label alv-label">Select Year</label>
               <ng-select class="alv-select" [items]="yearList" bindLabel="label" bindValue="value"
-                [(ngModel)]="obj['year']" [multiple]="false" [clearable]="true"
+                [(ngModel)]="filter['year']" [multiple]="false" [clearable]="true"
                 placeholder="All Years" name="filterYear">
               </ng-select>
             </div>
             <div class="col-12 col-md-6 col-xl alv-month-col">
               <label class="form-label alv-label">Select Month</label>
               <ng-select class="alv-select alv-select--month" [items]="monthList" bindLabel="label" bindValue="value"
-                [(ngModel)]="obj['month']" [multiple]="false" [clearable]="true"
+                [(ngModel)]="filter['month']" [multiple]="false" [clearable]="true"
                 placeholder="All Months" name="filterMonth"
                 [searchable]="false" [dropdownPosition]="'bottom'">
               </ng-select>
@@ -195,7 +195,7 @@
             <div class="col-12 col-md-6 col-xl">
               <label class="form-label alv-label">Select Status</label>
               <ng-select class="alv-select" [items]="leaveStatus" bindLabel="label" bindValue="value"
-                [(ngModel)]="obj['status']" [multiple]="false" [clearable]="true"
+                [(ngModel)]="filter['status']" [multiple]="false" [clearable]="true"
                 placeholder="All Status" name="filterStatus">
               </ng-select>
             </div>
@@ -221,68 +221,90 @@
           </h5>
         </div>
 
-        <app-search-pagination [totalItems]="applyLeaveList.length" [pageSize]="itemsPerPage"
+        <app-search-pagination [totalItems]="applyLeaveList.length" [pageSize]="pageSize"
           [currentPage]="currentPage" (search)="onSearch($event)" (pageChange)="onPageChange($event)"
           (pageSizeChange)="onPageSizeChange($event)">
 
-          <div class="table-responsive">
-            <table class="table dataTable alv-table mb-0">
+          <div class="table-responsive alv-table-wrap">
+            <table class="table dataTable alv-table alv-table--list mb-0">
               <thead>
                 <tr>
-                  <th>SI.No</th>
-                  <th>Employee Name</th>
-                  <th>Leave Type</th>
-                  <th>From Date</th>
-                  <th>To Date</th>
-                  <th>Days</th>
-                  <th>From Duration</th>
-                  <th>To Duration</th>
-                  <th style="width: 20%;">Reason</th>
+                  <th class="alv-col-num">#</th>
+                  <th>Employee</th>
+                  <th>Leave</th>
+                  <th>Period</th>
+                  <th>Reason</th>
                   <th>Status</th>
-                  <th>createdAt</th>
-                  <th>Actions</th>
+                  <th>Actioned By</th>
+                  <th>Created</th>
+                  <th class="alv-col-actions">Actions</th>
                 </tr>
               </thead>
               <tbody class="table-border-bottom-0">
-                <tr *ngFor="let item of filteredDesignation; let i = index">
-                  <th scope="row">{{ i + 1 }}</th>
+                <tr *ngFor="let item of filteredDesignation; let i = index" class="alv-row">
+                  <td class="alv-col-num">{{ (currentPage - 1) * pageSize + i + 1 }}</td>
                   <td>
-                    {{ item["employeeName"] }}
-                    <br />
-                    <span class="badge rounded-pill bg-label-primary">{{ item["employeeEmail"] }}</span>
+                    <div class="alv-emp">
+                      <span class="alv-emp__name">{{ item["employeeName"] }}</span>
+                      <span class="alv-emp__email" *ngIf="item['employeeEmail']">{{ item["employeeEmail"] }}</span>
+                    </div>
                   </td>
                   <td>
-                    {{ item["leaveName"] }}
-                    <span class="badge rounded-pill bg-label-primary">{{ item["leaveCode"] }}</span>
+                    <div class="alv-leave-type">
+                      <span class="alv-leave-type__name">{{ item["leaveName"] }}</span>
+                      <span class="alv-pill" *ngIf="item['leaveCode']">{{ item["leaveCode"] }}</span>
+                    </div>
                   </td>
-                  <td>{{ item["fromDate"] }}</td>
-                  <td>{{ item["toDate"] }}</td>
-                  <td>{{ item["days"] }}</td>
-                  <td>{{ item["duration_type_name"] }}</td>
-                  <td>{{ item["to_duration_type_name"] || item["duration_type_name"] }}</td>
-                  <td>{{ item["reason"] }}</td>
                   <td>
-                    <span class="badge" [ngClass]="getStatusClass(item['status'])">{{ item["status"] }}</span>
+                    <div class="alv-period">
+                      <span class="alv-period__dates">{{ item["fromDate"] }} → {{ item["toDate"] }}</span>
+                      <span class="alv-period__meta">
+                        <span class="alv-days">{{ item["days"] }} day{{ item["days"] == 1 ? '' : 's' }}</span>
+                        <span class="alv-dur">{{ getDurationLabel(item) }}</span>
+                      </span>
+                    </div>
                   </td>
-                  <td>{{ item["createdAt"] | date: 'short' }}</td>
-                  <td class="alv-actions-cell">
-                    <button *ngIf="['pending','recommended'].includes(item.status)" type="button"
-                      class="leave-icon-btn leave-icon-btn--edit"
-                      (click)="openEdit(item)" title="Edit">
-                      <i class="ri ri-pencil-line"></i>
-                    </button>
-                    <ng-container *ngIf="!['approved','rejected','self_declined'].includes(item.status)">
-                      <button type="button" class="leave-icon-btn leave-icon-btn--approve"
-                        (click)="statuschange(item,'approved')" title="Approve">
-                        <i class="ri ri-check-line"></i>
-                      </button>
-                      <button *ngIf="['pending','recommended'].includes(item.status)" type="button"
-                        class="leave-icon-btn leave-icon-btn--reject"
-                        (click)="statuschange(item,'rejected')" title="Reject">
-                        <i class="ri ri-close-line"></i>
-                      </button>
+                  <td class="alv-reason-cell">
+                    <span class="alv-reason" [title]="item['reason'] || ''">{{ item["reason"] || '—' }}</span>
+                  </td>
+                  <td>
+                    <span class="alv-status-badge" [ngClass]="getStatusClass(item['status'])">{{ getStatusLabel(item['status']) }}</span>
+                  </td>
+                  <td>
+                    <ng-container *ngIf="getActionedBy(item) as actors; else noActor">
+                      <div class="alv-actors" *ngIf="actors.length; else noActor">
+                        <div class="alv-actor" *ngFor="let a of actors">
+                          <span class="alv-actor__label">{{ a.label }}</span>
+                          <span class="alv-actor__name">{{ a.name }}</span>
+                        </div>
+                      </div>
                     </ng-container>
+                    <ng-template #noActor><span class="alv-muted">—</span></ng-template>
                   </td>
+                  <td class="alv-created">{{ item["createdAt"] | date: 'dd MMM yyyy, h:mm a' }}</td>
+                  <td class="alv-col-actions">
+                    <div class="alv-actions-cell">
+                      <button type="button"
+                        class="leave-icon-btn leave-icon-btn--edit"
+                        (click)="openEdit(item)" title="Edit">
+                        <i class="ri ri-pencil-line"></i>
+                      </button>
+                      <ng-container *ngIf="!['approved','rejected','self_declined'].includes(item.status)">
+                        <button type="button" class="leave-icon-btn leave-icon-btn--approve"
+                          (click)="statuschange(item,'approved')" title="Approve">
+                          <i class="ri ri-check-line"></i>
+                        </button>
+                        <button *ngIf="['pending','recommended'].includes(item.status)" type="button"
+                          class="leave-icon-btn leave-icon-btn--reject"
+                          (click)="statuschange(item,'rejected')" title="Reject">
+                          <i class="ri ri-close-line"></i>
+                        </button>
+                      </ng-container>
+                    </div>
+                  </td>
+                </tr>
+                <tr *ngIf="!filteredDesignation?.length">
+                  <td colspan="9" class="text-center alv-empty py-4">No leave records found</td>
                 </tr>
               </tbody>
             </table>

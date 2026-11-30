@@ -3722,7 +3722,7 @@ exports.AppupdatedApplyLeaveStatus = async (req, res) => {
     if (status == "approved") {
       existingLeave.approverId = req.users && req.users.id;
     }
-    if (status == "rejected") {
+    if (status == "rejected" || status == "self_declined") {
       existingLeave.canceledId = req.users && req.users.id;
     }
     if (status == "recommended") {
