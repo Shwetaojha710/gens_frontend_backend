@@ -29,3 +29,182 @@
 .justify-content-between {
     justify-content: space-between !important;
 }
+
+/* ── Freeze-pane attendance logs ── */
+.att-logs-table-area {
+  display: block;
+  width: 100%;
+  padding: 0 0.75rem 0.75rem;
+}
+
+.att-scroll-top {
+  overflow-x: auto;
+  overflow-y: hidden;
+  height: 16px;
+  margin-bottom: 4px;
+  border-radius: 4px;
+  background: #f8fafc;
+}
+
+.att-scroll-top__spacer {
+  height: 1px;
+  pointer-events: none;
+}
+
+.att-freeze {
+  display: flex;
+  align-items: stretch;
+  width: 100%;
+  max-height: min(70vh, 640px);
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #fff;
+}
+
+.att-freeze__left {
+  flex: 0 0 270px;
+  width: 270px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  border-right: 2px solid #cbd5e1;
+  background: #fff;
+  z-index: 2;
+  scrollbar-width: none; /* Firefox — vertical sync from right pane */
+}
+
+.att-freeze__left::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+}
+
+.att-freeze__right {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: auto;
+  background: #fff;
+}
+
+.att-freeze__table {
+  margin-bottom: 0 !important;
+  border-collapse: separate !important;
+  border-spacing: 0;
+  width: max-content;
+  min-width: 100%;
+}
+
+.att-freeze__table--left {
+  width: 270px !important;
+  min-width: 270px !important;
+  table-layout: fixed;
+}
+
+.att-freeze__table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  background: #f1f5f9 !important;
+  color: #334155;
+  border-bottom: 1px solid #e2e8f0 !important;
+  padding: 0.65rem 0.6rem !important;
+  height: 42px;
+  box-sizing: border-box;
+}
+
+.att-freeze__table tbody td {
+  font-size: 12px;
+  white-space: nowrap;
+  vertical-align: middle;
+  background: #fff;
+  padding: 0.5rem 0.6rem !important;
+  height: 40px;
+  box-sizing: border-box;
+  border-color: #e2e8f0 !important;
+}
+
+.att-freeze__table tbody tr:hover td {
+  background: #f8fafc !important;
+}
+
+.att-col-name {
+  width: 160px;
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 600;
+  color: #0f172a;
+}
+
+.att-col-code {
+  width: 110px;
+  max-width: 110px;
+  color: #475569;
+}
+
+.att-day-col {
+  min-width: 88px;
+  width: 88px;
+  text-align: center !important;
+  padding: 0.45rem 0.3rem !important;
+}
+
+/* Dark theme */
+:host-context(html.dark) .att-freeze,
+:host-context(html.dark-style) .att-freeze,
+:host-context([data-bs-theme='dark']) .att-freeze {
+  border-color: rgba(148, 163, 184, 0.2);
+  background: #0f172a;
+}
+
+:host-context(html.dark) .att-scroll-top,
+:host-context(html.dark-style) .att-scroll-top,
+:host-context([data-bs-theme='dark']) .att-scroll-top {
+  background: #1e293b;
+}
+
+:host-context(html.dark) .att-freeze__left,
+:host-context(html.dark-style) .att-freeze__left,
+:host-context([data-bs-theme='dark']) .att-freeze__left,
+:host-context(html.dark) .att-freeze__right,
+:host-context(html.dark-style) .att-freeze__right,
+:host-context([data-bs-theme='dark']) .att-freeze__right {
+  background: #0f172a;
+  border-right-color: rgba(148, 163, 184, 0.25);
+}
+
+:host-context(html.dark) .att-freeze__table thead th,
+:host-context(html.dark-style) .att-freeze__table thead th,
+:host-context([data-bs-theme='dark']) .att-freeze__table thead th {
+  background: #1e293b !important;
+  color: #cbd5e1;
+  border-color: rgba(148, 163, 184, 0.14) !important;
+}
+
+:host-context(html.dark) .att-freeze__table tbody td,
+:host-context(html.dark-style) .att-freeze__table tbody td,
+:host-context([data-bs-theme='dark']) .att-freeze__table tbody td {
+  background: #0f172a !important;
+  color: #e2e8f0;
+  border-color: rgba(148, 163, 184, 0.1) !important;
+}
+
+:host-context(html.dark) .att-col-name,
+:host-context(html.dark-style) .att-col-name,
+:host-context([data-bs-theme='dark']) .att-col-name {
+  color: #f1f5f9;
+}
+
+:host-context(html.dark) .att-col-code,
+:host-context(html.dark-style) .att-col-code,
+:host-context([data-bs-theme='dark']) .att-col-code {
+  color: #94a3b8;
+}
+
+:host-context(html.dark) .att-freeze__table tbody tr:hover td,
+:host-context(html.dark-style) .att-freeze__table tbody tr:hover td,
+:host-context([data-bs-theme='dark']) .att-freeze__table tbody tr:hover td {
+  background: #1e293b !important;
+}

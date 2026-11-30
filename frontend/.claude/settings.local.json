@@ -1,0 +1,21 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(xargs grep:*)",
+      "Bash(npx tsc:*)",
+      "Bash(node -e \"const fs=require\\('fs'\\); const c=fs.readFileSync\\('node_modules/@angular/core/fesm2022/core.mjs','utf8'\\); const lines=c.split\\('\\\\n'\\); console.log\\(lines[9128],'\\\\n',lines[9129],'\\\\n',lines[9130],'\\\\n',lines[9131],'\\\\n',lines[9132]\\);\")",
+      "Bash(node -e \"const fs=require\\('fs'\\); const c=fs.readFileSync\\('node_modules/@angular/core/fesm2022/core.mjs','utf8'\\); const idx=c.indexOf\\('existingAttr?.indexOf\\(curr\\)\\\\$??'\\); console.log\\('found at char:', idx\\); if\\(idx>-1\\) console.log\\(c.substring\\(idx-50, idx+80\\)\\);\")",
+      "Bash(node -e \"const fs=require\\('fs'\\); const c=fs.readFileSync\\('node_modules/@angular/core/fesm2022/core.mjs','utf8'\\); const idx=c.indexOf\\('existingAttr'\\); console.log\\('found at char:', idx\\); if\\(idx>-1\\) console.log\\(c.substring\\(idx-10, idx+60\\)\\);\")",
+      "Bash(node -e \"const fs=require\\('fs'\\); const c=fs.readFileSync\\('node_modules/@angular/core/fesm2022/core.mjs','utf8'\\); const idx=c.indexOf\\('indexOf\\(curr\\)'\\); console.log\\('found at char:', idx\\); if\\(idx>-1\\) console.log\\(c.substring\\(idx-60, idx+60\\)\\);\")",
+      "Bash(npx ng:*)",
+      "Bash(npm install *)",
+      "Bash(grep -E \"\\\\.\\(ts|tsx|js|jsx\\)$\")",
+      "Read(//c/Users/Lakshya/Documents/GitHub/gens_new_backend/**)"
+    ],
+    "additionalDirectories": [
+      "c:\\Users\\Lakshya\\Documents\\GitHub\\gens_new_backend\\app\\models",
+      "c:\\Users\\Lakshya\\Documents\\GitHub\\gens_new_backend\\app\\controller\\tenant",
+      "c:\\Users\\Lakshya\\Documents\\GitHub\\gens_new_backend\\app\\routes"
+    ]
+  }
+}

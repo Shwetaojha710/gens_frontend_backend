@@ -29,7 +29,12 @@
                 <button class="btn btn-outline-secondary" type="button" (click)="toggleColumnMenu($event)">
                   <i class="ri ri-list-check-2 me-1"></i> Select Columns
                 </button>
-                <ul class="dropdown-menu table-range-menu p-2" [class.show]="isColumnMenuOpen" (click)="$event.stopPropagation()" style="min-width: 220px;">
+                <ul class="dropdown-menu table-range-menu p-2" [class.show]="isColumnMenuOpen" (click)="$event.stopPropagation()"
+                  style="min-width: 260px; max-height: 360px; overflow-y: auto;">
+                  <li class="px-2 py-1 border-bottom mb-1 d-flex gap-2">
+                    <button type="button" class="btn btn-xs btn-outline-primary" (click)="selectAllColumns($event)">All</button>
+                    <button type="button" class="btn btn-xs btn-outline-secondary" (click)="resetDefaultColumns($event)">Default</button>
+                  </li>
                   <li *ngFor="let col of allColumns" class="px-2 py-1">
                     <div class="form-check">
                       <input type="checkbox" class="form-check-input" [id]="'col-' + col.key"
