@@ -58,6 +58,9 @@ async function notifySalesDemoScheduled({
 
   const to = resolveSalesNotifyEmail(settings);
   if (!to) {
+    console.warn(
+      "aiAgentMail.notifySalesDemoScheduled: no recipient — set AI Agent Config sales notify email or AI_AGENT_SALES_EMAIL / MAIL_USER"
+    );
     return { skipped: true, reason: "no_sales_recipient" };
   }
 

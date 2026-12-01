@@ -673,6 +673,23 @@ async function logAction(tenantId, conversationId, messageId, actionType, payloa
   });
 }
 
+/** Statuses set by booking / disposition / handover — never downgrade via score-based upsert. */
+const PROTECTED_LEAD_STATUSES = new Set([
+  "demo_scheduled",
+  "nurturing",
+  "won",
+  "lost",
+  "handed_over",
+]);
+
+function scoreBasedLeadStatus(collected, score) {
+  if (score >= 40) return "qualified";
+  if (Object.keys(collected || {}).filter((k) => cleanValue(collected[k])).length >= 2) {
+    return "qualifying";
+  }
+  return "new";
+}
+
 async function upsertLead(tenantId, conversation, memory, decision) {
   const collected = mergeLeadFields(
     {
@@ -702,6 +719,14 @@ async function upsertLead(tenantId, conversation, memory, decision) {
     });
   }
 
+  const computedStatus = scoreBasedLeadStatus(collected, score);
+  // Keep demo_scheduled / nurturing / won / lost / handed_over — otherwise UI drops
+  // to "qualified" and sales think the booking never stuck.
+  const leadStatus =
+    lead && PROTECTED_LEAD_STATUSES.has(String(lead.leadStatus || ""))
+      ? lead.leadStatus
+      : computedStatus;
+
   const fields = {
     tenantId,
     conversationId: conversation.id,
@@ -719,13 +744,18 @@ async function upsertLead(tenantId, conversation, memory, decision) {
     leadPriority: finalPriority,
     qualificationScore: score,
     collectedFields: collected,
-    leadStatus:
-      score >= 40
-        ? "qualified"
-        : Object.keys(collected).filter((k) => cleanValue(collected[k])).length >= 2
-          ? "qualifying"
-          : "new",
+    leadStatus,
   };
+
+  // Do not wipe confirmed demo slot label on later field merges
+  if (
+    lead &&
+    PROTECTED_LEAD_STATUSES.has(String(lead.leadStatus || "")) &&
+    !fields.purchaseTimeline &&
+    lead.purchaseTimeline
+  ) {
+    fields.purchaseTimeline = lead.purchaseTimeline;
+  }
 
   if (lead) {
     await lead.update(fields);
@@ -1313,6 +1343,8 @@ async function processInboundMessage(tenantId, agent, settings, inbound, options
         demoScheduledLabel: labelLong,
       },
     });
+    await lead.reload();
+    updatedLead = lead;
     memPatch.leadStatus = "demo_scheduled";
     nextDetails.purchaseTimeline = labelLong;
     nextDetails.preferredDemoTime = labelLong;
@@ -1326,6 +1358,13 @@ async function processInboundMessage(tenantId, agent, settings, inbound, options
         confirmedSlotLabel: labelLong,
         scheduledAt: bookResult.scheduledAt || parsed.toDate(),
       });
+      if (mailResult?.skipped) {
+        console.warn("aiAgentEngine.demoMail skipped:", mailResult.reason, {
+          leadId: lead.id,
+          notifyOnLead: settings?.notifyOnLead,
+          hasSalesMeta: Boolean(settings?.meta?.salesNotifyEmail),
+        });
+      }
       await logAction(
         tenantId,
         conversation.id,
@@ -1695,6 +1734,14 @@ async function processInboundMessage(tenantId, agent, settings, inbound, options
     );
     memPatch.leadStatus = updatedLead.leadStatus;
     memPatch.leadPriority = updatedLead.leadPriority;
+  }
+
+  // Belt-and-suspenders: same-turn COLLECT/UPDATE after BOOK must not leave a non-demo status
+  if (demoBookedThisTurn && updatedLead) {
+    memPatch.leadStatus = "demo_scheduled";
+    if (updatedLead.leadStatus !== "demo_scheduled") {
+      await updatedLead.update({ leadStatus: "demo_scheduled" });
+    }
   }
 
   await memory.update(memPatch);
