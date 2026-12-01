@@ -1,5 +1,5 @@
 const express = require('express');
-const { readdirSync } = require('fs');
+const { readdirSync, existsSync } = require('fs');
 const app = express();
 const cookieParser = require('cookie-parser');
 require('dotenv').config({ path: require('path').resolve(__dirname, '.env') });
@@ -131,6 +131,14 @@ app.use(bodyParser.json({
 app.use(bodyParser.urlencoded({ limit: '100mb', extended: true }));
 app.use(express.static(path.join(__dirname, 'upload')));
 app.use('/upload', express.static(path.join(__dirname, 'upload')));
+
+// Face crops live in the AI service snapshots folder (filename = evidencePath).
+const faceSnapDir =
+  process.env.AI_FACE_SNAPSHOTS_DIR || 'C:\\face_attendance\\data\\snapshots';
+if (existsSync(faceSnapDir)) {
+  app.use('/upload/ai-face', express.static(faceSnapDir));
+  console.log('AI face snapshots served from', faceSnapDir);
+}
 
 
 // Employee face / profile photos (attendance facedata)

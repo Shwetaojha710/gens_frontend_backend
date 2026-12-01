@@ -647,6 +647,14 @@ exports.recognitionLogs = async (req, res) => {
   const branchId = requireBranch(req, res);
   if (!branchId) return;
   try {
+    const page = Math.max(1, parseInt(req.body.page || "1", 10) || 1);
+    const limit = Math.min(
+      Math.max(1, parseInt(req.body.limit || req.body.pageSize || "15", 10) || 15),
+      100,
+    );
+    const offset = (page - 1) * limit;
+    const search = String(req.body.search || "").trim();
+
     const where = { tenantId, branchId };
     if (req.body.processingStatus) where.processingStatus = req.body.processingStatus;
     if (req.body.employeeId) where.employeeId = req.body.employeeId;
@@ -654,12 +662,107 @@ exports.recognitionLogs = async (req, res) => {
       where.employeeId = null;
       where.processingStatus = "unknown";
     }
-    const rows = await aiRecognitionLog.findAll({
+
+    if (search) {
+      const like = `%${search}%`;
+      const [matchedEmps, matchedCams] = await Promise.all([
+        empPersonal.findAll({
+          where: {
+            tenantId,
+            [Op.or]: [
+              { firstName: { [Op.iLike]: like } },
+              { lastName: { [Op.iLike]: like } },
+              { empCode: { [Op.iLike]: like } },
+            ],
+          },
+          attributes: ["id"],
+          raw: true,
+        }),
+        aiCamera.findAll({
+          where: {
+            tenantId,
+            [Op.or]: [
+              { name: { [Op.iLike]: like } },
+              { location: { [Op.iLike]: like } },
+            ],
+          },
+          attributes: ["id"],
+          raw: true,
+        }),
+      ]);
+      const searchEmpIds = matchedEmps.map((e) => e.id);
+      const searchCamIds = matchedCams.map((c) => c.id);
+      const orFilters = [
+        { rawMessage: { [Op.iLike]: like } },
+        { evidencePath: { [Op.iLike]: like } },
+        { eventType: { [Op.iLike]: like } },
+        { processingStatus: { [Op.iLike]: like } },
+      ];
+      if (searchEmpIds.length) orFilters.push({ employeeId: { [Op.in]: searchEmpIds } });
+      if (searchCamIds.length) orFilters.push({ cameraId: { [Op.in]: searchCamIds } });
+      where[Op.and] = [...(where[Op.and] || []), { [Op.or]: orFilters }];
+    }
+
+    const { rows, count } = await aiRecognitionLog.findAndCountAll({
       where,
       order: [["recognizedAt", "DESC"]],
-      limit: Math.min(parseInt(req.body.limit || "100", 10), 500),
+      limit,
+      offset,
     });
-    return Helper.response(true, "OK", rows, res, 200);
+
+    const empIds = [
+      ...new Set(rows.map((r) => r.employeeId).filter(Boolean)),
+    ];
+    const camIds = [
+      ...new Set(rows.map((r) => r.cameraId).filter(Boolean)),
+    ];
+
+    const [emps, cams] = await Promise.all([
+      empIds.length
+        ? empPersonal.findAll({
+            where: { id: { [Op.in]: empIds }, tenantId },
+            attributes: ["id", "empCode", "firstName", "lastName"],
+          })
+        : [],
+      camIds.length
+        ? aiCamera.findAll({
+            where: { id: { [Op.in]: camIds }, tenantId },
+            attributes: ["id", "name", "location"],
+          })
+        : [],
+    ]);
+
+    const empMap = Object.fromEntries(
+      emps.map((e) => [
+        e.id,
+        {
+          empCode: e.empCode,
+          employeeName: [e.firstName, e.lastName].filter(Boolean).join(" ").trim() || e.empCode || e.id,
+        },
+      ])
+    );
+    const camMap = Object.fromEntries(
+      cams.map((c) => [c.id, { cameraName: c.name, cameraLocation: c.location || null }])
+    );
+
+    const data = rows.map((r) => {
+      const j = r.toJSON ? r.toJSON() : { ...r };
+      const emp = j.employeeId ? empMap[j.employeeId] : null;
+      const cam = j.cameraId ? camMap[j.cameraId] : null;
+      j.employeeName = emp?.employeeName || null;
+      j.empCode = emp?.empCode || null;
+      j.cameraName = cam?.cameraName || null;
+      j.cameraLocation = cam?.cameraLocation || null;
+      return j;
+    });
+
+    return Helper.response(
+      true,
+      "OK",
+      { rows: data, total: count, page, limit },
+      res,
+      200,
+    );
   } catch (err) {
     return Helper.response(false, err.message, {}, res, 500);
   }
@@ -777,27 +880,37 @@ exports.internalPunch = async (req, res) => {
     evidencePath,
     datetime,
     ip_address,
+    seenCount,
   } = req.body;
 
   if (!tenantId || !branchId || !employeeId) {
     return Helper.response(false, "tenantId, branchId, employeeId required", {}, res, 200);
   }
 
+  const sightings = Number(seenCount) > 0 ? Math.floor(Number(seenCount)) : 1;
+  const evType = eventType || "entry";
+
   try {
     const cfg = await getOrCreateConfig(tenantId, branchId);
-    const since = moment.tz("Asia/Kolkata").subtract(cfg.dedupeSeconds, "seconds").toDate();
-    const recent = await aiRecognitionLog.findOne({
+    const dayStart = moment.tz("Asia/Kolkata").startOf("day").toDate();
+    const dayEnd = moment.tz("Asia/Kolkata").endOf("day").toDate();
+
+    // One recognition-log row per employee + event + calendar day; bump seenCount
+    const dayLog = await aiRecognitionLog.findOne({
       where: {
         tenantId,
+        branchId,
         employeeId,
-        eventType: eventType || "entry",
-        recognizedAt: { [Op.gte]: since },
-        processingStatus: { [Op.in]: ["matched", "attendance_written", "duplicate_skipped"] },
+        eventType: evType,
+        recognizedAt: { [Op.between]: [dayStart, dayEnd] },
+        processingStatus: {
+          [Op.in]: ["matched", "attendance_written", "duplicate_skipped", "attendance_failed"],
+        },
       },
-      order: [["recognizedAt", "DESC"]],
+      order: [["recognizedAt", "ASC"]],
     });
 
-    // Always punch so check_out stays latest; only rate-limit recognition log spam.
+    // Always punch so check_out stays latest
     let punchResult = null;
     let status = "matched";
     let attendanceId = null;
@@ -811,7 +924,7 @@ exports.internalPunch = async (req, res) => {
         datetime: datetime || Helper.formatToIST(new Date()),
         ip_address: ip_address || "ai-face-service",
         imageFilename: evidencePath ? path.basename(evidencePath).slice(0, 250) : null,
-        eventType: eventType === "exit" ? "exit" : eventType === "entry" ? "entry" : "auto",
+        eventType: evType === "exit" ? "exit" : evType === "entry" ? "entry" : "auto",
         actorId: null,
       });
       status = "attendance_written";
@@ -824,21 +937,26 @@ exports.internalPunch = async (req, res) => {
       rawMessage = e.message;
     }
 
-    if (recent && status === "attendance_written") {
-      // Still wrote/updated attendance; log as duplicate for noise control
-      const log = await aiRecognitionLog.create({
-        tenantId,
-        branchId,
-        employeeId,
-        cameraId: cameraId || null,
-        eventType: eventType || "entry",
-        similarity: similarity ?? null,
-        evidencePath: evidencePath || null,
-        processingStatus: "duplicate_skipped",
-        attendanceId,
-        rawMessage: `Out refreshed within dedupe ${cfg.dedupeSeconds}s`,
+    if (dayLog) {
+      const nextCount = Math.max((Number(dayLog.seenCount) || 0) + 1, sightings);
+      await dayLog.update({
+        seenCount: nextCount,
+        similarity: similarity ?? dayLog.similarity,
+        evidencePath: evidencePath || dayLog.evidencePath,
+        cameraId: cameraId || dayLog.cameraId,
+        attendanceId: attendanceId || dayLog.attendanceId,
+        processingStatus: status === "attendance_failed" ? dayLog.processingStatus : status,
+        rawMessage:
+          rawMessage ||
+          `seen ${nextCount} time(s) on ${moment.tz("Asia/Kolkata").format("YYYY-MM-DD")}`,
+        recognizedAt: new Date(),
       });
-      return Helper.response(true, "Attendance out updated", { log, punch: punchResult, skippedLog: true }, res, 200);
+      return Helper.response(true, "Seen count updated for today", {
+        log: dayLog,
+        punch: punchResult,
+        seenCount: nextCount,
+        dedupeSeconds: cfg.dedupeSeconds,
+      }, res, 200);
     }
 
     const log = await aiRecognitionLog.create({
@@ -846,18 +964,21 @@ exports.internalPunch = async (req, res) => {
       branchId,
       employeeId,
       cameraId: cameraId || null,
-      eventType: eventType || "entry",
+      eventType: evType,
       similarity: similarity ?? null,
       evidencePath: evidencePath || null,
       processingStatus: status,
       attendanceId,
-      rawMessage,
+      seenCount: sightings,
+      rawMessage:
+        rawMessage ||
+        `seen ${sightings} time(s) on ${moment.tz("Asia/Kolkata").format("YYYY-MM-DD")}`,
     });
 
     return Helper.response(
       status !== "attendance_failed",
       status,
-      { log, punch: punchResult },
+      { log, punch: punchResult, seenCount: sightings },
       res,
       200
     );
@@ -873,18 +994,70 @@ exports.internalUnknown = async (req, res) => {
     return Helper.response(false, "Unauthorized", {}, res, 401);
   }
   try {
-    const log = await aiRecognitionLog.create({
-      tenantId: req.body.tenantId,
-      branchId: req.body.branchId || null,
-      employeeId: null,
-      cameraId: req.body.cameraId || null,
-      eventType: "unknown",
-      similarity: req.body.similarity ?? null,
-      evidencePath: req.body.evidencePath || null,
+    const sightings =
+      Number(req.body.seenCount) > 0 ? Math.floor(Number(req.body.seenCount)) : 1;
+    const tenantId = req.body.tenantId;
+    const branchId = req.body.branchId || null;
+    const cameraId = req.body.cameraId || null;
+    const evidencePath = req.body.evidencePath || null;
+    const cell = req.body.cell || null;
+    const message = req.body.message || null;
+    const similarity = req.body.similarity ?? null;
+
+    // One unknown row per camera + evidence/cell for the IST calendar day
+    const dayStart = moment.tz("Asia/Kolkata").startOf("day").toDate();
+    const dayEnd = moment.tz("Asia/Kolkata").endOf("day").toDate();
+    const recentWhere = {
+      tenantId,
       processingStatus: "unknown",
-      rawMessage: req.body.message || null,
+      eventType: "unknown",
+      recognizedAt: { [Op.between]: [dayStart, dayEnd] },
+    };
+    if (branchId) recentWhere.branchId = branchId;
+    if (cameraId) recentWhere.cameraId = cameraId;
+    if (evidencePath) {
+      recentWhere.evidencePath = evidencePath;
+    } else if (cell) {
+      recentWhere.rawMessage = { [Op.like]: `%cell=${cell}%` };
+    }
+
+    const recent = await aiRecognitionLog.findOne({
+      where: recentWhere,
+      order: [["recognizedAt", "ASC"]],
     });
-    return Helper.response(true, "Logged", log, res, 200);
+
+    if (recent) {
+      const nextCount = Math.max((Number(recent.seenCount) || 0) + 1, sightings);
+      await recent.update({
+        seenCount: nextCount,
+        similarity: similarity ?? recent.similarity,
+        evidencePath: evidencePath || recent.evidencePath,
+        rawMessage:
+          message ||
+          `unknown face cell=${cell || "n/a"} seen_count=${nextCount}`,
+        recognizedAt: new Date(),
+      });
+      return Helper.response(true, "Seen count updated for today", {
+        log: recent,
+        seenCount: nextCount,
+      }, res, 200);
+    }
+
+    const log = await aiRecognitionLog.create({
+      tenantId,
+      branchId,
+      employeeId: null,
+      cameraId,
+      eventType: "unknown",
+      similarity,
+      evidencePath,
+      processingStatus: "unknown",
+      seenCount: sightings,
+      rawMessage:
+        message ||
+        `unknown face cell=${cell || "n/a"} seen_count=${sightings}`,
+    });
+    return Helper.response(true, "Logged", { log, seenCount: sightings }, res, 200);
   } catch (err) {
     return Helper.response(false, err.message, {}, res, 500);
   }

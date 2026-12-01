@@ -1,7 +1,7 @@
 import { CommonModule } from '@angular/common';
 import { Component, OnDestroy, OnInit } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { Router } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import { Notyf } from 'notyf';
 import Swal from 'sweetalert2';
 import { FaceAttendanceService } from '../../services/face-attendance.service';
@@ -17,6 +17,7 @@ import { Subscription } from 'rxjs';
 export class AiCameraManagementComponent implements OnInit, OnDestroy {
   notyf = new Notyf();
   cameras: any[] = [];
+  statusFilter: '' | 'online' | 'offline' = '';
   showForm = false;
   editingId: string | null = null;
   form: any = this.emptyForm();
@@ -43,6 +44,7 @@ export class AiCameraManagementComponent implements OnInit, OnDestroy {
   constructor(
     private faceApi: FaceAttendanceService,
     private router: Router,
+    private route: ActivatedRoute,
   ) {}
 
   emptyForm() {
@@ -57,7 +59,21 @@ export class AiCameraManagementComponent implements OnInit, OnDestroy {
     };
   }
 
+  get filteredCameras(): any[] {
+    if (this.statusFilter === 'online') {
+      return this.cameras.filter((c) => c.lastStatus === 'online');
+    }
+    if (this.statusFilter === 'offline') {
+      return this.cameras.filter((c) => c.lastStatus !== 'online');
+    }
+    return this.cameras;
+  }
+
   ngOnInit(): void {
+    const status = this.route.snapshot.queryParamMap.get('status');
+    if (status === 'online' || status === 'offline') {
+      this.statusFilter = status;
+    }
     this.load();
   }
 
