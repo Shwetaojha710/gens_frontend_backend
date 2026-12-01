@@ -17,6 +17,9 @@ const {
   resolveDateYmd,
   todayYmd,
   stripSlotHallucinations,
+  wantsDemoScheduling,
+  isDemoFlowContinuation,
+  isInDemoBookingFlow,
 } = require("../app/helper/aiAgentDemoSlots");
 const AiAgentDemoSlot = require("../app/models/ai_agent_demo_slots");
 
@@ -46,6 +49,46 @@ function assert(cond, msg) {
     "Ajay, slots: 3:00 PM, 4:00 PM\n\nNo free demo slots on 2023-10-05. Please try another weekday."
   );
   assert(!/2023-10-05/.test(stripped) && !/3:00 PM/.test(stripped), "strip hallucinations");
+
+  // Bare "tomorrow" must continue demo only when already in booking flow
+  assert(wantsDemoScheduling("tomorrow") === false, "bare tomorrow is not explicit demo ask");
+  assert(wantsDemoScheduling("kal") === false, "bare kal is not explicit demo ask");
+  assert(
+    isDemoFlowContinuation("tomorrow", { context: {} }, []) === false,
+    "cold tomorrow must not enter demo"
+  );
+  const afterDateAsk = {
+    context: {
+      lastDecision: { intent: "DEMO_REQUEST", actions: ["SCHEDULE_DEMO"] },
+    },
+    currentIntent: "DEMO_REQUEST",
+  };
+  assert(isInDemoBookingFlow(afterDateAsk, []) === true, "DEMO_REQUEST is in flow");
+  assert(
+    isDemoFlowContinuation("tomorrow", afterDateAsk, []) === true,
+    "tomorrow after date ask continues demo"
+  );
+  assert(
+    isDemoFlowContinuation("kal", afterDateAsk, []) === true,
+    "kal after date ask continues demo"
+  );
+  assert(
+    isDemoFlowContinuation(
+      "tomorrow",
+      { context: {} },
+      [
+        {
+          direction: "outbound",
+          body: "Sure — let's book a demo. Which date do you prefer? (today, tomorrow, or a date like 25-11-2026)",
+        },
+      ]
+    ) === true,
+    "tomorrow after which-date outbound continues demo"
+  );
+  assert(
+    isDemoFlowContinuation("3pm", { context: { demoPreferredDate: todayYmd() } }, []) === true,
+    "time pick with preferred date continues demo"
+  );
 
   const sunday = moment().tz(TZ).day(0);
   if (sunday.isBefore(moment().tz(TZ), "day")) sunday.add(7, "days");

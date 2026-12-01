@@ -154,6 +154,71 @@ function isProductInfoQuery(text) {
   );
 }
 
+/**
+ * True when conversation is mid demo-booking (asked for date, listed slots, etc.).
+ * Used so bare "tomorrow"/"kal"/"3pm" continue the flow instead of going silent.
+ */
+function isInDemoBookingFlow(conversation, history = []) {
+  const ctx = conversation?.context || {};
+  if (ctx.demoPreferredDate || ctx.lastDemoSlotsAt) return true;
+
+  const currentIntent = String(conversation?.currentIntent || "").toUpperCase();
+  if (currentIntent === "DEMO_REQUEST") return true;
+
+  const last = ctx.lastDecision;
+  if (last) {
+    if (String(last.intent || "").toUpperCase() === "DEMO_REQUEST") return true;
+    const actions = Array.isArray(last.actions) ? last.actions : [];
+    if (
+      actions.some((a) =>
+        ["LIST_DEMO_SLOTS", "BOOK_DEMO_SLOT", "SCHEDULE_DEMO"].includes(String(a))
+      )
+    ) {
+      return true;
+    }
+  }
+
+  const msgs = Array.isArray(history) ? history : [];
+  for (let i = msgs.length - 1; i >= 0; i -= 1) {
+    const m = msgs[i];
+    if (m?.direction !== "outbound") continue;
+    const body = String(m.body || "");
+    if (
+      /\b(which date|kaunsi date|kab ka|aaj,\s*kal|today,\s*tomorrow|prefer\?|chahiye\?|available (times|slots)|pick (a |an )?time|kaunsa (time|slot))\b/i.test(
+        body
+      )
+    ) {
+      return true;
+    }
+    break;
+  }
+  return false;
+}
+
+/** Short / clear time pick after slots were offered. */
+function looksLikeDemoTimePick(text) {
+  const t = String(text || "").trim().toLowerCase();
+  if (!t || t.length > 40) return false;
+  return (
+    /\b\d{1,2}(?::\d{2})?\s*(am|pm|a\.m\.|p\.m\.)\b/i.test(t) ||
+    /\b\d{1,2}\s*(:\d{2})?\s*(baje)\b/i.test(t) ||
+    /^(morning|afternoon|evening|subah|dopahar|shaam)\b/i.test(t)
+  );
+}
+
+/**
+ * Continue demo booking on bare date/time replies ("tomorrow", "kal", "3pm")
+ * only when already in the demo flow — never on cold product Q&A.
+ */
+function isDemoFlowContinuation(text, conversation, history = []) {
+  if (!isInDemoBookingFlow(conversation, history)) return false;
+  if (isProductInfoQuery(text)) return false;
+  if (wantsDemoScheduling(text)) return true;
+  if (resolveDemoDateFromText(text)) return true;
+  if (looksLikeDemoTimePick(text)) return true;
+  return false;
+}
+
 async function loadBookedStarts(tenantId, rangeStart, rangeEnd) {
   const rows = await AiAgentDemoSlot.findAll({
     where: {
@@ -389,6 +454,9 @@ module.exports = {
   resolveDateYmd,
   wantsDemoScheduling,
   isProductInfoQuery,
+  isInDemoBookingFlow,
+  looksLikeDemoTimePick,
+  isDemoFlowContinuation,
   listAvailableSlots,
   isSlotAvailable,
   bookDemoSlot,

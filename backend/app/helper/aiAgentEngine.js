@@ -30,6 +30,7 @@ const {
   resolveDemoDateFromText,
   wantsDemoScheduling,
   isProductInfoQuery,
+  isDemoFlowContinuation,
   todayYmd,
   formatSlotsForReply,
   formatSlotLong,
@@ -937,8 +938,16 @@ async function processInboundMessage(tenantId, agent, settings, inbound, options
   const noApprovedKnowledge = !knowledgeDocs.length;
   const langHi = decision.language === "hi" || /[\u0900-\u097F]/.test(String(inbound.body || ""));
   const productInfoQuery = isProductInfoQuery(inbound.body);
-  const explicitDemoAsk = wantsDemoScheduling(inbound.body);
-  const salesDisposition = detectSalesDisposition(inbound.body, decision.salesDisposition);
+  // Bare "tomorrow"/"kal"/"3pm" after we asked for a date must count as demo —
+  // otherwise LIST_DEMO_SLOTS is skipped and an empty LLM reply → WhatsApp silence.
+  const explicitDemoAsk =
+    wantsDemoScheduling(inbound.body) ||
+    isDemoFlowContinuation(inbound.body, conversation, history);
+  let salesDisposition = detectSalesDisposition(inbound.body, decision.salesDisposition);
+  // Mid-flow "tomorrow"/"3pm" is a booking step — do not let LLM "not_ready" strip slots
+  if (salesDisposition === "not_ready" && explicitDemoAsk && !wantsDemoScheduling(inbound.body)) {
+    salesDisposition = "interested";
+  }
   decision.salesDisposition = salesDisposition;
 
   // Disposition harden: inject follow-up / stop; strip conflicting demo actions
