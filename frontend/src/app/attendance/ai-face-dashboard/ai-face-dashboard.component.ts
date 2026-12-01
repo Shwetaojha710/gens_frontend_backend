@@ -18,6 +18,40 @@ export class AiFaceDashboardComponent implements OnInit {
   cameras: any[] = [];
   serviceOk: boolean | null = null;
 
+  /** KPI cards — click navigates to the related screen. */
+  get cards(): { label: string; value: any; link: string; queryParams?: Record<string, string> }[] {
+    const d = this.data || {};
+    return [
+      { label: 'Registered Faces', value: d.registeredFaces, link: '/layout/attendance/face-enrollment' },
+      { label: 'Total Cameras', value: d.totalCameras, link: '/layout/attendance/camera-management' },
+      {
+        label: 'Online Cameras',
+        value: d.onlineCameras,
+        link: '/layout/attendance/camera-management',
+        queryParams: { status: 'online' },
+      },
+      {
+        label: 'Offline Cameras',
+        value: d.offlineCameras,
+        link: '/layout/attendance/camera-management',
+        queryParams: { status: 'offline' },
+      },
+      { label: 'Today Recognized', value: d.todayRecognizedEmployees, link: '/layout/attendance/recognition-logs' },
+      {
+        label: 'Today Successful',
+        value: d.todaySuccessful,
+        link: '/layout/attendance/recognition-logs',
+        queryParams: { status: 'attendance_written' },
+      },
+      {
+        label: 'Today Unknown',
+        value: d.todayUnknown,
+        link: '/layout/attendance/recognition-logs',
+        queryParams: { unknown: '1' },
+      },
+    ];
+  }
+
   constructor(
     private faceApi: FaceAttendanceService,
     private router: Router,

@@ -9,39 +9,76 @@
         <input class="form-check-input" type="checkbox" [(ngModel)]="unknownOnly" id="unkOnly" />
         <label class="form-check-label" for="unkOnly">Unknown only</label>
       </div>
-      <button class="btn btn-sm btn-primary" (click)="load()">Apply</button>
+      <button class="btn btn-sm btn-primary" (click)="applyFilters()" [disabled]="loading">Apply</button>
     </div>
   </div>
 
   <div class="card">
-    <div class="card-body p-0">
-      <table class="table mb-0 table-sm">
-        <thead>
-          <tr>
-            <th>Time</th>
-            <th>Employee</th>
-            <th>Camera</th>
-            <th>Event</th>
-            <th>Score</th>
-            <th>Status</th>
-            <th>Message</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr *ngFor="let l of logs">
-            <td>{{ l.recognizedAt | date:'medium' }}</td>
-            <td>{{ l.employeeId || '—' }}</td>
-            <td>{{ l.cameraId || '—' }}</td>
-            <td>{{ l.eventType }}</td>
-            <td>{{ l.similarity != null ? (l.similarity | number:'1.3-3') : '—' }}</td>
-            <td>{{ l.processingStatus }}</td>
-            <td class="text-muted small">{{ l.rawMessage || l.evidencePath || '' }}</td>
-          </tr>
-          <tr *ngIf="!logs.length">
-            <td colspan="7" class="text-center text-muted py-4">No logs</td>
-          </tr>
-        </tbody>
-      </table>
+    <div class="card-body">
+      <app-search-pagination
+        [totalItems]="totalItems"
+        [pageSize]="pageSize"
+        [currentPage]="currentPage"
+        (search)="onSearch($event)"
+        (pageChange)="onPageChange($event)"
+        (pageSizeChange)="onPageSizeChange($event)"
+      >
+        <div class="table-responsive">
+          <table class="table mb-0 table-sm">
+            <thead>
+              <tr>
+                <th>Image</th>
+                <th>Time</th>
+                <th>Employee</th>
+                <th>Camera</th>
+                <th>Event</th>
+                <th>Score</th>
+                <th>Seen</th>
+                <th>Status</th>
+                <th>Message</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr *ngFor="let l of logs">
+                <td>
+                  <button *ngIf="imageUrl(l) as src" type="button" class="ai-log-thumb-btn" (click)="openPreview(src)" title="View image">
+                    <img [src]="src" alt="Face" class="ai-log-thumb" (error)="l._imgMissing = true" *ngIf="!l._imgMissing" />
+                    <span *ngIf="l._imgMissing" class="text-muted">—</span>
+                  </button>
+                  <span *ngIf="!imageUrl(l)" class="text-muted">—</span>
+                </td>
+                <td>{{ l.recognizedAt | date:'medium' }}</td>
+                <td>
+                  <ng-container *ngIf="l.employeeName || l.empCode; else noEmp">
+                    <div class="fw-semibold">{{ l.employeeName || '—' }}</div>
+                    <div class="text-muted small" *ngIf="l.empCode">{{ l.empCode }}</div>
+                  </ng-container>
+                  <ng-template #noEmp>—</ng-template>
+                </td>
+                <td>
+                  <ng-container *ngIf="l.cameraName; else rawCam">
+                    <div>{{ l.cameraName }}</div>
+                    <div class="text-muted small" *ngIf="l.cameraLocation">{{ l.cameraLocation }}</div>
+                  </ng-container>
+                  <ng-template #rawCam>{{ l.cameraId || '—' }}</ng-template>
+                </td>
+                <td>{{ l.eventType }}</td>
+                <td>{{ l.similarity != null ? (l.similarity | number:'1.3-3') : '—' }}</td>
+                <td class="fw-semibold">{{ displaySeenCount(l) }}</td>
+                <td>{{ l.processingStatus }}</td>
+                <td class="text-muted small">{{ l.rawMessage || l.evidencePath || '' }}</td>
+              </tr>
+              <tr *ngIf="!logs.length">
+                <td colspan="9" class="text-center text-muted py-4">{{ loading ? 'Loading…' : 'No logs' }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </app-search-pagination>
     </div>
   </div>
+</div>
+
+<div class="ai-log-preview" *ngIf="previewSrc" (click)="closePreview()">
+  <img [src]="previewSrc" alt="Recognition evidence" (click)="$event.stopPropagation()" />
 </div>

@@ -15,21 +15,17 @@
   </div>
 
   <div class="row g-3 mb-4">
-    <div class="col-md-3" *ngFor="let card of [
-      { label: 'Registered Faces', value: data.registeredFaces },
-      { label: 'Total Cameras', value: data.totalCameras },
-      { label: 'Online Cameras', value: data.onlineCameras },
-      { label: 'Offline Cameras', value: data.offlineCameras },
-      { label: 'Today Recognized', value: data.todayRecognizedEmployees },
-      { label: 'Today Successful', value: data.todaySuccessful },
-      { label: 'Today Unknown', value: data.todayUnknown }
-    ]">
-      <div class="card h-100">
+    <div class="col-md-3" *ngFor="let card of cards">
+      <a
+        class="card h-100 text-decoration-none text-body kpi-card"
+        [routerLink]="card.link"
+        [queryParams]="card.queryParams || {}"
+      >
         <div class="card-body">
           <div class="text-muted small">{{ card.label }}</div>
           <div class="fs-3 fw-semibold">{{ card.value ?? 0 }}</div>
         </div>
-      </div>
+      </a>
     </div>
   </div>
 
