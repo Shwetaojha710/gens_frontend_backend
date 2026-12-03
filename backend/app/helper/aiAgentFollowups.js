@@ -95,7 +95,7 @@ async function sendFollowUpToLead(lead, { dryRun = false } = {}) {
       accessToken,
       phoneNumberId: settings.whatsappPhoneNumberId,
       to: phone,
-      text: body,
+      body,
     });
     delivery.sent = true;
   } catch (e) {

@@ -110,17 +110,6 @@
             <span>Due follow-ups</span>
             <a class="small" [routerLink]="['/superadmin/ai-agent/leads']" [queryParams]="{ disposition: 'not_ready' }">Nurturing →</a>
           </h6>
-          <div class="card-body py-2 border-bottom d-flex flex-wrap gap-2 align-items-center">
-            <button class="btn btn-sm btn-outline-secondary" type="button" [disabled]="running" (click)="checkDue()">
-              Check due (dry run)
-            </button>
-            <button class="btn btn-sm btn-primary" type="button" [disabled]="running" (click)="sendDue()">
-              {{ running ? 'Running…' : 'Send due now' }}
-            </button>
-            <span *ngIf="lastRun" class="small text-muted">
-              Due {{ lastRun.dueCount }} · sent {{ lastRun.sent }} · skipped {{ lastRun.skipped }}
-            </span>
-          </div>
           <ul class="list-group list-group-flush">
             <li *ngIf="!data.dueFollowUps?.length" class="list-group-item small text-muted">None due right now.</li>
             <li *ngFor="let l of data.dueFollowUps" class="list-group-item small d-flex justify-content-between gap-2">

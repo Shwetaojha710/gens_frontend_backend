@@ -92,8 +92,6 @@ const callbackUrl = `${publicBase}/api/whatsapp/webhook`;
           override_callback_uri: callbackUrl,
           verify_token: verifyToken,
         },
-
-        
         validateStatus: () => true,
       }
     );
