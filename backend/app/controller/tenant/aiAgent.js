@@ -37,7 +37,7 @@ const AiAgentHandover = require("../../models/ai_agent_handover");
 const AiAgentAction = require("../../models/ai_agent_actions");
 const AiAgentMemory = require("../../models/ai_agent_memory");
 const AiAgentDemoSlot = require("../../models/ai_agent_demo_slots");
-const { findDueFollowUpLeads } = require("../../helper/aiAgentFollowups");
+const { findDueFollowUpLeads, runDueFollowUps } = require("../../helper/aiAgentFollowups");
 const sequelize = require("../../connection/connection");
 
 const HR_ROLES = ["admin", "hr", "superadmin"];
@@ -1021,6 +1021,25 @@ exports.analytics = hr("analytics", async (req, res) => {
       demos: { booked: demosBooked, completed: demosCompleted },
       disposition,
     },
+    res,
+    200
+  );
+});
+
+/**
+ * Manually process due nurturing follow-ups for this tenant.
+ * Same logic the cron script uses (runDueFollowUps). Defaults to dry run so
+ * nothing is sent unless the caller explicitly passes dryRun: false.
+ */
+exports.runFollowUps = hr("runFollowUps", async (req, res) => {
+  const tenantId = req.users.tenantId;
+  const dryRun = req.body?.dryRun !== false;
+  const limit = Math.min(Number(req.body?.limit) || 50, 200);
+  const result = await runDueFollowUps({ tenantId, limit, dryRun });
+  return Helper.response(
+    true,
+    dryRun ? "Dry run complete (nothing sent)" : "Due follow-ups processed",
+    result,
     res,
     200
   );

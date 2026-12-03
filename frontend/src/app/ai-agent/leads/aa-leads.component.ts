@@ -1,9 +1,11 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, OnDestroy, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { Notyf } from 'notyf';
+import { Subscription } from 'rxjs';
 import { AiAgentService } from '../../services/ai-agent.service';
+import { AiAgentSyncService } from '../../services/ai-agent-sync.service';
 
 @Component({
   selector: 'app-aa-leads',
@@ -11,8 +13,9 @@ import { AiAgentService } from '../../services/ai-agent.service';
   imports: [CommonModule, FormsModule, RouterLink],
   templateUrl: './aa-leads.component.html',
 })
-export class AaLeadsComponent implements OnInit {
+export class AaLeadsComponent implements OnInit, OnDestroy {
   private notyf = new Notyf();
+  private syncSub?: Subscription;
   rows: any[] = [];
   selected: any = null;
   messages: any[] = [];
@@ -37,7 +40,11 @@ export class AaLeadsComponent implements OnInit {
     autoSend: true,
   };
 
-  constructor(private api: AiAgentService, private route: ActivatedRoute) {}
+  constructor(
+    private api: AiAgentService,
+    private route: ActivatedRoute,
+    private sync: AiAgentSyncService
+  ) {}
 
   ngOnInit(): void {
     this.route.queryParamMap.subscribe((params) => {
@@ -48,6 +55,12 @@ export class AaLeadsComponent implements OnInit {
         if (openId) this.open({ id: openId });
       });
     });
+    // Refresh only the list. `selected` is left alone so unsaved edits are kept.
+    this.syncSub = this.sync.changed$.subscribe(() => this.load());
+  }
+
+  ngOnDestroy(): void {
+    this.syncSub?.unsubscribe();
   }
 
   load(done?: () => void): void {
@@ -83,6 +96,7 @@ export class AaLeadsComponent implements OnInit {
       if (res?.status === true) {
         this.notyf.success('Lead updated');
         this.load();
+        this.sync.notify();
       } else this.notyf.error(res?.message || 'Update failed');
     });
   }
@@ -124,6 +138,7 @@ export class AaLeadsComponent implements OnInit {
               autoSend: true,
             };
             this.load();
+            this.sync.notify();
             const id = res?.data?.lead?.id;
             if (id) this.open({ id });
           } else this.notyf.error(res?.message || 'Create failed');
@@ -152,6 +167,7 @@ export class AaLeadsComponent implements OnInit {
           else this.notyf.error(res?.message || 'Saved, WhatsApp delivery failed');
           this.open(this.selected);
           this.load();
+          this.sync.notify();
         } else this.notyf.error(res?.message || 'Outreach failed');
       },
       error: () => (this.outreaching = false),
@@ -170,6 +186,7 @@ export class AaLeadsComponent implements OnInit {
         if (res?.status === true) {
           this.notyf.success('Handed off to sales');
           this.open(this.selected);
+          this.sync.notify();
         } else this.notyf.error(res?.message || 'Handoff failed');
       },
       error: () => (this.handingOff = false),
@@ -192,6 +209,7 @@ export class AaLeadsComponent implements OnInit {
           this.demos = [];
           this.pendingHandover = null;
           this.load();
+          this.sync.notify();
         } else this.notyf.error(res?.message || 'Wipe failed');
       },
       error: () => (this.wiping = false),

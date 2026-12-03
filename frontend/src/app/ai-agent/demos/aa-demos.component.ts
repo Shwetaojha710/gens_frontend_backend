@@ -1,9 +1,11 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, OnDestroy, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { Notyf } from 'notyf';
+import { Subscription } from 'rxjs';
 import { AiAgentService } from '../../services/ai-agent.service';
+import { AiAgentSyncService } from '../../services/ai-agent-sync.service';
 
 @Component({
   selector: 'app-aa-demos',
@@ -11,21 +13,28 @@ import { AiAgentService } from '../../services/ai-agent.service';
   imports: [CommonModule, FormsModule, RouterLink],
   templateUrl: './aa-demos.component.html',
 })
-export class AaDemosComponent implements OnInit {
+export class AaDemosComponent implements OnInit, OnDestroy {
   private notyf = new Notyf();
+  private syncSub?: Subscription;
   rows: any[] = [];
   status = '';
   upcomingOnly = false;
   loading = false;
 
-  constructor(private api: AiAgentService) {}
+  constructor(private api: AiAgentService, private sync: AiAgentSyncService) {}
 
   ngOnInit(): void {
     this.load();
+    // Background refresh: silent, so the Refresh button does not flash "Loading…"
+    this.syncSub = this.sync.changed$.subscribe(() => this.load(true));
   }
 
-  load(): void {
-    this.loading = true;
+  ngOnDestroy(): void {
+    this.syncSub?.unsubscribe();
+  }
+
+  load(silent = false): void {
+    if (!silent) this.loading = true;
     this.api
       .listDemos({
         status: this.status || undefined,
@@ -47,6 +56,7 @@ export class AaDemosComponent implements OnInit {
       if (res?.status === true) {
         this.notyf.success(`Demo marked ${status}`);
         this.load();
+        this.sync.notify();
       } else this.notyf.error(res?.message || 'Update failed');
     });
   }
