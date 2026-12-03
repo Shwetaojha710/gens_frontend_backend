@@ -861,10 +861,12 @@ exports.applyForLeave = async (req, res) => {
       }
     }
 
-    // applyBeforeDays: leave start must be at least N days from today
+    // applyBeforeDays: leave start must be at least N days from today.
+    // Admin may apply on a back date; all other roles keep this rule.
+    const isAdmin = String(req.users?.role || "").toLowerCase() === "admin";
     const applyBeforeDays = Number(leaveType.applyBeforeDays || 0);
     const leaveStart = fromDate || toDate;
-    if (leaveStart && applyBeforeDays > 0) {
+    if (!isAdmin && leaveStart && applyBeforeDays > 0) {
       const minApplyDate = moment().startOf("day").add(applyBeforeDays, "days");
       const startMom = moment(leaveStart, "YYYY-MM-DD").startOf("day");
       if (!startMom.isValid()) {
@@ -1400,11 +1402,21 @@ exports.getAppliedLeaves = async (req, res) => {
 
     let { emp_id, leave_type_id, year, month, status, todayActive, emergencyOnly } = req.body;
 
-    if (emp_id != "All" && emp_id) {
+    if (
+      emp_id &&
+      emp_id !== "All" &&
+      emp_id !== "null" &&
+      emp_id !== "undefined"
+    ) {
       whereClause.employeeId = emp_id;
     }
 
-    if (leave_type_id) {
+    if (
+      leave_type_id &&
+      leave_type_id !== "All" &&
+      leave_type_id !== "null" &&
+      leave_type_id !== "undefined"
+    ) {
       whereClause.leaveTypeId = leave_type_id;
     }
 
@@ -1419,48 +1431,68 @@ exports.getAppliedLeaves = async (req, res) => {
       if (year && typeof year === "object") year = year.value ?? year.label;
       if (month && typeof month === "object") month = month.value ?? month.label;
 
-      const hasYear =
-        year != null && year !== "" && year !== "All" && year !== undefined;
-      const hasMonth =
-        month != null && month !== "" && month !== "All" && month !== undefined;
-      const hasEmp = emp_id && emp_id !== "All";
-      const hasLeaveType = !!leave_type_id;
-      const hasStatus = !!status;
+      const isBlank = (v) =>
+        v == null ||
+        v === "" ||
+        v === undefined ||
+        v === "All" ||
+        v === "null" ||
+        v === "undefined";
+
+      const hasYear = !isBlank(year);
+      const hasMonth = !isBlank(month);
+      const hasEmp = !isBlank(emp_id) && emp_id !== "All";
+      const hasLeaveType = !isBlank(leave_type_id);
+      const hasStatus = !isBlank(status);
       const hasAnyUpperFilter = !!(hasEmp || hasLeaveType || hasStatus);
 
-      const dateFilters = [];
-      if (hasYear) {
-        dateFilters.push(
-          where(fn("EXTRACT", literal('YEAR FROM "fromDate"')), Number(year)),
-        );
-      }
-      if (hasMonth) {
-        dateFilters.push(
-          where(fn("EXTRACT", literal('MONTH FROM "fromDate"')), Number(month)),
-        );
+      const now = new Date();
+      let filterYear = hasYear ? Number(year) : null;
+      let filterMonth = hasMonth ? Number(month) : null;
+
+      // All dropdowns empty → default current year + current month (not all months)
+      if (!hasYear && !hasMonth && !hasAnyUpperFilter) {
+        filterYear = now.getFullYear();
+        filterMonth = now.getMonth() + 1;
+      } else if (hasMonth && !hasYear) {
+        // Month only → assume current year
+        filterYear = now.getFullYear();
       }
 
-      if (dateFilters.length) {
-        // Explicit year and/or month selected
-        whereClause[Op.and] = dateFilters;
-      } else if (hasAnyUpperFilter) {
-        // Employee / Leave Type / Status selected, year+month blank → all years & months
-      } else {
-        // All upper filters empty and no year/month → current year + current month
-        const now = new Date();
-        whereClause[Op.and] = [
-          where(
-            fn("EXTRACT", literal('YEAR FROM "fromDate"')),
-            now.getFullYear(),
-          ),
-          where(
-            fn("EXTRACT", literal('MONTH FROM "fromDate"')),
-            now.getMonth() + 1,
-          ),
-        ];
+      const dateAnd = [];
+      if (filterYear && filterMonth) {
+        const start = moment({
+          year: filterYear,
+          month: filterMonth - 1,
+          day: 1,
+        }).format("YYYY-MM-DD");
+        const end = moment({
+          year: filterYear,
+          month: filterMonth - 1,
+          day: 1,
+        })
+          .endOf("month")
+          .format("YYYY-MM-DD");
+        // Leave overlaps selected month (fromDate in month OR spans into it)
+        dateAnd.push({ fromDate: { [Op.lte]: end } });
+        dateAnd.push({ toDate: { [Op.gte]: start } });
+      } else if (filterYear && !filterMonth) {
+        const start = moment({ year: filterYear, month: 0, day: 1 }).format(
+          "YYYY-MM-DD",
+        );
+        const end = moment({ year: filterYear, month: 11, day: 31 }).format(
+          "YYYY-MM-DD",
+        );
+        dateAnd.push({ fromDate: { [Op.lte]: end } });
+        dateAnd.push({ toDate: { [Op.gte]: start } });
+      }
+      // else: upper filter set + year/month blank → all months (intentional)
+
+      if (dateAnd.length) {
+        whereClause[Op.and] = dateAnd;
       }
 
-      if (status) {
+      if (hasStatus) {
         whereClause.status = status;
       }
     }
@@ -1483,13 +1515,57 @@ exports.getAppliedLeaves = async (req, res) => {
     const employeeIds = [...new Set(appliedLeaves.map((a) => a.employeeId))];
     const leaveTypeIds = [...new Set(appliedLeaves.map((a) => a.leaveTypeId))];
 
+    // Actor IDs (approver / rejector / canceller / self-decliner) — may be emp or admin user
+    const actorIds = [
+      ...new Set(
+        appliedLeaves
+          .flatMap((a) => [
+            a.approverId,
+            a.canceledId,
+            a.recommendedId,
+            a.updatedBy,
+            a.createdBy,
+          ])
+          .filter(Boolean),
+      ),
+    ];
+
+    const allPersonIds = [...new Set([...employeeIds, ...actorIds])];
+
     const employees = await empPersonal.findAll({
-      where: { id: { [Op.in]: employeeIds }, branchId },
+      where: { id: { [Op.in]: allPersonIds }, tenantId },
       attributes: ["id", "firstName", "lastName", "email"],
       raw: true,
     });
 
     const employeeMap = Object.fromEntries(employees.map((e) => [e.id, e]));
+
+    const personName = (id) => {
+      if (!id) return null;
+      const e = employeeMap[id];
+      if (e) {
+        const n = `${e.firstName || ""} ${e.lastName || ""}`.trim();
+        return n || null;
+      }
+      return null;
+    };
+
+    // Fallback: admin/hr users live in `user` table (not empPersonal)
+    const missingActorIds = actorIds.filter((id) => !personName(id));
+    let userNameMap = {};
+    if (missingActorIds.length) {
+      const User = require("../../models/users");
+      const users = await User.findAll({
+        where: { id: { [Op.in]: missingActorIds }, tenantId },
+        attributes: ["id", "name"],
+        raw: true,
+      });
+      userNameMap = Object.fromEntries(
+        users.map((u) => [u.id, (u.name || "").trim() || null]),
+      );
+    }
+
+    const resolveName = (id) => personName(id) || userNameMap[id] || null;
 
     const leaveTypes = await leaveMaster.findAll({
       where: { id: { [Op.in]: leaveTypeIds }, branchId },
@@ -1498,32 +1574,58 @@ exports.getAppliedLeaves = async (req, res) => {
 
     const leaveTypeMap = Object.fromEntries(leaveTypes.map((l) => [l.id, l]));
 
-    const final = appliedLeaves.map((r) => ({
-      ...r,
-      employeeName:
-        `${employeeMap[r.employeeId]?.firstName || ""} ${employeeMap[r.employeeId]?.lastName || ""}`.trim(),
-      employeeEmail: employeeMap[r.employeeId]?.email || null,
-      leaveName: leaveTypeMap[r.leaveTypeId]?.leaveName || null,
-      leaveCode: leaveTypeMap[r.leaveTypeId]?.leaveCode || null,
-      duration_type_name:
-        r.duration_type === "full"
-          ? "Full Day"
-          : r.duration_type === "first_half"
-            ? "First Half"
-            : "Second Half",
-      to_duration_type_name:
-        r.to_duration_type === "full"
-          ? "Full Day"
-          : r.to_duration_type === "first_half"
-            ? "First Half"
-            : r.to_duration_type === "second_half"
-              ? "Second Half"
-              : r.duration_type === "full"
-                ? "Full Day"
-                : r.duration_type === "first_half"
-                  ? "First Half"
-                  : "Second Half",
-    }));
+    const final = appliedLeaves.map((r) => {
+      const recommendedByName = resolveName(r.recommendedId);
+      const approvedByName =
+        r.status === "approved" ? resolveName(r.approverId) : null;
+      const rejectedByName =
+        r.status === "rejected"
+          ? resolveName(r.canceledId) || resolveName(r.updatedBy)
+          : null;
+      // Cancelled By: same actor as reject (canceledId) when leave was rejected/cancelled by admin
+      const cancelledByName =
+        r.status === "rejected"
+          ? resolveName(r.canceledId) || resolveName(r.updatedBy)
+          : null;
+      const selfDeclinedByName =
+        r.status === "self_declined"
+          ? resolveName(r.canceledId) ||
+            resolveName(r.updatedBy) ||
+            resolveName(r.employeeId)
+          : null;
+
+      return {
+        ...r,
+        employeeName:
+          `${employeeMap[r.employeeId]?.firstName || ""} ${employeeMap[r.employeeId]?.lastName || ""}`.trim(),
+        employeeEmail: employeeMap[r.employeeId]?.email || null,
+        leaveName: leaveTypeMap[r.leaveTypeId]?.leaveName || null,
+        leaveCode: leaveTypeMap[r.leaveTypeId]?.leaveCode || null,
+        recommendedByName,
+        approvedByName,
+        rejectedByName,
+        cancelledByName,
+        selfDeclinedByName,
+        duration_type_name:
+          r.duration_type === "full"
+            ? "Full Day"
+            : r.duration_type === "first_half"
+              ? "First Half"
+              : "Second Half",
+        to_duration_type_name:
+          r.to_duration_type === "full"
+            ? "Full Day"
+            : r.to_duration_type === "first_half"
+              ? "First Half"
+              : r.to_duration_type === "second_half"
+                ? "Second Half"
+                : r.duration_type === "full"
+                  ? "Full Day"
+                  : r.duration_type === "first_half"
+                    ? "First Half"
+                    : "Second Half",
+      };
+    });
 
     return Helper.response(true, "Applied leaves fetched", final, res, 200);
   } catch (error) {
@@ -1582,7 +1684,14 @@ exports.updateAppliedLeave = async (req, res) => {
     return Helper.response(false, "Leave To cannot be before Leave From", [], res, 200);
   }
 
-  const allowedStatuses = ["pending", "recommended", "approved", "rejected"];
+  const allowedStatuses = [
+    "pending",
+    "recommended",
+    "approved",
+    "rejected",
+    "self_declined",
+    "escalate",
+  ];
   const nextStatus = String(status || "").toLowerCase();
   if (status && !allowedStatuses.includes(nextStatus)) {
     return Helper.response(false, "Invalid leave status", [], res, 200);
@@ -1597,15 +1706,6 @@ exports.updateAppliedLeave = async (req, res) => {
     }
 
     const currentStatus = String(existingLeave.status || "").toLowerCase();
-    if (!["pending", "recommended"].includes(currentStatus)) {
-      return Helper.response(
-        false,
-        `Only pending/recommended leaves can be edited (current: ${existingLeave.status})`,
-        [],
-        res,
-        200,
-      );
-    }
 
     const leaveType = await leaveMaster.findOne({
       where: { id: leaveTypeId, tenantId, branchId },
@@ -1639,7 +1739,7 @@ exports.updateAppliedLeave = async (req, res) => {
       if (nextStatus === "approved") {
         existingLeave.approverId = updatedBy;
       }
-      if (nextStatus === "rejected") {
+      if (nextStatus === "rejected" || nextStatus === "self_declined") {
         existingLeave.canceledId = updatedBy;
       }
       if (nextStatus === "recommended") {
@@ -1713,7 +1813,7 @@ exports.updatedApplyLeaveStatus = async (req, res) => {
     if (status == "approved") {
       existingLeave.approverId = req.users && req.users.id;
     }
-    if (status == "rejected") {
+    if (status == "rejected" || status == "self_declined") {
       existingLeave.canceledId = req.users && req.users.id;
     }
     if (status == "recommended") {

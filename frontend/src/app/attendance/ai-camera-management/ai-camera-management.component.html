@@ -3,6 +3,10 @@
     <div>
       <h4 class="mb-0">Camera Management</h4>
       <small class="text-muted">View = live preview only. Click <strong>Start</strong> to recognize faces &amp; mark attendance.</small>
+      <div class="mt-1" *ngIf="statusFilter">
+        <span class="badge bg-secondary">Filter: {{ statusFilter }}</span>
+        <button type="button" class="btn btn-link btn-sm p-0 ms-2" (click)="statusFilter = ''">Clear</button>
+      </div>
     </div>
     <button class="btn btn-primary btn-sm" (click)="openCreate()" *ngIf="!showForm">Add Camera</button>
   </div>
@@ -67,7 +71,7 @@
           </tr>
         </thead>
         <tbody>
-          <tr *ngFor="let c of cameras">
+          <tr *ngFor="let c of filteredCameras">
             <td>{{ c.name }}</td>
             <td>{{ c.cameraType }}</td>
             <td>{{ c.eventType }}</td>
@@ -93,8 +97,10 @@
               <button class="btn btn-sm btn-outline-danger" (click)="remove(c)">Delete</button>
             </td>
           </tr>
-          <tr *ngIf="!cameras.length">
-            <td colspan="6" class="text-center text-muted py-4">No cameras yet</td>
+          <tr *ngIf="!filteredCameras.length">
+            <td colspan="6" class="text-center text-muted py-4">
+              {{ cameras.length ? 'No cameras match this filter' : 'No cameras yet' }}
+            </td>
           </tr>
         </tbody>
       </table>

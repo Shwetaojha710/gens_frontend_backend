@@ -330,6 +330,8 @@ jobs:
 
             which npm || { echo "npm not found"; exit 127; }
             which pm2 || npm install -g pm2
+            # Sync in-memory daemon with local CLI (avoids ">>>> In-memory PM2 is out-of-date" on stdout)
+            pm2 update || true
 
             APP_ROOT="${{ steps.env.outputs.APP_ROOT }}"
             PM2_NAME="${{ steps.env.outputs.PM2_NAME }}"
@@ -343,7 +345,8 @@ jobs:
             pm2 start server.js --name "\$PM2_NAME" --cwd "\$APP_ROOT/api"
             pm2 save
             sleep 3
-            pm2 jlist | node -e "const d=JSON.parse(require('fs').readFileSync(0,'utf8')); const p=d.find(x=>x.name===process.argv[1]); if(!p||p.pm2_env.status!=='online'){console.error('PM2 not online', p&&p.pm2_env&&p.pm2_env.status); process.exit(1)}; console.log('PM2 online:', p.name)" "\$PM2_NAME"
+            # Parse only the JSON array from jlist (ignore any PM2 banner/warning text on stdout)
+            pm2 jlist 2>/dev/null | node -e "const raw=require('fs').readFileSync(0,'utf8'); const s=raw.indexOf('['); const e=raw.lastIndexOf(']'); if(s<0||e<0){console.error('No JSON from pm2 jlist:', raw.slice(0,300)); process.exit(1);} const d=JSON.parse(raw.slice(s,e+1)); const p=d.find(x=>x.name===process.argv[1]); if(!p||p.pm2_env.status!=='online'){console.error('PM2 not online', p&&p.pm2_env&&p.pm2_env.status); process.exit(1)}; console.log('PM2 online:', p.name)" "\$PM2_NAME"
           EOF
 
       - name: Post-deploy health check

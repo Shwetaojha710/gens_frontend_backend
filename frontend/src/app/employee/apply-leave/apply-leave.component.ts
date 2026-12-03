@@ -39,9 +39,18 @@ function calcLeaveDays(
   styleUrl: './apply-leave.component.css'
 })
 export class ApplyLeaveComponent {
+  /** Create / edit form only */
   obj: any = {
     duration_type: 'full',
     to_duration_type: 'full',
+  }
+  /** List filters — kept separate so edit/update does not wipe or leak into list API */
+  filter: any = {
+    emp_id: null,
+    leave_type_id: null,
+    year: null,
+    month: null,
+    status: null,
   }
   notyf: Notyf;
 
@@ -121,15 +130,22 @@ export class ApplyLeaveComponent {
       status: ['', [Validators.required]]
     });
     const today = new Date();
-    this.minDate = today.toISOString().split('T')[0]; // today
+    // Admin can apply leave on past dates. Every other role stays today-or-later.
+    let role = '';
+    try {
+      role = String(JSON.parse(localStorage.getItem('user') || '{}')?.role || '').toLowerCase();
+    } catch {
+      role = '';
+    }
+    this.minDate = role === 'admin' ? null : today.toISOString().split('T')[0];
     this.notyf = new Notyf();
     this.fromDashboard = this.route.snapshot.queryParamMap.get('fromDashboard') === 'true';
     this.emergencyOnly = this.route.snapshot.queryParamMap.get('emergencyOnly') === 'true';
     if (this.fromDashboard) {
-      this.obj['todayActive'] = true;
+      this.filter['todayActive'] = true;
     }
     if (this.emergencyOnly) {
-      this.obj['emergencyOnly'] = true;
+      this.filter['emergencyOnly'] = true;
     }
   }
   // This will return either today (for "from date") or selected fromDate (for "to date")
@@ -291,11 +307,25 @@ export class ApplyLeaveComponent {
   }
   applyLeaveList: any = []
   originalList: any = []
+  /** Only filter fields — never use create/edit `obj` here */
+  private buildLeaveFilterPayload(): any {
+    const payload: any = {
+      emp_id: this.filter?.['emp_id'] ?? null,
+      leave_type_id: this.filter?.['leave_type_id'] ?? null,
+      year: this.filter?.['year'] ?? null,
+      month: this.filter?.['month'] ?? null,
+      status: this.filter?.['status'] ?? null,
+    };
+    if (this.filter?.['todayActive']) payload.todayActive = true;
+    if (this.filter?.['emergencyOnly']) payload.emergencyOnly = true;
+    return payload;
+  }
+
   async getApplyLeaveList() {
     this.applyLeaveList = []
     this.originalList = []
      this.filteredDesignation = []
-    this.master.getapplyLeaveList(this.obj).subscribe({
+    this.master.getapplyLeaveList(this.buildLeaveFilterPayload()).subscribe({
       next: (response: any) => {
         console.log('response', response);
 
@@ -452,8 +482,50 @@ export class ApplyLeaveComponent {
       case 'rejected': return 'badge-outline-danger';
       case 'pending': return 'badge-outline-warning';
       case 'recommended': return 'badge-outline-info';
+      case 'self_declined': return 'badge-outline-secondary';
       default: return 'badge-outline-secondary';
     }
+  }
+
+  getStatusLabel(status: string): string {
+    const map: Record<string, string> = {
+      pending: 'Pending',
+      recommended: 'Recommended',
+      approved: 'Approved',
+      rejected: 'Rejected',
+      escalate: 'Escalated',
+      self_declined: 'Self Declined',
+    };
+    const key = (status || '').toLowerCase();
+    return map[key] || status || '—';
+  }
+
+  getDurationLabel(item: any): string {
+    const from = item?.duration_type_name || '';
+    const to = item?.to_duration_type_name || from;
+    if (!from) return '—';
+    if (!to || to === from) return from;
+    return `${from} → ${to}`;
+  }
+
+  getActionedBy(item: any): { label: string; name: string }[] {
+    if (!item) return [];
+    const rows: { label: string; name: string }[] = [];
+    if (item.recommendedByName) {
+      rows.push({ label: 'Recommended', name: item.recommendedByName });
+    }
+    if (item.approvedByName) {
+      rows.push({ label: 'Approved', name: item.approvedByName });
+    }
+    if (item.rejectedByName) {
+      rows.push({ label: 'Rejected', name: item.rejectedByName });
+    } else if (item.cancelledByName) {
+      rows.push({ label: 'Cancelled', name: item.cancelledByName });
+    }
+    if (item.selfDeclinedByName) {
+      rows.push({ label: 'Self Declined', name: item.selfDeclinedByName });
+    }
+    return rows;
   }
 
   statuschange(item: any, status: any) {
@@ -642,10 +714,6 @@ export class ApplyLeaveComponent {
 
   openEdit(item: any) {
     if (!item?.id) return;
-    if (!['pending', 'recommended'].includes(String(item.status || '').toLowerCase())) {
-      this.notyf.error('Only pending/recommended leaves can be edited');
-      return;
-    }
     this.editingId = item.id;
     this.updateFlag = true;
     this.createFlag = true;

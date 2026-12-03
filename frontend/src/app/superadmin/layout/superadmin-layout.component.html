@@ -38,6 +38,43 @@
         <i class="ri ri-group-line"></i>
         <span>Users Management</span>
       </a>
+
+      <div class="sa-nav-group" [class.sa-nav-group--open]="aiAgentOpen">
+        <button type="button" class="sa-nav-link sa-nav-group-toggle" (click)="toggleAiAgent($event)">
+          <i class="ri ri-customer-service-2-line"></i>
+          <span>AI Agent</span>
+          <i class="ri ri-arrow-down-s-line sa-nav-chevron" aria-hidden="true"></i>
+        </button>
+        <div class="sa-nav-sub" *ngIf="aiAgentOpen">
+          <a class="sa-nav-link sa-nav-sub-link" routerLink="/superadmin/ai-agent/dashboard" routerLinkActive="active">
+            <i class="ri ri-dashboard-line"></i><span>Dashboard</span>
+          </a>
+          <a class="sa-nav-link sa-nav-sub-link" routerLink="/superadmin/ai-agent/crm" routerLinkActive="active">
+            <i class="ri ri-pie-chart-2-line"></i><span>CRM Dashboard</span>
+          </a>
+          <a class="sa-nav-link sa-nav-sub-link" routerLink="/superadmin/ai-agent/config" routerLinkActive="active">
+            <i class="ri ri-settings-4-line"></i><span>Agent Configuration</span>
+          </a>
+          <a class="sa-nav-link sa-nav-sub-link" routerLink="/superadmin/ai-agent/knowledge" routerLinkActive="active">
+            <i class="ri ri-book-open-line"></i><span>Knowledge Base</span>
+          </a>
+          <a class="sa-nav-link sa-nav-sub-link" routerLink="/superadmin/ai-agent/leads" routerLinkActive="active">
+            <i class="ri ri-user-star-line"></i><span>Leads</span>
+          </a>
+          <a class="sa-nav-link sa-nav-sub-link" routerLink="/superadmin/ai-agent/demos" routerLinkActive="active">
+            <i class="ri ri-calendar-check-line"></i><span>Demo Tracking</span>
+          </a>
+          <a class="sa-nav-link sa-nav-sub-link" routerLink="/superadmin/ai-agent/handoffs" routerLinkActive="active">
+            <i class="ri ri-user-shared-line"></i><span>Sales Handoff</span>
+          </a>
+          <a class="sa-nav-link sa-nav-sub-link" routerLink="/superadmin/ai-agent/conversations" routerLinkActive="active">
+            <i class="ri ri-whatsapp-line"></i><span>Live Conversations</span>
+          </a>
+          <a class="sa-nav-link sa-nav-sub-link" routerLink="/superadmin/ai-agent/analytics" routerLinkActive="active">
+            <i class="ri ri-bar-chart-box-line"></i><span>Analytics</span>
+          </a>
+        </div>
+      </div>
     </nav>
   </aside>
 

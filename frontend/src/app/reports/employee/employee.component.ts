@@ -29,18 +29,61 @@ export class EmployeeComponent {
   statusFilter: string = 'active';
   groupBy: 'department' | 'designation' | 'none' = 'none';
 
+  /** Same fields as Employee Joining / Personal Details form */
   allColumns: ColumnDef[] = [
     { key: 'empCode', label: 'Employee Code' },
-    { key: 'name', label: 'Name' },
-    { key: 'department', label: 'Department' },
-    { key: 'designation', label: 'Designation' },
+    { key: 'firstName', label: 'First Name' },
+    { key: 'lastName', label: 'Last Name' },
+    { key: 'name', label: 'Full Name' },
+    { key: 'mobile', label: 'Phone Number' },
+    { key: 'alternateMobile', label: 'Alternate Phone Number' },
     { key: 'gender', label: 'Gender' },
     { key: 'email', label: 'Email' },
-    { key: 'mobile', label: 'Mobile' },
+    { key: 'adhaarNo', label: 'Aadhaar Number' },
+    { key: 'panNo', label: 'PAN' },
+    { key: 'bloodGroup', label: 'Blood Group' },
+    { key: 'martialStatus', label: 'Marital Status' },
     { key: 'joiningDate', label: 'Joining Date' },
-    { key: 'status', label: 'Status' }
+    { key: 'fatherName', label: 'Father Name' },
+    { key: 'motherName', label: 'Mother Name' },
+    { key: 'guarantorName', label: 'Guarantor Name' },
+    { key: 'guarantorAge', label: 'Guarantor Age' },
+    { key: 'guarantorRelation', label: 'Guarantor Relation' },
+    { key: 'guarantorAddress', label: 'Guarantor Address' },
+    { key: 'nationality', label: 'Nationality' },
+    { key: 'dateOfBirth', label: 'DOB' },
+    { key: 'age', label: 'Age' },
+    { key: 'branch', label: 'Branch' },
+    { key: 'shift', label: 'Shift' },
+    { key: 'weekOffDays', label: 'Week Off Days' },
+    { key: 'department', label: 'Department' },
+    { key: 'designation', label: 'Designation' },
+    { key: 'employmentType', label: 'Employment Type' },
+    { key: 'isContractual', label: 'Contractual Employee' },
+    { key: 'hourlyRate', label: 'Hourly Rate' },
+    { key: 'role', label: 'Role' },
+    { key: 'reportingPerson', label: 'Reporting Person' },
+    { key: 'country', label: 'Country' },
+    { key: 'pinCode', label: 'PIN Code' },
+    { key: 'state', label: 'State' },
+    { key: 'city', label: 'City' },
+    { key: 'permanentAddress', label: 'Permanent Address' },
+    { key: 'currentAddress', label: 'Current Address' },
+    { key: 'status', label: 'Status' },
   ];
-  selectedColumns: string[] = this.allColumns.map(c => c.key);
+
+  /** Default visible set — keep table readable; rest via Select Columns */
+  selectedColumns: string[] = [
+    'empCode',
+    'name',
+    'department',
+    'designation',
+    'gender',
+    'email',
+    'mobile',
+    'joiningDate',
+    'status',
+  ];
   isColumnMenuOpen = false;
 
   totalEmployees = 0;
@@ -153,6 +196,26 @@ export class EmployeeComponent {
     } else {
       this.selectedColumns = [...this.selectedColumns, key];
     }
+  }
+
+  selectAllColumns(event: Event) {
+    event.stopPropagation();
+    this.selectedColumns = this.allColumns.map((c) => c.key);
+  }
+
+  resetDefaultColumns(event: Event) {
+    event.stopPropagation();
+    this.selectedColumns = [
+      'empCode',
+      'name',
+      'department',
+      'designation',
+      'gender',
+      'email',
+      'mobile',
+      'joiningDate',
+      'status',
+    ];
   }
 
   get visibleColumns(): ColumnDef[] {

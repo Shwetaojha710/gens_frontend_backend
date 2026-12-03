@@ -17,10 +17,15 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
     'panel-feedback-detail'
   ];
 
-  // Detect context: URL-based check AND token presence as fallback
+  // Detect context: URL-based check AND token presence as fallback.
+  // AI Agent APIs are SuperAdmin-only — use superadminToken when present.
+  const isAiAgentApi =
+    req.url.includes('/ai-agent/') || req.url.includes('ai-agent/');
   const isSuperAdmin = !!(
     superAdminToken &&
-    (req.url.includes('/superadmin/') || req.url.includes('superadmin/'))
+    (req.url.includes('/superadmin/') ||
+      req.url.includes('superadmin/') ||
+      isAiAgentApi)
   ) && !req.url.includes('/superadmin/login');
 
   const isPanelUser = !!panelToken && panelApiPaths.some((path) => req.url.includes(path));

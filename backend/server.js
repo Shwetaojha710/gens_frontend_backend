@@ -1,5 +1,5 @@
 const express = require('express');
-const { readdirSync } = require('fs');
+const { readdirSync, existsSync } = require('fs');
 const app = express();
 const cookieParser = require('cookie-parser');
 require('dotenv').config({ path: require('path').resolve(__dirname, '.env') });
@@ -78,6 +78,7 @@ GeneratedDocument.sync({ alter: false }).catch(err =>
   require('./app/models/ai_agent_leads'),
   require('./app/models/ai_agent_actions'),
   require('./app/models/ai_agent_handover'),
+  require('./app/models/ai_agent_demo_slots'),
 ].forEach((model) =>
   model.sync({ alter: false }).catch(err =>
     console.error(`${model.getTableName()} sync error:`, err)
@@ -99,6 +100,7 @@ GeneratedDocument.sync({ alter: false }).catch(err =>
 //     console.error(' Error altering tables:', error);
 //   });
 
+
 // app.use(express.json({ limit: '100mb' }));
 // app.use(express.urlencoded({ limit: '100mb', extended: true }));
 // app.use(cors({
@@ -113,8 +115,9 @@ app.use(cors({
 }));
 
 
-
 // Capture raw body for WhatsApp webhook signature verification (X-Hub-Signature-256)
+
+
 app.use(bodyParser.json({
   limit: '100mb',
   verify: (req, res, buf) => {
@@ -123,11 +126,20 @@ app.use(bodyParser.json({
     }
   },
 }));
+
+
 app.use(bodyParser.urlencoded({ limit: '100mb', extended: true }));
-
-
 app.use(express.static(path.join(__dirname, 'upload')));
 app.use('/upload', express.static(path.join(__dirname, 'upload')));
+
+// Face crops live in the AI service snapshots folder (filename = evidencePath).
+const faceSnapDir =
+  process.env.AI_FACE_SNAPSHOTS_DIR || 'C:\\face_attendance\\data\\snapshots';
+if (existsSync(faceSnapDir)) {
+  app.use('/upload/ai-face', express.static(faceSnapDir));
+  console.log('AI face snapshots served from', faceSnapDir);
+}
+
 
 // Employee face / profile photos (attendance facedata)
 try {
@@ -138,15 +150,19 @@ try {
   console.error('faceData static mount failed:', e?.message || e);
 }
 
-
 app.use((req, res, next) => {
   console.log('Incoming Content-Length:', req.headers['content-length']);
   next();
 });
 
 
+// Mount under /api for local/direct access (http://host:3002/api/...).
+// Also mount at / because production nginx typically proxies
+// https://domain/api/X → http://node/X (strips the /api prefix).
 readdirSync('./app/routes').forEach((route) => {
-  app.use('/api', require('./app/routes/' + route));
+  const router = require('./app/routes/' + route);
+  app.use('/api', router);
+  app.use('/', router);
 });
 app.use("/uploads", express.static(path.join(__dirname, "uploads")));
 
@@ -162,4 +178,7 @@ app.get("/download/:file", (req, res) => {
   });
 });
 
+
 app.listen(port, () => console.log(`Server running on port ${port}`));
+
+

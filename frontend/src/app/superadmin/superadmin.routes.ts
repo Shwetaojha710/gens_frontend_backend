@@ -44,6 +44,59 @@ export const superadminRoutes: Routes = [
         path: 'users',
         loadComponent: () => import('./users/superadmin-users.component').then((m) => m.SuperadminUsersComponent),
       },
+      // ── WhatsApp AI Customer Relationship Agent (SuperAdmin only) ───────────
+      {
+        path: 'ai-agent',
+        pathMatch: 'full',
+        redirectTo: 'ai-agent/dashboard',
+      },
+      {
+        path: 'ai-agent/dashboard',
+        loadComponent: () =>
+          import('../ai-agent/dashboard/aa-dashboard.component').then((m) => m.AaDashboardComponent),
+      },
+      {
+        path: 'ai-agent/crm',
+        loadComponent: () =>
+          import('../ai-agent/crm/aa-crm.component').then((m) => m.AaCrmComponent),
+      },
+      {
+        path: 'ai-agent/config',
+        loadComponent: () =>
+          import('../ai-agent/config/aa-config.component').then((m) => m.AaConfigComponent),
+      },
+      {
+        path: 'ai-agent/knowledge',
+        loadComponent: () =>
+          import('../ai-agent/knowledge/aa-knowledge.component').then((m) => m.AaKnowledgeComponent),
+      },
+      {
+        path: 'ai-agent/leads',
+        loadComponent: () =>
+          import('../ai-agent/leads/aa-leads.component').then((m) => m.AaLeadsComponent),
+      },
+      {
+        path: 'ai-agent/demos',
+        loadComponent: () =>
+          import('../ai-agent/demos/aa-demos.component').then((m) => m.AaDemosComponent),
+      },
+      {
+        path: 'ai-agent/handoffs',
+        loadComponent: () =>
+          import('../ai-agent/handoffs/aa-handoffs.component').then((m) => m.AaHandoffsComponent),
+      },
+      {
+        path: 'ai-agent/conversations',
+        loadComponent: () =>
+          import('../ai-agent/conversations/aa-conversations.component').then(
+            (m) => m.AaConversationsComponent,
+          ),
+      },
+      {
+        path: 'ai-agent/analytics',
+        loadComponent: () =>
+          import('../ai-agent/analytics/aa-analytics.component').then((m) => m.AaAnalyticsComponent),
+      },
     ],
   },
 ];

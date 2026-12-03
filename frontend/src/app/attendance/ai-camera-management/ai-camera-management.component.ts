@@ -1,7 +1,7 @@
 import { CommonModule } from '@angular/common';
 import { Component, OnDestroy, OnInit } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { Router } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import { Notyf } from 'notyf';
 import Swal from 'sweetalert2';
 import { FaceAttendanceService } from '../../services/face-attendance.service';
@@ -17,6 +17,7 @@ import { Subscription } from 'rxjs';
 export class AiCameraManagementComponent implements OnInit, OnDestroy {
   notyf = new Notyf();
   cameras: any[] = [];
+  statusFilter: '' | 'online' | 'offline' = '';
   showForm = false;
   editingId: string | null = null;
   form: any = this.emptyForm();
@@ -43,6 +44,7 @@ export class AiCameraManagementComponent implements OnInit, OnDestroy {
   constructor(
     private faceApi: FaceAttendanceService,
     private router: Router,
+    private route: ActivatedRoute,
   ) {}
 
   emptyForm() {
@@ -57,7 +59,21 @@ export class AiCameraManagementComponent implements OnInit, OnDestroy {
     };
   }
 
+  get filteredCameras(): any[] {
+    if (this.statusFilter === 'online') {
+      return this.cameras.filter((c) => c.lastStatus === 'online');
+    }
+    if (this.statusFilter === 'offline') {
+      return this.cameras.filter((c) => c.lastStatus !== 'online');
+    }
+    return this.cameras;
+  }
+
   ngOnInit(): void {
+    const status = this.route.snapshot.queryParamMap.get('status');
+    if (status === 'online' || status === 'offline') {
+      this.statusFilter = status;
+    }
     this.load();
   }
 
@@ -157,11 +173,25 @@ export class AiCameraManagementComponent implements OnInit, OnDestroy {
         else this.notyf.error(res?.message || 'RTSP failed');
         this.load();
       },
-      error: () => {
+      error: (err) => {
         this.busyId = null;
-        this.notyf.error('Test failed');
+        this.notyf.error(this.errorText(err, 'Test failed'));
       },
     });
+  }
+
+  /**
+   * Prefer the backend's JSON message (e.g. "connect ECONNREFUSED 127.0.0.1:8090").
+   * If the request was cut by a proxy (502/503/504 HTML page) or never reached the
+   * server, say so instead of a generic failure.
+   */
+  private errorText(err: any, fallback: string): string {
+    if (err?.error?.message) return err.error.message;
+    if (err?.status === 0) return 'Server not reachable — check network / backend';
+    if ([502, 503, 504].includes(err?.status)) {
+      return `${fallback} (gateway ${err.status}: face service or RTSP timed out)`;
+    }
+    return fallback;
   }
 
   start(c: any): void {
@@ -173,9 +203,9 @@ export class AiCameraManagementComponent implements OnInit, OnDestroy {
         else this.notyf.error(res?.message || 'Start failed');
         this.load();
       },
-      error: () => {
+      error: (err) => {
         this.busyId = null;
-        this.notyf.error('Start failed — is face service running?');
+        this.notyf.error(this.errorText(err, 'Start failed — is face service running?'));
       },
     });
   }

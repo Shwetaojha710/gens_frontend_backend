@@ -55,6 +55,11 @@ const aiRecognitionLog = sequelize.define(
       type: DataTypes.TEXT,
       allowNull: true,
     },
+    seenCount: {
+      type: DataTypes.INTEGER,
+      allowNull: false,
+      defaultValue: 1,
+    },
   },
   {
     tableName: "ai_recognition_logs",
