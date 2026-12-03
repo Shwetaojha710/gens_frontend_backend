@@ -43,7 +43,7 @@ function requireBranch(req, res) {
   return branchId;
 }
 
-async function callFaceService(method, urlPath, data) {
+async function callFaceService(method, urlPath, data, timeoutMs) {
   const headers = {
     "X-AI-Service-Key": AI_FACE_KEY,
     "Content-Type": "application/json",
@@ -53,7 +53,7 @@ async function callFaceService(method, urlPath, data) {
     url: `${AI_FACE_URL}${urlPath}`,
     headers,
     // Preview frame polls should be snappy; enroll/rebuild can still be long.
-    timeout: urlPath.includes("/preview/") ? 15000 : 120000,
+    timeout: timeoutMs ?? (urlPath.includes("/preview/") ? 15000 : 120000),
     validateStatus: () => true,
   };
   if (data !== undefined && method.toLowerCase() !== "get") {
@@ -318,10 +318,12 @@ exports.listCameras = async (req, res) => {
       order: [["createdAt", "DESC"]],
     });
 
-    // Live recognition worker status from face service (View ≠ recognizing)
+    // Live recognition worker status from face service (View ≠ recognizing).
+    // Short timeout: if the face service (WireGuard 10.10.10.3) is unreachable,
+    // the list must still return fast instead of hanging until nginx 504s.
     let workersById = {};
     try {
-      const health = await callFaceService("get", "/health");
+      const health = await callFaceService("get", "/health", undefined, 3000);
       const workers = health.data?.workers || [];
       for (const w of workers) {
         if (w.camera_id) workersById[w.camera_id] = w;

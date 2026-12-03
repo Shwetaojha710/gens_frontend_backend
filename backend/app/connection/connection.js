@@ -47,8 +47,14 @@ const closePool = async () => {
     /* ignore */
   }
 };
-process.once("SIGINT", closePool);
-process.once("SIGTERM", closePool);
+// Close the DB pool AND exit. Without process.exit the process keeps listening
+// with a dead pool (every query fails / hangs) after SIGINT/SIGTERM from PM2 or Ctrl+C.
+const shutdown = async () => {
+  await closePool();
+  process.exit(0);
+};
+process.once("SIGINT", shutdown);
+process.once("SIGTERM", shutdown);
 process.once("SIGUSR2", async () => {
   // nodemon restart signal on Windows/Unix
   await closePool();
