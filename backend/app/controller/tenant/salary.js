@@ -5603,19 +5603,35 @@ exports.calculateAttendance = async (req, res) => {
         }
       });
 
+      // A working day with a real punch is "present" (never an absent anchor), so it
+      // breaks the sandwich chain. Date is resolved the same way the day loop does
+      // (att.date first, then check_in_time) so both logics agree on which day it is.
       const presentDatesForSandwich = new Set();
       monthlyAttRows.forEach((att) => {
         if (
-          att?.check_in_time &&
-          att?.check_out_time &&
-          att.check_in_time !== "WEEK_OFF" &&
-          att.check_in_time !== "WO"
+          !att?.check_in_time ||
+          att.check_in_time === "WEEK_OFF" ||
+          att.check_in_time === "WO"
         ) {
-          const parsed = safeAttMoment(att.check_in_time);
-          if (parsed) {
-            presentDatesForSandwich.add(parsed.format("YYYY-MM-DD"));
-          }
+          return;
         }
+        const hasPunchOut =
+          !!att.check_out_time &&
+          att.check_out_time !== "WEEK_OFF" &&
+          att.check_out_time !== "WO";
+        // Punch-in alone (is_present set on check-in) also counts as attendance
+        if (!hasPunchOut && !att.is_present) return;
+
+        let dateKey = null;
+        if (att.date) {
+          const d = safeAttMoment(att.date) || moment(att.date, "YYYY-MM-DD", true);
+          if (d && d.isValid()) dateKey = d.format("YYYY-MM-DD");
+        }
+        if (!dateKey) {
+          const parsed = safeAttMoment(att.check_in_time);
+          if (parsed) dateKey = parsed.format("YYYY-MM-DD");
+        }
+        if (dateKey) presentDatesForSandwich.add(dateKey);
       });
 
       const absentAnchorLeaves = [];
