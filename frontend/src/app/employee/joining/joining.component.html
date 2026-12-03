@@ -546,8 +546,6 @@
           </p>
         </div>
       </div>
-
-
     </div>
   </div>
 
@@ -561,7 +559,6 @@
             <i class="fa-solid fa-plus"></i>&nbsp;Add
           </button>
         </div>
-
         <app-search-pagination [totalItems]="employees.length" [pageSize]="pageSize" [currentPage]="currentPage"
           (search)="onSearch($event)" (pageChange)="onPageChange($event)" (pageSizeChange)="onPageSizeChange($event)">
           <div class="table-responsive emp-list-wrap">
@@ -796,7 +793,6 @@
       </div>
       <button type="button" class="btn-close" aria-label="Close" (click)="closeAssignBranches()"></button>
     </div>
-
     <div class="ab-body">
       <div class="alert alert-warning py-2 small mb-2" *ngIf="!branchAssign.multi">
         Only Director or Manager roles can have more than one branch. Change the role with Update to assign more.

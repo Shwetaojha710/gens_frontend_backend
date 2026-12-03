@@ -130,7 +130,14 @@ export class ApplyLeaveComponent {
       status: ['', [Validators.required]]
     });
     const today = new Date();
-    this.minDate = today.toISOString().split('T')[0]; // today
+    // Admin can apply leave on past dates. Every other role stays today-or-later.
+    let role = '';
+    try {
+      role = String(JSON.parse(localStorage.getItem('user') || '{}')?.role || '').toLowerCase();
+    } catch {
+      role = '';
+    }
+    this.minDate = role === 'admin' ? null : today.toISOString().split('T')[0];
     this.notyf = new Notyf();
     this.fromDashboard = this.route.snapshot.queryParamMap.get('fromDashboard') === 'true';
     this.emergencyOnly = this.route.snapshot.queryParamMap.get('emergencyOnly') === 'true';
