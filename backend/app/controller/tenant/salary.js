@@ -4443,17 +4443,31 @@ exports.employeeMonthlyLeaveAttendanceDetails = async (req, res) => {
     // FETCH DATA
     // =============================
 
+    // Match on the date column (what updates write) as well as check_in_time,
+    // so a corrected punch still shows even if the old check-in string is stale.
     const attendanceList = await attendance.findAll({
       where: {
         employeeId,
         tenantId,
         branchId,
-        check_in_time: {
-          [Op.between]: [
-            startDate.format("YYYY-MM-DD 00:00:00"),
-            endDate.format("YYYY-MM-DD 23:59:59"),
-          ],
-        },
+        [Op.or]: [
+          {
+            date: {
+              [Op.between]: [
+                startDate.format("YYYY-MM-DD"),
+                endDate.format("YYYY-MM-DD"),
+              ],
+            },
+          },
+          {
+            check_in_time: {
+              [Op.between]: [
+                startDate.format("YYYY-MM-DD 00:00:00"),
+                endDate.format("YYYY-MM-DD 23:59:59"),
+              ],
+            },
+          },
+        ],
       },
       raw: true,
     });
@@ -4528,8 +4542,19 @@ exports.employeeMonthlyLeaveAttendanceDetails = async (req, res) => {
       if (!date) return;
       const existing = attendanceMap[date];
       const isWo = a.check_in_time === "WEEK_OFF" || a.check_in_time === "WO";
-      if (!existing || (!isWo && (existing.check_in_time === "WEEK_OFF" || existing.check_in_time === "WO"))) {
+      if (!existing) {
         attendanceMap[date] = a;
+        return;
+      }
+      const existingIsWo =
+        existing.check_in_time === "WEEK_OFF" || existing.check_in_time === "WO";
+      // A real punch replaces a week-off marker. Two real punches: keep the latest edit.
+      if (existingIsWo && !isWo) {
+        attendanceMap[date] = a;
+      } else if (existingIsWo === isWo) {
+        const aTime = new Date(a.updatedAt || 0).getTime();
+        const eTime = new Date(existing.updatedAt || 0).getTime();
+        if (aTime >= eTime) attendanceMap[date] = a;
       }
     });
 
@@ -4786,16 +4811,19 @@ exports.employeeMonthlyLeaveAttendanceDetails = async (req, res) => {
         }
       }
 
+      // Show the saved punch whenever it exists, including leave / holiday days,
+      // so a correction made in Attendance is visible on this tab.
+      const punchIn = entry && String(entry.check_in_time || "");
+      const punchOut = entry && String(entry.check_out_time || "");
       const showTimes =
         entry &&
         !isWoMarker &&
-        entry.check_in_time &&
-        entry.check_out_time &&
-        !/\bnull\b/i.test(String(entry.check_in_time)) &&
-        status !== "Week Off" &&
-        status !== "Absent" &&
-        !String(status).includes("Holiday") &&
-        !String(status).startsWith("Leave");
+        punchIn &&
+        punchOut &&
+        !/\bnull\b/i.test(punchIn) &&
+        !/\bnull\b/i.test(punchOut) &&
+        punchIn !== "WEEK_OFF" &&
+        punchIn !== "WO";
 
       attendanceData.push({
         id: entry?.id,
@@ -6157,15 +6185,9 @@ exports.calculateAttendance = async (req, res) => {
 
         if (checkIn.isAfter(halfDayTime)) {
           if (leaveType && leaveType.leavestatus == "approved") {
-            // Approved half leave → half; approved full leave → full
-            if (
-              leaveType.duration_type == "first_half" ||
-              leaveType.duration_type == "second_half"
-            ) {
-              halfDays++;
-            } else {
-              fullDays++;
-            }
+            // Approved leave covers the missing half, and the punch covers the
+            // other half, so the day is fully paid. Same for a full-day leave.
+            fullDays++;
           } else {
             absentdaysArr.push({
               date: dayStr,
@@ -6181,14 +6203,8 @@ exports.calculateAttendance = async (req, res) => {
             fullDays++;
           } else {
             if (leaveType && leaveType.leavestatus == "approved") {
-              if (
-                leaveType.duration_type == "first_half" ||
-                leaveType.duration_type == "second_half"
-              ) {
-                halfDays++;
-              } else {
-                fullDays++;
-              }
+              // Approved half/full leave + a valid punch = full paid day
+              fullDays++;
             } else {
               absentdaysArr.push({
                 date: dayStr,
@@ -6212,14 +6228,8 @@ exports.calculateAttendance = async (req, res) => {
             // If leave is approved AND balance available → no deduction (full day)
             // Otherwise (no leave / not approved / no balance) → half day deduct
             if (leaveType && leaveType.leavestatus === "approved") {
-              if (
-                leaveType.duration_type == "first_half" ||
-                leaveType.duration_type == "second_half"
-              ) {
-                halfDays++;
-              } else {
-                fullDays++;
-              }
+              // Approved half/full leave covers the early checkout → full paid day
+              fullDays++;
             } else {
               absentdaysArr.push({
                 date: dayStr,

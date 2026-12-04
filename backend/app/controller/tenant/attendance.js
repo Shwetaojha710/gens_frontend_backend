@@ -1545,6 +1545,8 @@ exports.BulkupdateAttendance = async (req, res) => {
       });
 
       if (!employeeExists) {
+        // Week off / holiday rows have no punch. Don't create an empty record.
+        if (!checkInTime && !checkOutTime) continue;
         const createdAttendance = await attendance.create(
           {
             employeeId,
@@ -1572,8 +1574,9 @@ exports.BulkupdateAttendance = async (req, res) => {
         const oldAttendance = toPlain(employeeExists);
 
         employeeExists.updatedBy = req.users?.id;
-        employeeExists.check_in_time = checkInTime;
-        employeeExists.check_out_time = checkOutTime;
+        // Empty time inputs (week off / holiday rows) must not wipe a saved punch.
+        if (checkInTime) employeeExists.check_in_time = checkInTime;
+        if (checkOutTime) employeeExists.check_out_time = checkOutTime;
         employeeExists.status = status;
         employeeExists.month = parseInt(month);
         employeeExists.year = parseInt(year);
