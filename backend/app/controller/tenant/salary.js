@@ -5657,20 +5657,25 @@ exports.calculateAttendance = async (req, res) => {
           shiftWeekOffDates.push(d.format("YYYY-MM-DD"));
         }
       }
-      const sandwichNonWorkingDays = [...new Set([...holidays, ...shiftWeekOffDates])];
+      // Week off + restricted holidays. These days sandwich only when the
+      // working day before and the working day after are both full-day absences.
+      const restrictedHolidayDateList = Object.keys(holidayMap).filter(
+        (date) => holidayMap[date]?.isRestrictedHoliday,
+      );
+      const sandwichNonWorkingDays = [
+        ...new Set([
+          ...holidays,
+          ...shiftWeekOffDates,
+          ...restrictedHolidayDateList,
+        ]),
+      ];
       const sandwichNonWorkingSet = new Set(sandwichNonWorkingDays);
 
-      // RH applied dates act as sandwich anchors (e.g. Fri RH + Mon leave => Sat/Sun sandwich)
-      // but RH day itself should NOT become sandwich unpaid leave.
-      const rhAnchorLeaves = leaveRecords
-        .filter((item) => item.isRestrictedHolidayLeave)
-        .map((item) => ({
-          ...item,
-          isRhSandwichAnchor: true,
-        }));
-
-      // Working days with no attendance (and no leave) also act as sandwich anchors.
-      // Example: leave Fri/Sat + absent Mon => Sunday becomes unpaid sandwich.
+      // Sandwich anchors are full-day absences only.
+      // Approved leave, half-day leave, and a punch do not start a sandwich.
+      // Example: absent Friday AND absent Monday => Sat/Sun sandwich.
+      // Example: absent before AND after a restricted holiday => that gap sandwiches.
+      // Approved CL on Friday + RH on Monday does not.
       const leaveDatesForSandwich = new Set();
       leaveRecords.forEach((item) => {
         const leaveStart = moment(item.fromDate);
@@ -5682,15 +5687,21 @@ exports.calculateAttendance = async (req, res) => {
 
       const presentDatesForSandwich = new Set();
       monthlyAttRows.forEach((att) => {
+        // A real check-in means the day is not a full-day absence, even if
+        // punch-out is missing (that day is already a half-day, not sandwich).
         if (
-          att?.check_in_time &&
-          att?.check_out_time &&
-          att.check_in_time !== "WEEK_OFF" &&
-          att.check_in_time !== "WO"
+          !att?.check_in_time ||
+          att.check_in_time === "WEEK_OFF" ||
+          att.check_in_time === "WO"
         ) {
-          const parsed = safeAttMoment(att.check_in_time);
-          if (parsed) {
-            presentDatesForSandwich.add(parsed.format("YYYY-MM-DD"));
+          return;
+        }
+        const parsed = safeAttMoment(att.check_in_time);
+        if (parsed) presentDatesForSandwich.add(parsed.format("YYYY-MM-DD"));
+        if (att.date) {
+          const rowDate = moment(att.date);
+          if (rowDate.isValid()) {
+            presentDatesForSandwich.add(rowDate.format("YYYY-MM-DD"));
           }
         }
       });
@@ -5725,13 +5736,9 @@ exports.calculateAttendance = async (req, res) => {
         });
       }
 
-      // Apply sandwich rule (include RH + absent anchors so leave/absent bridge works)
+      // Only full-day absences can sit on either side of a week off or RH.
       let applysandwitchleave = Helper.applySandwichRule(
-        [
-          ...leaveRecords.filter((item) => !item.isRestrictedHolidayLeave),
-          ...rhAnchorLeaves,
-          ...absentAnchorLeaves,
-        ],
+        absentAnchorLeaves,
         sandwichNonWorkingDays,
         startDate,
         endDate,

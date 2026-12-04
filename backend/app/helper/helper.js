@@ -251,8 +251,9 @@ Helper.applySandwichRule = (leaveRecords, holidays, startDate, endDate) => {
       const prevKey = prev.format("YYYY-MM-DD");
       if (leaveDates.has(prevKey)) {
         const found = leaveByDate.get(prevKey);
-        // Half-day on the working day beside the weekend is not a sandwich side.
-        if (isHalfDayOn(found, prev)) break;
+        // Sandwich only when this side is a full-day absence.
+        // Approved leave, half-day, or a punch is not an absent side.
+        if (!found?.isAbsentAnchor || isHalfDayOn(found, prev)) break;
         prevLeave = found;
         break;
       }
@@ -266,7 +267,7 @@ Helper.applySandwichRule = (leaveRecords, holidays, startDate, endDate) => {
       const nextKey = next.format("YYYY-MM-DD");
       if (leaveDates.has(nextKey)) {
         const found = leaveByDate.get(nextKey);
-        if (isHalfDayOn(found, next)) break;
+        if (!found?.isAbsentAnchor || isHalfDayOn(found, next)) break;
         nextLeave = found;
         break;
       }
