@@ -84,6 +84,13 @@ export class ShiftMasterComponent {
     });
   }
 
+  /** Match the column by weekday name. Array index mis-places Afternoon when a day is missing or unsorted. */
+  shiftForDay(group: any, day: string) {
+    return (group?.shifts || []).find(
+      (s: any) => String(s?.day_of_week || '').trim() === day,
+    );
+  }
+
   /** Unique shift names for Type dropdown */
   buildShiftTypes() {
     const names: string[] = [
@@ -317,7 +324,12 @@ export class ShiftMasterComponent {
   }
 formatTime(time: string): string {
   if (!time) return '';
+  const already = String(time).trim().match(/^(\d{1,2}):(\d{2})\s*([AaPp][Mm])$/);
+  if (already) {
+    return `${already[1]}:${already[2]} ${already[3].toUpperCase()}`;
+  }
   let [hour, minute] = time.split(':').map(Number);
+  if (!Number.isFinite(hour) || !Number.isFinite(minute)) return time;
   const ampm = hour >= 12 ? 'PM' : 'AM';
   hour = hour % 12 || 12;  // Convert 0 -> 12 for midnight
   return `${hour}:${minute.toString().padStart(2, '0')} ${ampm}`;

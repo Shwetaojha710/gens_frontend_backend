@@ -110,19 +110,19 @@
 
                 <tr *ngFor="let shiftGroup of shiftList">
                   <td>{{ shiftGroup.shift }}</td>
-                  <td *ngFor="let day of weekDays; let i = index">
-                    <span style="font-size: 12px;">
-                      {{ shiftGroup.shifts[i]?.is_week_off == "Working"
-                      ? (formatTime(shiftGroup.shifts[i]?.startTime) + " to " +
-                      formatTime(shiftGroup.shifts[i]?.endTime))
-                      : "Week Off" }}
-
-                    </span>
-                    <br>
-                    <span class="badge badge-outline-success  overflow-hidden px-2"
-                      [ngClass]="getStatusClass(shiftGroup.shifts[i]?.status)">
-                      {{ shiftGroup.shifts[i]?.status }}
-                    </span>
+                  <td *ngFor="let day of weekDays">
+                    <ng-container *ngIf="shiftForDay(shiftGroup, day) as row">
+                      <span style="font-size: 12px;">
+                        {{ row.is_week_off == "Working"
+                        ? (formatTime(row.startTime) + " to " + formatTime(row.endTime))
+                        : "Week Off" }}
+                      </span>
+                      <br>
+                      <span class="badge badge-outline-success overflow-hidden px-2"
+                        [ngClass]="getStatusClass(row.status)">
+                        {{ row.status }}
+                      </span>
+                    </ng-container>
                   </td>
                   <td>
                     <button type="button" class="badge badge-center bg-label-primary" (click)="update(shiftGroup)">

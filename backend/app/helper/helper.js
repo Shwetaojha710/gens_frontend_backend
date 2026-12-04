@@ -206,6 +206,22 @@ Helper.applySandwichRule = (leaveRecords, holidays, startDate, endDate) => {
     return prevLeave?.leaveTypeId || nextLeave?.leaveTypeId || leaveRecords[0].leaveTypeId;
   };
 
+  // A half-day leave means the employee worked the other half, so that day
+  // does not bridge a weekend. Full-day leave and absent anchors still do.
+  const isHalfDayOn = (leave, dateMoment) => {
+    if (!leave || leave.isAbsentAnchor) return false;
+    const start = moment(leave.fromDate).startOf("day");
+    const end = moment(leave.toDate || leave.fromDate).startOf("day");
+    const day = moment(dateMoment).startOf("day");
+    const fromDur = leave.duration_type || "full";
+    const toDur = leave.to_duration_type || fromDur;
+    let dur = "full";
+    if (day.isSame(start, "day") && day.isSame(end, "day")) dur = fromDur;
+    else if (day.isSame(start, "day")) dur = fromDur;
+    else if (day.isSame(end, "day")) dur = toDur;
+    return dur === "first_half" || dur === "second_half";
+  };
+
   // Build leave date indexes for quick lookup.
   let leaveDates = new Set();
   let leaveByDate = new Map();
@@ -234,7 +250,10 @@ Helper.applySandwichRule = (leaveRecords, holidays, startDate, endDate) => {
     while (prev.isSameOrAfter(startDate)) {
       const prevKey = prev.format("YYYY-MM-DD");
       if (leaveDates.has(prevKey)) {
-        prevLeave = leaveByDate.get(prevKey);
+        const found = leaveByDate.get(prevKey);
+        // Half-day on the working day beside the weekend is not a sandwich side.
+        if (isHalfDayOn(found, prev)) break;
+        prevLeave = found;
         break;
       }
       if (!isNonWorkingDay(prev)) break;
@@ -246,7 +265,9 @@ Helper.applySandwichRule = (leaveRecords, holidays, startDate, endDate) => {
     while (next.isSameOrBefore(endDate)) {
       const nextKey = next.format("YYYY-MM-DD");
       if (leaveDates.has(nextKey)) {
-        nextLeave = leaveByDate.get(nextKey);
+        const found = leaveByDate.get(nextKey);
+        if (isHalfDayOn(found, next)) break;
+        nextLeave = found;
         break;
       }
       if (!isNonWorkingDay(next)) break;
