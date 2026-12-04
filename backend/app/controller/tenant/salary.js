@@ -5753,9 +5753,12 @@ exports.calculateAttendance = async (req, res) => {
           !(item.isSandwich && restrictedHolidayAppliedDates.has(item.fromDate)),
       );
 
-      // Keep original RH leaves separately (approved/unpaid as per status)
+      // Keep the real applied leaves. Sandwich output only has absence-gap days,
+      // so an approved CL (for example 6 Nov) must be added back or that day
+      // is treated as "Attendance and Leave not available".
       applysandwitchleave = [
         ...applysandwitchleave,
+        ...leaveRecords.filter((item) => !item.isRestrictedHolidayLeave),
         ...leaveRecords
           .filter((item) => item.isRestrictedHolidayLeave)
           .map((item) => ({
