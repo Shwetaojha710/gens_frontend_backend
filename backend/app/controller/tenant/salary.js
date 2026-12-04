@@ -56,6 +56,23 @@ const clockOnDate = (dayStr, raw) => {
   const parsed = moment(`${dayStr} ${clock}`, "YYYY-MM-DD HH:mm:ss", true);
   return parsed.isValid() ? parsed : null;
 };
+
+// Afternoon/Night shifts end after midnight, but the punch-out is often saved
+// on the same attendance date (14:00 in, 00:00 out). That 00:00 is the end of
+// the shift, not the morning before check-in. Move it to the next day only
+// when the shift itself crosses midnight.
+const alignOvernightCheckout = (checkIn, checkOut, shiftStart, shiftEnd) => {
+  if (!checkIn?.isValid?.() || !checkOut?.isValid?.() || !shiftStart?.isValid?.() || !shiftEnd?.isValid?.()) {
+    return checkOut;
+  }
+  const startMin = shiftStart.hours() * 60 + shiftStart.minutes();
+  const endMin = shiftEnd.hours() * 60 + shiftEnd.minutes();
+  const overnight = endMin <= startMin;
+  if (overnight && !checkOut.isAfter(checkIn)) {
+    return checkOut.clone().add(1, "day");
+  }
+  return checkOut;
+};
 //commented by me
 // exports.calculateAttendance = async (req, res) => {
 //     const { employeeId, month, year } = req.body;
@@ -4808,9 +4825,12 @@ exports.employeeMonthlyLeaveAttendanceDetails = async (req, res) => {
             const checkIn = moment(entry.check_in_time)
               .seconds(0)
               .milliseconds(0);
-            const checkOut = moment(entry.check_out_time)
-              .seconds(0)
-              .milliseconds(0);
+            const checkOut = alignOvernightCheckout(
+              checkIn,
+              moment(entry.check_out_time).seconds(0).milliseconds(0),
+              shiftStart,
+              shiftEnd,
+            );
 
             const graceMinutes = AttendanceSettings?.graceMinutes || 0;
             const halfDayCutoffMin = AttendanceSettings?.halfDayThreshold || 0;
@@ -6269,7 +6289,19 @@ exports.calculateAttendance = async (req, res) => {
           continue;
         }
         const checkIn = checkInRaw.clone().seconds(0).milliseconds(0);
-        const checkOut = checkOutRaw.clone().seconds(0).milliseconds(0);
+        const shiftEndClock = (
+          clockOnDate(dayStr, shift.endTime) ||
+          moment(`${dayStr} ${shift.endTime}`, "YYYY-MM-DD HH:mm:ss")
+        )
+          .clone()
+          .seconds(0)
+          .milliseconds(0);
+        const checkOut = alignOvernightCheckout(
+          checkIn,
+          checkOutRaw.clone().seconds(0).milliseconds(0),
+          shiftStart,
+          shiftEndClock,
+        );
 
         const workedHours = moment.duration(checkOut.diff(checkIn)).asHours();
         const graceTime = shiftStart.clone().add(GRACE_MINUTES, "minutes");
