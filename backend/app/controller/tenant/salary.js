@@ -6184,9 +6184,21 @@ exports.calculateAttendance = async (req, res) => {
         }
 
         if (checkIn.isAfter(halfDayTime)) {
-          if (leaveType && leaveType.leavestatus == "approved") {
-            // Approved leave covers the missing half, and the punch covers the
-            // other half, so the day is fully paid. Same for a full-day leave.
+          const halfLeaveApplied =
+            leaveType &&
+            (leaveType.duration_type == "first_half" ||
+              leaveType.duration_type == "second_half");
+          const halfLeaveApproved =
+            halfLeaveApplied &&
+            String(leaveType.status || leaveType.leavestatus || "").toLowerCase() ===
+              "approved";
+          if (
+            (leaveType && leaveType.leavestatus == "approved") ||
+            halfLeaveApproved
+          ) {
+            // Half-day leave covers one half. A check-in after the half-day
+            // cutoff is the worked half, not a late penalty — including when
+            // balance marks that half unpaid. Full-day approved leave is paid too.
             fullDays++;
           } else {
             absentdaysArr.push({
