@@ -5986,18 +5986,22 @@ exports.calculateAttendance = async (req, res) => {
       let absentDays = 0;
       const getMonthlyAttendance = monthlyAttRows;
 
-      // Approved application with no balance, or pending/rejected leave, is LOP.
-      // LOP must not reduce salary. Sandwich unpaid stays a deduction.
+      // Approved application with no balance, or pending leave, is LOP and stays paid.
+      // Rejected leave is not paid. Sandwich unpaid stays a deduction.
+      const leaveAppStatusOf = (leave) =>
+        String(leave?.status || "").toLowerCase();
+      const isRejectedLeave = (leave) =>
+        !!leave &&
+        !leave.isSandwich &&
+        leaveAppStatusOf(leave) === "rejected";
       const isLopLeaveDay = (leave) => {
-        if (!leave || leave.isSandwich) return false;
+        if (!leave || leave.isSandwich || isRejectedLeave(leave)) return false;
         if (leave.leavestatus == "approved") return false;
-        const appStatus = String(leave.status || "").toLowerCase();
+        const appStatus = leaveAppStatusOf(leave);
         return (
           leave.leavestatus == "unpaid" ||
           leave.isLopLeave ||
-          ["pending", "recommended", "rejected", "self_declined"].includes(
-            appStatus,
-          )
+          ["pending", "recommended", "self_declined"].includes(appStatus)
         );
       };
 
@@ -6088,6 +6092,12 @@ exports.calculateAttendance = async (req, res) => {
             } else {
               fullDays++;
             }
+          } else if (isRejectedLeave(leaveType)) {
+            absentdaysArr.push({
+              date: dayStr,
+              reason: "Leave rejected - LOP",
+            });
+            absentDays++;
           } else if (
             leaveType?.isSandwich &&
             leaveType.leavestatus === "unpaid"
@@ -6134,7 +6144,13 @@ exports.calculateAttendance = async (req, res) => {
         if (!checkInRaw || !checkOutRaw) {
           // Corrupt punch (e.g. "2026-09-06 null") — treat as no attendance
           const leaveTypeBad = leaveDateMap[dayStr];
-          if (isLopLeaveDay(leaveTypeBad)) {
+          if (isRejectedLeave(leaveTypeBad)) {
+            absentdaysArr.push({
+              date: dayStr,
+              reason: "Leave rejected - LOP",
+            });
+            absentDays++;
+          } else if (isLopLeaveDay(leaveTypeBad)) {
             fullDays++;
           } else if (leaveTypeBad?.leavestatus == "approved") {
             if (
