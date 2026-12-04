@@ -4522,14 +4522,12 @@ exports.employeeMonthlyLeaveAttendanceDetails = async (req, res) => {
     });
 
     const shiftNameToUse = String(empData?.shift_id || shift_name || "").trim();
+    // shift is a Postgres enum — lower() cannot run on it. Compare the enum value.
     const shiftMap = await Shift.findAll({
       where: {
         tenantId,
         branchId,
-        [Op.and]: where(
-          fn("lower", col("shift")),
-          shiftNameToUse.toLowerCase(),
-        ),
+        ...(shiftNameToUse ? { shift: shiftNameToUse } : {}),
       },
       attributes: ["day_of_week", "is_week_off", "startTime", "endTime", "status"],
       raw: true,
