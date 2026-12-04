@@ -274,15 +274,36 @@ jobs:
           NEW_MAIN='${{ steps.buildmeta.outputs.NEW_MAIN }}'
 
           echo "=== verify deploy targets ==="
+          [ -n "$NEW_MAIN" ] || { echo "FAIL: NEW_MAIN is empty (build step output missing)"; exit 1; }
+          overall=0
           for dest in $WEB_ROOTS; do
             echo "-- $dest"
-            test -d "$dest"
-            test -f "$dest/index.html"
-            test -f "$dest/$NEW_MAIN"
-            test -f "$dest/assets/deploy-version.txt"
-            grep -q "$SHA" "$dest/assets/deploy-version.txt"
-            echo "OK: $dest"
+            fail=0
+            if [ ! -d "$dest" ]; then
+              echo "FAIL: directory does not exist: $dest"
+              fail=1
+            else
+              for f in index.html "$NEW_MAIN" assets/deploy-version.txt; do
+                if [ ! -f "$dest/$f" ]; then
+                  echo "FAIL: missing file: $dest/$f"
+                  fail=1
+                fi
+              done
+              if [ -f "$dest/assets/deploy-version.txt" ] && ! grep -q "$SHA" "$dest/assets/deploy-version.txt"; then
+                echo "FAIL: deploy-version.txt does not contain commit $SHA. Current content:"
+                cat "$dest/assets/deploy-version.txt"
+                fail=1
+              fi
+            fi
+            if [ "$fail" -eq 0 ]; then
+              echo "OK: $dest"
+            else
+              overall=1
+              echo "--- listing ${dest} ---"
+              ls -la "$dest" 2>&1 | head -40 || true
+            fi
           done
+          [ "$overall" -eq 0 ] || { echo "ERROR: deploy verification failed (see FAIL lines above)"; exit 1; }
 
           if command -v nginx >/dev/null 2>&1; then
             if sudo nginx -t 2>/dev/null; then

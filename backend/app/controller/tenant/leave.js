@@ -861,12 +861,10 @@ exports.applyForLeave = async (req, res) => {
       }
     }
 
-    // applyBeforeDays: leave start must be at least N days from today.
-    // Admin may apply on a back date; all other roles keep this rule.
-    const isAdmin = String(req.users?.role || "").toLowerCase() === "admin";
+    // applyBeforeDays: leave start must be at least N days from today
     const applyBeforeDays = Number(leaveType.applyBeforeDays || 0);
     const leaveStart = fromDate || toDate;
-    if (!isAdmin && leaveStart && applyBeforeDays > 0) {
+    if (leaveStart && applyBeforeDays > 0) {
       const minApplyDate = moment().startOf("day").add(applyBeforeDays, "days");
       const startMom = moment(leaveStart, "YYYY-MM-DD").startOf("day");
       if (!startMom.isValid()) {

@@ -50,7 +50,6 @@ router.post("/whatsapp/webhook", ctrl.webhookReceive);
 router.post("/ai-agent/dashboard", ...SaAi, ctrl.dashboard);
 router.post("/ai-agent/analytics", ...SaAi, ctrl.analytics);
 router.post("/ai-agent/crm/dashboard", ...SaAi, ctrl.crmDashboard);
-router.post("/ai-agent/followups/run", ...SaAi, ctrl.runFollowUps);
 router.post("/ai-agent/demos/list", ...SaAi, ctrl.listDemos);
 router.post("/ai-agent/demos/update", ...SaAi, ctrl.updateDemo);
 
