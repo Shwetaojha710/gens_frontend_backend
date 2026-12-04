@@ -180,7 +180,7 @@
                         'text-info': item?.status == 'GH',
                         'text-primary': item?.status == 'L'
                       }"
-                      [style.color]="item?.status == 'FH' ? '#7c3aed' : item?.status == 'SH' ? '#c026d3' : null"
+                      [style.color]="item?.status == 'Leave Applied - First Half' ? '#7c3aed' : item?.status == 'Leave Applied - Second Half' ? '#c026d3' : item?.status == 'Leave Applied - Full Day' ? '#0f766e' : item?.status == 'Absent' ? '#dc2626' : null"
                       [title]="item?.holidayName || item?.status">
                       {{ item?.status }}
                     </span>

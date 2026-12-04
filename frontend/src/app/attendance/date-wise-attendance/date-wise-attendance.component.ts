@@ -228,16 +228,19 @@ export class DateWiseAttendanceComponent {
         const statusMap: Record<string, string> = {
           'Week Off': 'WO',
           'Present': 'P',
-          'Absent': 'A',
+          'Absent': 'Absent',
           'Restricted Holiday': 'RH',
           'Gazetted Holiday': 'GH',
           'Holiday': 'GH',
-          'Full Day Leave': 'L',
-          'On Leave': 'L',
-          'First Half': 'FH',
-          'Second Half': 'SH',
-          'First Half Leave': 'FH',
-          'Second Half Leave': 'SH',
+          'Full Day Leave': 'Leave Applied - Full Day',
+          'On Leave': 'Leave Applied - Full Day',
+          'First Half': 'Leave Applied - First Half',
+          'Second Half': 'Leave Applied - Second Half',
+          'First Half Leave': 'Leave Applied - First Half',
+          'Second Half Leave': 'Leave Applied - Second Half',
+          'Leave Applied - Full Day': 'Leave Applied - Full Day',
+          'Leave Applied - First Half': 'Leave Applied - First Half',
+          'Leave Applied - Second Half': 'Leave Applied - Second Half',
         };
         this.AttendanceMasterList = this.AttendanceMasterList.map((item: any) => ({
           ...item,
@@ -253,7 +256,11 @@ export class DateWiseAttendanceComponent {
           const target = filterMap[this.dashboardStatusFilter.toLowerCase()];
           if (target) {
             const before = this.AttendanceMasterList.length;
-            this.AttendanceMasterList = this.AttendanceMasterList.filter((item: any) => item.status === target);
+            this.AttendanceMasterList = this.AttendanceMasterList.filter((item: any) => {
+              if (target === 'A') return item.status === 'A' || item.status === 'Absent';
+              if (target === 'L') return item.status === 'L' || String(item.status).startsWith('Leave Applied');
+              return item.status === target;
+            });
             if (before > 0 && this.AttendanceMasterList.length === 0) {
               this.notyf.error(
                 target === 'P'
