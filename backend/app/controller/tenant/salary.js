@@ -5986,6 +5986,21 @@ exports.calculateAttendance = async (req, res) => {
       let absentDays = 0;
       const getMonthlyAttendance = monthlyAttRows;
 
+      // Approved application with no balance, or pending/rejected leave, is LOP.
+      // LOP must not reduce salary. Sandwich unpaid stays a deduction.
+      const isLopLeaveDay = (leave) => {
+        if (!leave || leave.isSandwich) return false;
+        if (leave.leavestatus == "approved") return false;
+        const appStatus = String(leave.status || "").toLowerCase();
+        return (
+          leave.leavestatus == "unpaid" ||
+          leave.isLopLeave ||
+          ["pending", "recommended", "rejected", "self_declined"].includes(
+            appStatus,
+          )
+        );
+      };
+
       for (let entry of workingDays) {
         const date = entry.date;
         const shift = entry.shift;
@@ -6003,16 +6018,14 @@ exports.calculateAttendance = async (req, res) => {
         }
         if (!shift || shift.is_week_off) {
           const sandwichLeave = leaveDateMap[dayStr];
-          // Unpaid sandwich / unpaid leave on week-off → LOP (absent)
+          // Unpaid sandwich on week-off still deducts. Other unpaid/LOP leave does not.
           if (
-            sandwichLeave &&
+            sandwichLeave?.isSandwich &&
             sandwichLeave.leavestatus === "unpaid"
           ) {
             absentdaysArr.push({
               date: dayStr,
-              reason: sandwichLeave.isSandwich
-                ? "Sandwich leave unpaid"
-                : "Leave Not Available",
+              reason: "Sandwich leave unpaid",
             });
             absentDays++;
           } else if (sandwichLeave?.leavestatus === "approved") {
@@ -6058,19 +6071,7 @@ exports.calculateAttendance = async (req, res) => {
         ) {
           const leaveType = leaveDateMap[dayStr];
           const holidaydata = holidayMap[dayStr];
-          const leaveAppStatus = String(
-            leaveType?.status || leaveType?.appStatus || "",
-          ).toLowerCase();
           const isPaidLeave = leaveType?.leavestatus == "approved";
-          // pending / rejected / recommended / self_declined / unpaid → must LOP
-          const isUnpaidLeave =
-            !!leaveType &&
-            !isPaidLeave &&
-            (leaveType.leavestatus == "unpaid" ||
-              leaveType.isLopLeave ||
-              ["pending", "recommended", "rejected", "self_declined"].includes(
-                leaveAppStatus,
-              ));
 
           if (
             holidaydata?.isRestrictedHoliday &&
@@ -6087,15 +6088,18 @@ exports.calculateAttendance = async (req, res) => {
             } else {
               fullDays++;
             }
-          } else if (isUnpaidLeave) {
-            // Pending / rejected / unpaid leave + no punch → salary deduct (LOP)
-            const reasonStatus =
-              leaveAppStatus || leaveType?.leavestatus || "unpaid";
+          } else if (
+            leaveType?.isSandwich &&
+            leaveType.leavestatus === "unpaid"
+          ) {
             absentdaysArr.push({
               date: dayStr,
-              reason: `Leave ${reasonStatus} - LOP`,
+              reason: "Sandwich leave unpaid",
             });
             absentDays++;
+          } else if (isLopLeaveDay(leaveType)) {
+            // LOP leave is paid. Do not cut salary for it.
+            fullDays++;
           } else if (holidaydata && !holidaydata.isRestrictedHoliday) {
             fullDays++;
           } else if (leaveType?.duration_type == "half_full") {
@@ -6130,7 +6134,9 @@ exports.calculateAttendance = async (req, res) => {
         if (!checkInRaw || !checkOutRaw) {
           // Corrupt punch (e.g. "2026-09-06 null") — treat as no attendance
           const leaveTypeBad = leaveDateMap[dayStr];
-          if (leaveTypeBad?.leavestatus == "approved") {
+          if (isLopLeaveDay(leaveTypeBad)) {
+            fullDays++;
+          } else if (leaveTypeBad?.leavestatus == "approved") {
             if (
               leaveTypeBad.duration_type == "first_half" ||
               leaveTypeBad.duration_type == "second_half"
@@ -6159,6 +6165,12 @@ exports.calculateAttendance = async (req, res) => {
 
         const leaveType = leaveDateMap[dayStr];
 
+        // LOP leave is paid even if the punch is late or short. Other rules stay.
+        if (isLopLeaveDay(leaveType)) {
+          fullDays++;
+          continue;
+        }
+
         if (workedHours < HALF_DAY_THRESHOLD) {
           // Approved full-day leave still pays even if punch hours are short
           if (
@@ -6184,21 +6196,9 @@ exports.calculateAttendance = async (req, res) => {
         }
 
         if (checkIn.isAfter(halfDayTime)) {
-          const halfLeaveApplied =
-            leaveType &&
-            (leaveType.duration_type == "first_half" ||
-              leaveType.duration_type == "second_half");
-          const halfLeaveApproved =
-            halfLeaveApplied &&
-            String(leaveType.status || leaveType.leavestatus || "").toLowerCase() ===
-              "approved";
-          if (
-            (leaveType && leaveType.leavestatus == "approved") ||
-            halfLeaveApproved
-          ) {
-            // Half-day leave covers one half. A check-in after the half-day
-            // cutoff is the worked half, not a late penalty — including when
-            // balance marks that half unpaid. Full-day approved leave is paid too.
+          if (leaveType && leaveType.leavestatus == "approved") {
+            // Approved leave covers the missing half, and the punch covers the
+            // other half, so the day is fully paid. Same for a full-day leave.
             fullDays++;
           } else {
             absentdaysArr.push({

@@ -3716,7 +3716,7 @@ ${paginatorScriptTag(paginateCfg)}
     // With selection → format selected text; no selection → whole-doc default + chrome
     if (range && range.length > 0) {
       this.quill.format('font', fam, 'user');
-      this.form.bodyHtml = this.quill.root.innerHTML;
+    this.form.bodyHtml = this.quill.root.innerHTML;
     } else {
       // Apply to all text so picker + body both show Times (not leftover Arial spans)
       this.quill.formatText(0, this.quill.getLength(), 'font', fam, 'user');
@@ -4199,7 +4199,7 @@ ${paginatorScriptTag(paginateCfg)}
   private destroyEditor(): void {
     if (this.quill) {
       if (!this.form.bodyHtml) {
-        this.form.bodyHtml = this.quill.root.innerHTML;
+      this.form.bodyHtml = this.quill.root.innerHTML;
       }
       try {
         (this.quill as any).off?.('text-change');
@@ -5053,12 +5053,12 @@ ${paginatorScriptTag(paginateCfg)}
         const rawText = await this.readTextFile(file);
         html = rawText;
         if (isTxt) {
-          html = `<p>${html
-            .replace(/&/g, '&amp;')
-            .replace(/</g, '&lt;')
-            .replace(/>/g, '&gt;')
-            .replace(/\n/g, '</p><p>')}</p>`;
-        } else {
+        html = `<p>${html
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/\n/g, '</p><p>')}</p>`;
+      } else {
           const styleBlocks = [...rawText.matchAll(/<style[^>]*>[\s\S]*?<\/style>/gi)].map((m) => m[0]);
           const bodyMatch = rawText.match(/<body[^>]*>([\s\S]*?)<\/body>/i);
           html = bodyMatch ? bodyMatch[1] : rawText;
@@ -5132,7 +5132,7 @@ ${paginatorScriptTag(paginateCfg)}
       if (this.letterheadMode === 'image' && (this.letterheadBase64 || this.letterheadUrl)) {
         html = this.stripLeadingBlankBlocks(html, 16);
       }
-      this.form.bodyHtml = html;
+        this.form.bodyHtml = html;
       this.cdr.detectChanges();
 
       setTimeout(() => {
@@ -5169,7 +5169,7 @@ ${paginatorScriptTag(paginateCfg)}
       const reader = new FileReader();
       reader.onload = () => resolve(String(reader.result || ''));
       reader.onerror = () => reject(new Error('Could not read file'));
-      reader.readAsText(file);
+    reader.readAsText(file);
     });
   }
 
