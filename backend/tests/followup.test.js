@@ -57,6 +57,7 @@ wa.sendTemplateMessage = async (args) => {
 };
 
 const followups = require("../app/helper/aiAgentFollowups");
+const scheduler = require("../app/helper/aiAgentFollowupScheduler");
 const { parseFollowUpAt, detectSalesDisposition, isNotReadyIntent, isDeclinedIntent } =
   require("../app/helper/aiAgentDisposition");
 const AiAgentLead = require("../app/models/ai_agent_leads");
@@ -76,6 +77,7 @@ let leads = [];
 let conversations = [];
 let messagesCreated = [];
 let settingsRow = null;
+let settingsRows = [];
 
 function makeConversation(over = {}) {
   const c = {
@@ -125,6 +127,7 @@ function resetStore() {
     whatsappAccessTokenEnc: null,
     meta: {},
   };
+  settingsRows = [settingsRow];
   process.env.AI_AGENT_WHATSAPP_TOKEN = "test-token";
   waState.fail = false;
   waState.error = null;
@@ -141,7 +144,8 @@ AiAgentLead.findAll = async ({ where = {}, order, offset = 0, limit = 200 }) => 
     .sort((a, b) => a.updatedAt - b.updatedAt || a.id.localeCompare(b.id))
     .slice(offset, offset + limit);
 };
-AiAgentSettings.findOne = async () => settingsRow;
+AiAgentSettings.findOne = async ({ where }) => settingsRows.find((s) => s.tenantId === where.tenantId) || null;
+AiAgentSettings.findAll = async () => settingsRows;
 AiAgentConversation.findOne = async ({ where }) =>
   conversations.find(
     (c) =>
@@ -534,5 +538,91 @@ describe("E. 24h window handling", () => {
     assert.equal(lead.meta.followUpSentAt, undefined);
     assert.equal(lead.meta.followUpClaimedAt, undefined);
     assert.equal(lead.meta.followUpAttempts, 1);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// F. Scheduler (opt-in, IST send window, tenant isolation)
+// ---------------------------------------------------------------------------
+describe("F. follow-up scheduler", () => {
+  beforeEach(resetStore);
+
+  const IN_WINDOW = new Date("2026-12-04T10:30:00.000Z"); // 16:00 IST
+  const T2_OPTED_OUT = randomUUID();
+
+  test("F1 send window is 09:00 inclusive to 20:00 exclusive IST", () => {
+    assert.equal(scheduler.isSendWindowOpen(new Date("2026-12-04T03:29:00.000Z")), false); // 08:59
+    assert.equal(scheduler.isSendWindowOpen(new Date("2026-12-04T03:30:00.000Z")), true); // 09:00
+    assert.equal(scheduler.isSendWindowOpen(new Date("2026-12-04T14:29:00.000Z")), true); // 19:59
+    assert.equal(scheduler.isSendWindowOpen(new Date("2026-12-04T14:30:00.000Z")), false); // 20:00
+  });
+
+  test("F2 only tenants with boolean true opt-in are selected", () => {
+    const ids = scheduler.selectOptedInTenantIds([
+      { tenantId: "a", meta: { followUpSchedulerEnabled: true } },
+      { tenantId: "b", meta: { followUpSchedulerEnabled: "true" } },
+      { tenantId: "c", meta: {} },
+      { tenantId: "d" },
+    ]);
+    assert.deepEqual(ids, ["a"]);
+  });
+
+  test("F3 server flag off → scheduler does not start", () => {
+    const prev = process.env.AI_AGENT_FOLLOWUP_SCHEDULER;
+    delete process.env.AI_AGENT_FOLLOWUP_SCHEDULER;
+    try {
+      assert.equal(scheduler.startFollowUpScheduler(), null);
+    } finally {
+      if (prev !== undefined) process.env.AI_AGENT_FOLLOWUP_SCHEDULER = prev;
+    }
+  });
+
+  test("F4 outside send window → tick sends nothing", async () => {
+    settingsRow.meta = { followUpSchedulerEnabled: true };
+    const conv = makeConversation({ lastCustomerMessageAt: new Date(Date.now() - 2 * HOUR) });
+    makeLead({ conversationId: conv.id, meta: { followUpAt: agoHours(1) } });
+
+    const r = await scheduler.runFollowUpTick({ now: new Date("2026-12-04T14:30:00.000Z") }); // 20:00 IST
+
+    assert.equal(r.skipped, true);
+    assert.equal(sendCalls.text.length, 0);
+  });
+
+  test("F5 inside window: only opted-in tenant is sent; opted-out tenant untouched", async () => {
+    settingsRow.meta = { followUpSchedulerEnabled: true };
+    settingsRows.push({ tenantId: T2_OPTED_OUT, whatsappPhoneNumberId: "PN2", whatsappAccessTokenEnc: null, meta: {} });
+    const conv = makeConversation({ lastCustomerMessageAt: new Date(Date.now() - 2 * HOUR) });
+    const onLead = makeLead({ conversationId: conv.id, meta: { followUpAt: agoHours(1) } });
+    const offLead = makeLead({ tenantId: T2_OPTED_OUT, meta: { followUpAt: agoHours(1) } });
+
+    const r = await scheduler.runFollowUpTick({ now: IN_WINDOW });
+
+    assert.equal(r.tenants, 1);
+    assert.equal(r.sent, 1);
+    assert.ok(onLead.meta.followUpSentAt);
+    assert.ok(!offLead.meta.followUpSentAt);
+    assert.equal(sendCalls.text.length, 1);
+  });
+
+  test("F6 repeated ticks never double-send", async () => {
+    settingsRow.meta = { followUpSchedulerEnabled: true };
+    const conv = makeConversation({ lastCustomerMessageAt: new Date(Date.now() - 2 * HOUR) });
+    makeLead({ conversationId: conv.id, meta: { followUpAt: agoHours(1) } });
+
+    await scheduler.runFollowUpTick({ now: IN_WINDOW });
+    await scheduler.runFollowUpTick({ now: IN_WINDOW });
+
+    assert.equal(sendCalls.text.length, 1);
+  });
+
+  test("F7 closed 24h window with no template → tick skips lead, no WhatsApp call", async () => {
+    settingsRow.meta = { followUpSchedulerEnabled: true };
+    const conv = makeConversation({ lastCustomerMessageAt: new Date(Date.now() - 30 * HOUR) });
+    makeLead({ conversationId: conv.id, meta: { followUpAt: agoHours(1) } });
+
+    const r = await scheduler.runFollowUpTick({ now: IN_WINDOW });
+
+    assert.equal(r.sent, 0);
+    assert.equal(sendCalls.text.length + sendCalls.template.length, 0);
   });
 });

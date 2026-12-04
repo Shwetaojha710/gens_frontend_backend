@@ -181,4 +181,7 @@ app.get("/download/:file", (req, res) => {
 
 app.listen(port, () => console.log(`Server running on port ${port}`));
 
+// AI agent follow-up scheduler: off unless AI_AGENT_FOLLOWUP_SCHEDULER=true
+require('./app/helper/aiAgentFollowupScheduler').startFollowUpScheduler();
+
 
