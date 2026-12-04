@@ -4819,9 +4819,25 @@ exports.employeeMonthlyLeaveAttendanceDetails = async (req, res) => {
               .clone()
               .add(halfDayCutoffMin, "minutes");
             const minutesLate = checkIn.diff(allowedTime, "minutes");
+            const halfLeaveLabel = (() => {
+              if (!leaveData) return null;
+              const label = leaveStatusLabel(leaveData, currentDate);
+              if (
+                label === "Leave - First Half" ||
+                label === "Leave - Second Half"
+              ) {
+                return label;
+              }
+              return null;
+            })();
+            const withHalfLeave = (attendanceLabel) =>
+              halfLeaveLabel
+                ? `${halfLeaveLabel} · ${attendanceLabel}`
+                : attendanceLabel;
 
-            // Leave on a punched day still show leave type when it's a leave day
-            if (leaveData && (!checkIn.isValid() || !checkOut.isValid())) {
+            // Half-day leave keeps its label and still shows On Time / Late.
+            // Full-day leave on a punched day stays the leave label.
+            if (leaveData && !halfLeaveLabel && (!checkIn.isValid() || !checkOut.isValid())) {
               status = leaveStatusLabel(leaveData, currentDate);
             } else if (minutesLate > 0) {
               const lateLabel =
@@ -4829,7 +4845,13 @@ exports.employeeMonthlyLeaveAttendanceDetails = async (req, res) => {
                   ? `Late by ${Math.floor(minutesLate / 60)} hr ${minutesLate % 60} min`
                   : `Late by ${minutesLate} min`;
 
-              if (leaveData) {
+              if (halfLeaveLabel) {
+                status = withHalfLeave(
+                  halfDayCutoffMin > 0 && checkIn.isAfter(halfDayTime)
+                    ? `Half Day (${lateLabel})`
+                    : lateLabel,
+                );
+              } else if (leaveData) {
                 status = leaveStatusLabel(leaveData, currentDate);
               } else if (halfDayCutoffMin > 0 && checkIn.isAfter(halfDayTime)) {
                 status = `Half Day (${lateLabel})`;
@@ -4837,29 +4859,32 @@ exports.employeeMonthlyLeaveAttendanceDetails = async (req, res) => {
                 status = lateLabel;
               }
             } else if (checkOut.isBefore(shiftEnd)) {
-              status = leaveData
-                ? leaveStatusLabel(leaveData, currentDate)
-                : "Half Day";
+              status = halfLeaveLabel
+                ? withHalfLeave("Half Day")
+                : leaveData
+                  ? leaveStatusLabel(leaveData, currentDate)
+                  : "Half Day";
             } else {
-              status = "On Time";
+              status = halfLeaveLabel ? withHalfLeave("On Time") : "On Time";
             }
           }
         }
       }
 
-      // Show the saved punch whenever it exists, including leave / holiday days,
-      // so a correction made in Attendance is visible on this tab.
-      const punchIn = entry && String(entry.check_in_time || "");
-      const punchOut = entry && String(entry.check_out_time || "");
-      const showTimes =
-        entry &&
-        !isWoMarker &&
-        punchIn &&
-        punchOut &&
-        !/\bnull\b/i.test(punchIn) &&
-        !/\bnull\b/i.test(punchOut) &&
-        punchIn !== "WEEK_OFF" &&
-        punchIn !== "WO";
+      // Show each saved punch on its own, including first-half / second-half
+      // leave days. A missing punch-out must not hide the check-in.
+      const formatPunch = (raw) => {
+        if (raw == null || isWoMarker) return null;
+        const s = String(raw).trim();
+        if (!s || s === "WEEK_OFF" || s === "WO" || /\bnull\b/i.test(s)) return null;
+        const parsed = moment(
+          s,
+          ["YYYY-MM-DD HH:mm:ss", "YYYY-MM-DD HH:mm", "YYYY-MM-DDTHH:mm:ss", moment.ISO_8601],
+          true,
+        );
+        const value = parsed.isValid() ? parsed : moment(s);
+        return value.isValid() ? value.format("HH:mm") : null;
+      };
 
       attendanceData.push({
         id: entry?.id,
@@ -4867,12 +4892,8 @@ exports.employeeMonthlyLeaveAttendanceDetails = async (req, res) => {
         branchId: branchId,
         tenantId: tenantId,
         date: dateStr,
-        checkIn: showTimes
-          ? moment(entry.check_in_time).format("HH:mm")
-          : null,
-        checkOut: showTimes
-          ? moment(entry.check_out_time).format("HH:mm")
-          : null,
+        checkIn: formatPunch(entry?.check_in_time),
+        checkOut: formatPunch(entry?.check_out_time),
         status,
         day: currentDate.format("dddd"),
       });

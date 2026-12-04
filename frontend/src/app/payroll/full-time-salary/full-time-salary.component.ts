@@ -537,6 +537,9 @@ isAllAttendanceSelected() {
   private attendanceStatusKey(status: any): string {
     const s = String(status ?? '').toLowerCase().trim();
     if (!s) return 'default';
+    if (s.includes('first half') || s.includes('second half') || s.startsWith('leave')) {
+      return 'leave';
+    }
     if (s.includes('absent')) return 'absent';
     if (s.includes('half day') || (s.includes('half') && s.includes('late'))) return 'half';
     if (s.startsWith('late') || s.includes('late by')) return 'late';
