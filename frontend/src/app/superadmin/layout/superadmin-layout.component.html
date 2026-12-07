@@ -67,7 +67,8 @@
           <a class="sa-nav-link sa-nav-sub-link" routerLink="/superadmin/ai-agent/handoffs" routerLinkActive="active">
             <i class="ri ri-user-shared-line"></i><span>Sales Handoff</span>
           </a>
-          <a class="sa-nav-link sa-nav-sub-link" routerLink="/superadmin/ai-agent/conversations" routerLinkActive="active">
+          <!-- Temporarily hidden from sidebar; route + component kept. Set *ngIf to true to show again. -->
+          <a *ngIf="false" class="sa-nav-link sa-nav-sub-link" routerLink="/superadmin/ai-agent/conversations" routerLinkActive="active">
             <i class="ri ri-whatsapp-line"></i><span>Live Conversations</span>
           </a>
           <a class="sa-nav-link sa-nav-sub-link" routerLink="/superadmin/ai-agent/analytics" routerLinkActive="active">
