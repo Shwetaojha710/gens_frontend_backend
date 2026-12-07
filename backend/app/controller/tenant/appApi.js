@@ -239,6 +239,94 @@ const comp_off = require("../../models/comp_off");
 //   }
 // };
 
+const clockMinutes = (raw) => {
+  if (raw == null || raw === "") return null;
+  const text = raw instanceof Date ? moment(raw).format("HH:mm:ss") : String(raw).trim();
+  const ampm = text.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?\s*([AaPp][Mm])$/);
+  let hours;
+  let minutes;
+  if (ampm) {
+    hours = parseInt(ampm[1], 10);
+    minutes = parseInt(ampm[2], 10);
+    if (ampm[4].toUpperCase() === "PM" && hours < 12) hours += 12;
+    if (ampm[4].toUpperCase() === "AM" && hours === 12) hours = 0;
+  } else {
+    const hm = text.match(/(\d{1,2}):(\d{2})/);
+    if (!hm) return null;
+    hours = parseInt(hm[1], 10);
+    minutes = parseInt(hm[2], 10);
+  }
+  if (!Number.isFinite(hours) || !Number.isFinite(minutes)) return null;
+  return hours * 60 + minutes;
+};
+
+const isRealPunch = (raw) => {
+  if (raw == null) return false;
+  const text = String(raw).trim();
+  if (!text || text === "0" || text === "WEEK_OFF" || text === "WO" || /\bnull\b/i.test(text)) {
+    return false;
+  }
+  return true;
+};
+
+// Overnight shift (Afternoon / Night): for 30 minutes after shift end, the
+// previous date is still the open punch. Day / General shifts are unchanged.
+const OVERNIGHT_OUT_GRACE_MIN = 30;
+
+const openOvernightAttendance = async ({
+  tenantId,
+  branchId,
+  employeeId,
+  shiftName,
+  now,
+}) => {
+  const nowMin = now.hours() * 60 + now.minutes();
+  const yesterday = now.clone().subtract(1, "day");
+  let shift = shiftName;
+  if (!shift) {
+    const emp = await empPersonal.findOne({
+      where: { id: employeeId, tenantId },
+      attributes: ["shift_id"],
+      raw: true,
+    });
+    shift = emp?.shift_id;
+  }
+  if (!shift) return null;
+
+  const shiftRow = await Shift.findOne({
+    where: {
+      tenantId,
+      branchId,
+      shift,
+      day_of_week: yesterday.format("dddd"),
+      status: "active",
+      is_week_off: false,
+    },
+    raw: true,
+  });
+  if (!shiftRow) return null;
+
+  const startMin = clockMinutes(shiftRow.startTime);
+  const endMin = clockMinutes(shiftRow.endTime);
+  // End after start means the shift finishes the same calendar day.
+  if (startMin == null || endMin == null || endMin > startMin) return null;
+  if (nowMin > endMin + OVERNIGHT_OUT_GRACE_MIN) return null;
+
+  const prev = await attendance.findOne({
+    where: {
+      tenantId,
+      branchId,
+      employeeId,
+      date: yesterday.format("YYYY-MM-DD"),
+    },
+    raw: true,
+  });
+  if (!prev || !isRealPunch(prev.check_in_time) || isRealPunch(prev.check_out_time)) {
+    return null;
+  }
+  return prev;
+};
+
 exports.getDailyAttendance = async (req, res) => {
   const tenantId = req.users?.tenantId;
   const employeeId = req.users?.id;
@@ -268,6 +356,28 @@ exports.getDailyAttendance = async (req, res) => {
       },
       raw: true,
     });
+
+    // Afternoon / Night: until 30 minutes after shift end, keep yesterday's
+    // open punch so Check out still shows. Today already open, or a same-day
+    // shift, stays on today's row.
+    let activeDate = today;
+    let activeDayName = dayName;
+    const todayHasCheckIn =
+      dailyAttendance && isRealPunch(dailyAttendance.check_in_time);
+    if (!todayHasCheckIn) {
+      const prevOpen = await openOvernightAttendance({
+        tenantId,
+        branchId,
+        employeeId,
+        shiftName: req.users?.shift_id,
+        now: currentDate,
+      });
+      if (prevOpen) {
+        dailyAttendance = prevOpen;
+        activeDate = moment(prevOpen.date).format("YYYY-MM-DD");
+        activeDayName = moment(activeDate, "YYYY-MM-DD").format("dddd");
+      }
+    }
 
     // Fetch attendance settings and reporting person details
     const [AttendanceSettings, reportingPersonDetail] = await Promise.all([
@@ -426,7 +536,7 @@ exports.getDailyAttendance = async (req, res) => {
           shift: req.users?.shift_id,
           tenantId,
           status: "active",
-          day_of_week: dayName,
+          day_of_week: activeDayName,
         },
         raw: true,
       });
@@ -435,11 +545,11 @@ exports.getDailyAttendance = async (req, res) => {
 
       if (shiftData) {
         const shiftStart = moment(
-          `${today} ${shiftData.startTime}`,
+          `${activeDate} ${shiftData.startTime}`,
           "YYYY-MM-DD HH:mm:ss",
         );
         const shiftEnd = moment(
-          `${today} ${shiftData.endTime}`,
+          `${activeDate} ${shiftData.endTime}`,
           "YYYY-MM-DD HH:mm:ss",
         );
 
@@ -6387,6 +6497,43 @@ exports.markattendance = async (req, res) => {
     
     // Optional: if NOT all-time, you can later add shift-window check here
     // if (!emp.isofflineAllTimeAtt) { ... shift start/end validation ... }
+
+    // Overnight shift still open: write check-out on yesterday's row until
+    // 30 minutes after shift end. Every other punch keeps the path below.
+    const overnightOpen = await openOvernightAttendance({
+      tenantId,
+      branchId: branchId || emp.branchId,
+      employeeId,
+      shiftName: emp.shift_id,
+      now: moment(),
+    });
+    if (overnightOpen) {
+      const openRecord = await attendance.findOne({
+        where: { id: overnightOpen.id, tenantId, employeeId },
+      });
+      if (openRecord && !isRealPunch(openRecord.check_out_time)) {
+        const rangeOnOpen = await branchRangeError(
+          tenantId,
+          openRecord.branchId || branchId || emp.branchId,
+          emp,
+          req.body?.latitude,
+          req.body?.longitude,
+        );
+        if (rangeOnOpen) {
+          return Helper.response(false, rangeOnOpen, {}, res, 403);
+        }
+        const nowLocal = new Date();
+        const pad = (n) => String(n).padStart(2, "0");
+        const datetime = `${nowLocal.getFullYear()}-${pad(nowLocal.getMonth() + 1)}-${pad(nowLocal.getDate())} ${pad(nowLocal.getHours())}:${pad(nowLocal.getMinutes())}:${pad(nowLocal.getSeconds())}`;
+        openRecord.check_out_time = datetime;
+        openRecord.check_out_img = req.files?.[0]?.filename || null;
+        openRecord.updatedBy = employeeId;
+        openRecord.Outlatitude = req.body?.latitude || null;
+        openRecord.Outlongitude = req.body?.longitude || null;
+        await openRecord.save();
+        return Helper.response(true, "Check-out successful", openRecord, res, 200);
+      }
+    }
 
     const today = new Date();
     const date = today.toISOString().split("T")[0];
