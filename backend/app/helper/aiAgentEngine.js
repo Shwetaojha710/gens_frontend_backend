@@ -47,6 +47,7 @@ const {
   formatFollowUpLabel,
   leadBlocksProactive,
 } = require("./aiAgentDisposition");
+const { isOffTopicQuery, offTopicRedirectMessage } = require("./aiAgentScope");
 
 /** Meta-approved GENS welcome template — agent's auto first outbound outside the 24h window. */
 const DEFAULT_WELCOME_TEMPLATE = {
@@ -584,6 +585,7 @@ HARD RULES:
 - Product website URL is https://gens.in only. Never share gens.ai as a website/link — GENS.Ai is the product name, not a URL.
 - Answer ONLY using APPROVED_KNOWLEDGE below.
 - OUT OF CONTEXT / NO KNOWLEDGE: If APPROVED_KNOWLEDGE is missing, do NOT invent facts. For product/feature questions about GENS/HRMS/ATS, answer helpfully at a high level from company intro and ask which module they want — do NOT switch to demo booking. Only when the customer explicitly asks to book/schedule a demo, use LIST_DEMO_SLOTS / BOOK_DEMO_SLOT.
+- OFF-TOPIC / OUT OF SCOPE: If the customer asks unrelated things (weather, sports, politics, jokes, movies, recipes, personal advice, coding homework, crypto, etc.), do NOT invent an answer. Politely say you only help with GENS.Ai HRMS / product / demo, and offer those. Never book a demo or transfer to human just because the question was off-topic.
 - SALES DISPOSITION (set salesDisposition ONLY on clear buying signals; product Q&A → null):
   - interested → customer wants demo / is ready to buy → use LIST_DEMO_SLOTS / BOOK_DEMO_SLOT as below. salesDisposition: "interested".
   - not_ready → "baad me", "later", "not now", "next month", ask to follow up → SCHEDULE_FOLLOWUP with optional payload { "followUpAt": "YYYY-MM-DD" or "YYYY-MM-DD HH:mm" }. salesDisposition: "not_ready". Do NOT book a demo.
@@ -1074,9 +1076,10 @@ async function processInboundMessage(tenantId, agent, settings, inbound, options
     !isSimpleGreeting(inbound.body) &&
     !isIdentityQuestion(inbound.body) &&
     !explicitDemoAsk &&
-    !productInfoQuery
+    !productInfoQuery &&
+    !isOffTopicQuery(inbound.body)
   ) {
-    // Truly out-of-scope: gentle note, optional demo invite — do not overwrite a good LLM reply
+    // No KB hit, unclear topic: soft note only when LLM left the reply empty
     decision.needsHuman = false;
     decision.actions = (decision.actions || []).filter(
       (a) => !["LIST_DEMO_SLOTS", "BOOK_DEMO_SLOT"].includes(a.type)
@@ -1086,6 +1089,29 @@ async function processInboundMessage(tenantId, agent, settings, inbound, options
         ? "Is detail ke liye mere paas abhi approved knowledge nahi hai. Aap product ke baare me pooch sakte hain, ya demo book karna ho to bataiye."
         : "I do not have approved knowledge for that detail right now. You can ask about the product, or tell me if you want to book a demo.";
     }
+  }
+
+  // Off-topic / unnecessary questions: always redirect (overwrite LLM hallucination)
+  // Must not touch product Q&A, demo booking, follow-up/decline, greetings, or human asks.
+  // Note: do not require !productInfoQuery — that helper matches broad "kya hai" and
+  // would block real off-topic lines like "IPL score kya hai". isOffTopicQuery already
+  // excludes strong GENS/HRMS/demo/disposition signals.
+  if (
+    isOffTopicQuery(inbound.body) &&
+    !explicitDemoAsk &&
+    !salesDisposition &&
+    !isSimpleGreeting(inbound.body) &&
+    !isIdentityQuestion(inbound.body) &&
+    !isExplicitHumanRequest(inbound.body) &&
+    !isDemoFlowContinuation(inbound.body, conversation, history)
+  ) {
+    decision.intent = "GENERAL_ENQUIRY";
+    decision.confidence = Math.max(Number(decision.confidence) || 0, 0.85);
+    decision.needsHuman = false;
+    decision.handoverReason = null;
+    decision.salesDisposition = null;
+    decision.actions = [{ type: "ANSWER_QUESTION", payload: { offTopic: true } }];
+    decision.reply = offTopicRedirectMessage(langHi ? "hi" : "en");
   }
 
   // Lead-collection / demo / disposition flow should not be killed by low confidence alone

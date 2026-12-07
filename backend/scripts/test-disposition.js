@@ -15,6 +15,7 @@ const {
   leadBlocksProactive,
 } = require("../app/helper/aiAgentDisposition");
 const { isProductInfoQuery, wantsDemoScheduling } = require("../app/helper/aiAgentDemoSlots");
+const { isOffTopicQuery, offTopicRedirectMessage } = require("../app/helper/aiAgentScope");
 
 let failed = 0;
 function check(name, fn) {
@@ -98,6 +99,35 @@ check("leadBlocksProactive on lost / doNotContact", () => {
   assert.ok(!leadBlocksProactive({ leadStatus: "qualified", meta: {} }));
 });
 
+check("off-topic unrelated questions", () => {
+  for (const t of [
+    "aaj ka weather kaisa hai",
+    "tell me a joke",
+    "IPL match ka score kya hai",
+    "movie recommend karo",
+    "bitcoin price kya hai",
+  ]) {
+    assert.ok(isOffTopicQuery(t), t);
+  }
+  assert.ok(/outside my scope|scope ke bahar/i.test(offTopicRedirectMessage("en")));
+  assert.ok(/scope ke bahar|GENS/i.test(offTopicRedirectMessage("hi")));
+});
+
+check("in-scope must NOT be off-topic", () => {
+  for (const t of [
+    "GENS me payroll kaise kaam karta hai?",
+    "demo book karo kal",
+    "baad me batana",
+    "not interested mat bhejo",
+    "hi",
+    "Rahul",
+    "Quaere Tech",
+    "attendance feature kya hai",
+  ]) {
+    assert.ok(!isOffTopicQuery(t), `false positive: ${t}`);
+  }
+});
+
 async function engineSmoke() {
   if (!process.env.AI_AGENT_LLM_KEY) {
     console.log("SKIP engine smoke (no AI_AGENT_LLM_KEY)");
@@ -151,6 +181,16 @@ async function engineSmoke() {
   assert.ok(!prodActions.includes("STOP_OUTREACH"), "product should not STOP_OUTREACH");
   assert.ok(!prodActions.includes("LIST_DEMO_SLOTS"), "product should not LIST_DEMO_SLOTS");
   console.log("OK  engine product Q has no disposition/demo actions", prodActions);
+
+  // Off-topic → redirect, no demo / handover
+  const waOff = `919883${String(Date.now()).slice(-6)}`;
+  const rOff = await run(waOff, "aaj ka weather kaisa hai aur ek joke sunao");
+  assert.ok(/scope|GENS|HRMS|demo/i.test(String(rOff.reply || "")), "off-topic should redirect");
+  const offActions = (rOff.actions || []).map((a) => a.type);
+  assert.ok(!offActions.includes("LIST_DEMO_SLOTS"), "off-topic must not LIST_DEMO_SLOTS");
+  assert.ok(!offActions.includes("BOOK_DEMO_SLOT"), "off-topic must not BOOK_DEMO_SLOT");
+  assert.ok(!offActions.includes("TRANSFER_TO_HUMAN"), "off-topic must not TRANSFER_TO_HUMAN");
+  console.log("OK  off-topic redirected", offActions);
 
   // Not ready → nurturing + followUpAt
   const waNurture = `919881${String(Date.now()).slice(-6)}`;
