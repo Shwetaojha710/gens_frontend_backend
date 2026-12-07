@@ -28,6 +28,10 @@ const {
   parseScheduledAt,
   resolveDateYmd,
   resolveDemoDateFromText,
+  getPastDemoDateFromText,
+  getPastDemoDateFromPayload,
+  pastDateRejectMessage,
+  isBookableDateYmd,
   wantsDemoScheduling,
   isProductInfoQuery,
   isDemoFlowContinuation,
@@ -587,8 +591,9 @@ HARD RULES:
   - Never force SCHEDULE_FOLLOWUP / STOP_OUTREACH / demo booking on pure product/feature questions.
 - DEMO BOOKING (office hours Asia/Kolkata, Mon–Sat 9:00 AM–6:30 PM; hourly slots 9:00–5:00 PM; Sunday closed):
   - TODAY_IST in the user prompt is the real calendar date — for "aaj"/"today" ALWAYS use that exact YYYY-MM-DD. Never invent old years (e.g. 2023).
+  - PAST DATES: If the customer names any date before TODAY_IST (e.g. yesterday, last week, or an earlier day this month), do NOT agree, do NOT claim booked, and do NOT emit BOOK_DEMO_SLOT. Politely say that date has passed and ask for today / tomorrow / a future weekday. Engine will enforce this.
   1) If customer wants a demo but no date yet → ask: "Kaunsi date aur time chahiye?" / "Which date and time works for you?"
-  2) When customer says aaj/today/kal/tomorrow or a clear date → emit LIST_DEMO_SLOTS with payload { "date": "<TODAY_IST or resolved YYYY-MM-DD>" }. NEVER invent slot times in reply — engine will inject real slots.
+  2) When customer says aaj/today/kal/tomorrow or a clear FUTURE date → emit LIST_DEMO_SLOTS with payload { "date": "<TODAY_IST or resolved YYYY-MM-DD>" }. NEVER invent slot times in reply — engine will inject real slots.
   3) When customer picks a time → emit BOOK_DEMO_SLOT with payload { "datetime": "YYYY-MM-DD HH:mm" } (IST). Do not claim booked until engine confirms.
   4) SCHEDULE_DEMO without datetime means intent only (ask date / list slots). With datetime, treat like BOOK_DEMO_SLOT.
 - ALWAYS KEEP HELPING: Do NOT use TRANSFER_TO_HUMAN for "who are you", greetings, product/pricing/feature questions, or low confidence. Only use TRANSFER_TO_HUMAN when the customer explicitly asks for a human/sales person, or for a serious complaint. Even then, continue answering — never go silent.
@@ -629,6 +634,7 @@ function buildUserPrompt({ inbound, history, memory, lead, missingFields, availa
     : "";
   return `TODAY_IST: ${today} (${friendlyDateLabel(today)})
 Use TODAY_IST for "aaj"/"today". Never use dates from other years.
+Never accept or confirm any demo date before TODAY_IST — that date has already passed.
 
 CUSTOMER_MESSAGE:
 ${inbound.body || "(non-text message)"}
@@ -1203,13 +1209,27 @@ async function processInboundMessage(tenantId, agent, settings, inbound, options
   }
 
   // Demo harden ONLY when user explicitly asks to schedule (never on product Q&A)
+  let pastDateRejectedYmd = null;
   if (explicitDemoAsk) {
+    const pastFromText = getPastDemoDateFromText(inbound.body);
+    const pastFromActions = (decision.actions || [])
+      .map((a) => getPastDemoDateFromPayload(a.payload || {}))
+      .find(Boolean);
+    pastDateRejectedYmd = pastFromText || pastFromActions || null;
+
     const resolved = resolveDemoDateFromText(inbound.body);
     const hasListOrBook = decision.actions.some((a) =>
       ["LIST_DEMO_SLOTS", "BOOK_DEMO_SLOT"].includes(a.type)
     );
     decision.intent = "DEMO_REQUEST";
-    if (resolved) {
+
+    if (pastDateRejectedYmd) {
+      // Never let the LLM agree to a date that has already passed.
+      decision.actions = (decision.actions || []).filter(
+        (a) => !["LIST_DEMO_SLOTS", "BOOK_DEMO_SLOT", "SCHEDULE_DEMO"].includes(a.type)
+      );
+      decision.reply = pastDateRejectMessage(pastDateRejectedYmd, decision.language);
+    } else if (resolved) {
       decision.actions = (decision.actions || []).map((a) => {
         if (a.type === "LIST_DEMO_SLOTS" || a.type === "SCHEDULE_DEMO") {
           return { ...a, payload: { ...(a.payload || {}), date: resolved } };
@@ -1327,7 +1347,18 @@ async function processInboundMessage(tenantId, agent, settings, inbound, options
 
     if (!bookResult.ok) {
       const ymd = parsed.format("YYYY-MM-DD");
-      lastDemoList = await listAvailableSlots({ tenantId, dateYmd: ymd });
+      if (bookResult.reason === "in_past" || !isBookableDateYmd(ymd)) {
+        // Clear "agree / booked" hallucination — do not list empty slots for a past day.
+        lastDemoList = {
+          ok: false,
+          reason: "date_in_past",
+          dateYmd: ymd,
+          slots: [],
+          labels: [],
+        };
+      } else {
+        lastDemoList = await listAvailableSlots({ tenantId, dateYmd: ymd });
+      }
       return bookResult;
     }
 
@@ -1412,8 +1443,28 @@ async function processInboundMessage(tenantId, agent, settings, inbound, options
             "not_a_demo_request"
           );
         } else {
+          const pastPayload = getPastDemoDateFromPayload(action.payload || {});
+          const pastText = getPastDemoDateFromText(inbound.body);
+          const pastYmd = pastText || pastPayload || null;
           const dateYmd = resolveDateYmd(action.payload || {}, conversation, inbound.body);
-          if (!dateYmd) {
+          if (pastYmd && !dateYmd) {
+            lastDemoList = {
+              ok: false,
+              reason: "date_in_past",
+              dateYmd: pastYmd,
+              slots: [],
+              labels: [],
+            };
+            await logAction(
+              tenantId,
+              conversation.id,
+              inboundMsg.id,
+              action.type,
+              { ...(action.payload || {}), date: pastYmd },
+              "skipped",
+              "date_in_past"
+            );
+          } else if (!dateYmd) {
             await logAction(
               tenantId,
               conversation.id,
@@ -1430,26 +1481,38 @@ async function processInboundMessage(tenantId, agent, settings, inbound, options
             decision.reply = ask;
           } else {
             lastDemoList = await listAvailableSlots({ tenantId, dateYmd });
-            await conversation.update({
-              context: {
-                ...(conversation.context || {}),
-                demoPreferredDate: dateYmd,
-                lastDemoSlotsAt: new Date().toISOString(),
-              },
-            });
-            await logAction(
-              tenantId,
-              conversation.id,
-              inboundMsg.id,
-              action.type,
-              {
-                date: dateYmd,
-                llmDate: action.payload?.date || null,
-                count: lastDemoList.slots?.length || 0,
-                reason: lastDemoList.reason || null,
-              },
-              "executed"
-            );
+            if (lastDemoList.reason === "date_in_past") {
+              await logAction(
+                tenantId,
+                conversation.id,
+                inboundMsg.id,
+                action.type,
+                { date: dateYmd, reason: "date_in_past" },
+                "skipped",
+                "date_in_past"
+              );
+            } else {
+              await conversation.update({
+                context: {
+                  ...(conversation.context || {}),
+                  demoPreferredDate: dateYmd,
+                  lastDemoSlotsAt: new Date().toISOString(),
+                },
+              });
+              await logAction(
+                tenantId,
+                conversation.id,
+                inboundMsg.id,
+                action.type,
+                {
+                  date: dateYmd,
+                  llmDate: action.payload?.date || null,
+                  count: lastDemoList.slots?.length || 0,
+                  reason: lastDemoList.reason || null,
+                },
+                "executed"
+              );
+            }
           }
         }
       } else if (action.type === "BOOK_DEMO_SLOT") {
@@ -1697,7 +1760,9 @@ async function processInboundMessage(tenantId, agent, settings, inbound, options
   }
 
   // Inject authoritative slot / booking text — overwrite hallucinated times/dates
-  if (lastDemoBook?.ok && lastDemoBook.labelLong) {
+  if (pastDateRejectedYmd) {
+    decision.reply = pastDateRejectMessage(pastDateRejectedYmd, decision.language);
+  } else if (lastDemoBook?.ok && lastDemoBook.labelLong) {
     const conf =
       decision.language === "hi"
         ? `Aapka demo confirm ho gaya hai: ${lastDemoBook.labelLong}. Hamari sales team follow-up karegi.`
@@ -1713,7 +1778,14 @@ async function processInboundMessage(tenantId, agent, settings, inbound, options
       !/slot|schedule|shedule|demo.*time|available/i.test(prefix)
         ? prefix
         : "";
-    if (lastDemoBook && !lastDemoBook.ok && lastDemoBook.reason === "conflict") {
+    if (lastDemoList.reason === "date_in_past") {
+      decision.reply = slotText;
+    } else if (lastDemoBook && !lastDemoBook.ok && lastDemoBook.reason === "in_past") {
+      decision.reply = pastDateRejectMessage(
+        lastDemoList.dateYmd || todayYmd(),
+        decision.language
+      );
+    } else if (lastDemoBook && !lastDemoBook.ok && lastDemoBook.reason === "conflict") {
       const conflictNote =
         decision.language === "hi"
           ? "Woh slot available nahi hai (kam se kam 1 hour ka gap chahiye)."

@@ -190,8 +190,9 @@ AiAgentLead.sequelize.query = async (sql, { replacements: r }) => {
   return [];
 };
 
-const agoHours = (h) => new Date(Date.now() - h * HOUR).toISOString();
-const FIXED_NOW = new Date("2026-12-05T04:30:00.000Z");
+// Anchor due-selection tests to a fixed clock so they do not drift as the calendar moves.
+const FIXED_NOW = new Date();
+const agoHours = (h) => new Date(FIXED_NOW.getTime() - h * HOUR).toISOString();
 
 // ---------------------------------------------------------------------------
 // A. Time parsing

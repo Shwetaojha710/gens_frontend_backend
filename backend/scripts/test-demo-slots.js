@@ -14,8 +14,14 @@ const {
   isSlotAvailable,
   parseScheduledAt,
   resolveDemoDateFromText,
+  parseDemoDateCandidateFromText,
+  getPastDemoDateFromText,
+  getPastDemoDateFromPayload,
+  pastDateRejectMessage,
+  isBookableDateYmd,
   resolveDateYmd,
   todayYmd,
+  formatSlotsForReply,
   stripSlotHallucinations,
   wantsDemoScheduling,
   isDemoFlowContinuation,
@@ -45,6 +51,28 @@ function assert(cond, msg) {
     "inbound aaj wins over LLM 2023 date"
   );
   assert(resolveDateYmd({ date: "2023-10-05" }, null, null) === null, "reject past LLM date");
+
+  // Past calendar date must never be bookable (regression: agent agreed to 4 Dec when today was 7 Dec)
+  const pastYmd = moment().tz(TZ).subtract(3, "days").format("YYYY-MM-DD");
+  assert(isBookableDateYmd(pastYmd) === false, "past ymd not bookable");
+  assert(resolveDemoDateFromText(`${pastYmd} ka demo`) === null, "past ISO text → null");
+  assert(getPastDemoDateFromText(`${pastYmd} ka demo`) === pastYmd, "past ISO text detected");
+  const pastDmy = moment().tz(TZ).subtract(3, "days").format("DD-MM-YYYY");
+  assert(getPastDemoDateFromText(`${pastDmy} ka demo schedule`) !== null, "past DD-MM-YYYY detected");
+  assert(
+    parseDemoDateCandidateFromText("4 Dec 2026") === "2026-12-04" ||
+      parseDemoDateCandidateFromText("4 December 2026") === "2026-12-04",
+    "month-name day-first parse"
+  );
+  assert(parseDemoDateCandidateFromText("December 4, 2026") === "2026-12-04", "month-name month-first parse");
+  if (!isBookableDateYmd("2026-12-04")) {
+    assert(getPastDemoDateFromText("4 Dec 2026 ka demo") === "2026-12-04", "4 Dec 2026 marked past when today is later");
+  }
+  assert(getPastDemoDateFromPayload({ date: pastYmd }) === pastYmd, "past payload date");
+  assert(getPastDemoDateFromPayload({ datetime: `${pastYmd} 15:00` }) === pastYmd, "past payload datetime");
+  const pastMsg = pastDateRejectMessage(pastYmd, "en");
+  assert(/already passed/i.test(pastMsg), "past reject message");
+
   const stripped = stripSlotHallucinations(
     "Ajay, slots: 3:00 PM, 4:00 PM\n\nNo free demo slots on 2023-10-05. Please try another weekday."
   );
@@ -89,6 +117,11 @@ function assert(cond, msg) {
     isDemoFlowContinuation("3pm", { context: { demoPreferredDate: todayYmd() } }, []) === true,
     "time pick with preferred date continues demo"
   );
+
+  const pastList = await listAvailableSlots({ tenantId: TENANT, dateYmd: pastYmd });
+  assert(pastList.slots.length === 0, "past day has no slots");
+  assert(pastList.reason === "date_in_past", "past day reason date_in_past");
+  assert(/already passed/i.test(formatSlotsForReply(pastList, "en")), "past list reply");
 
   const sunday = moment().tz(TZ).day(0);
   if (sunday.isBefore(moment().tz(TZ), "day")) sunday.add(7, "days");

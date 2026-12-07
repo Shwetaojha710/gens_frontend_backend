@@ -73,11 +73,38 @@ function isBookableDateYmd(dateYmd) {
   return day.isSameOrAfter(today, "day");
 }
 
+const MONTH_NAME_TO_NUM = {
+  jan: 1,
+  january: 1,
+  feb: 2,
+  february: 2,
+  mar: 3,
+  march: 3,
+  apr: 4,
+  april: 4,
+  may: 5,
+  jun: 6,
+  june: 6,
+  jul: 7,
+  july: 7,
+  aug: 8,
+  august: 8,
+  sep: 9,
+  sept: 9,
+  september: 9,
+  oct: 10,
+  october: 10,
+  nov: 11,
+  november: 11,
+  dec: 12,
+  december: 12,
+};
+
 /**
- * Resolve relative / local date phrases from customer text (IST).
- * Handles: aaj/today, kal/tomorrow, parso, DD-MM-YYYY, DD/MM/YYYY, YYYY-MM-DD.
+ * Parse a calendar date from customer text (IST). Returns YYYY-MM-DD even if past.
+ * Handles: aaj/today, kal/tomorrow, parso, DD-MM-YYYY, YYYY-MM-DD, "4 Dec 2026", "December 4 2026".
  */
-function resolveDemoDateFromText(text) {
+function parseDemoDateCandidateFromText(text) {
   const t = String(text || "").trim().toLowerCase();
   if (!t) return null;
   const now = moment().tz(TZ);
@@ -95,15 +122,69 @@ function resolveDemoDateFromText(text) {
   // DD-MM-YYYY or DD/MM/YYYY (Indian style) — prefer over US MM/DD
   const dmy = t.match(/\b(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})\b/);
   if (dmy) {
-    const ymd = `${dmy[3]}-${String(dmy[2]).padStart(2, "0")}-${String(dmy[1]).padStart(2, "0")}`;
-    if (isBookableDateYmd(ymd)) return ymd;
+    return `${dmy[3]}-${String(dmy[2]).padStart(2, "0")}-${String(dmy[1]).padStart(2, "0")}`;
   }
   const iso = t.match(/\b(\d{4})-(\d{2})-(\d{2})\b/);
   if (iso) {
-    const ymd = `${iso[1]}-${iso[2]}-${iso[3]}`;
-    if (isBookableDateYmd(ymd)) return ymd;
+    return `${iso[1]}-${iso[2]}-${iso[3]}`;
+  }
+
+  // "4 Dec 2026" / "4th December, 2026"
+  const dMonY = t.match(
+    /\b(\d{1,2})(?:st|nd|rd|th)?\s+(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s*,?\s*(\d{4})\b/i
+  );
+  if (dMonY) {
+    const month = MONTH_NAME_TO_NUM[dMonY[2].toLowerCase()];
+    if (month) {
+      return `${dMonY[3]}-${String(month).padStart(2, "0")}-${String(dMonY[1]).padStart(2, "0")}`;
+    }
+  }
+  // "December 4, 2026" / "Dec 4th 2026"
+  const monDY = t.match(
+    /\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+(\d{1,2})(?:st|nd|rd|th)?\s*,?\s*(\d{4})\b/i
+  );
+  if (monDY) {
+    const month = MONTH_NAME_TO_NUM[monDY[1].toLowerCase()];
+    if (month) {
+      return `${monDY[3]}-${String(month).padStart(2, "0")}-${String(monDY[2]).padStart(2, "0")}`;
+    }
   }
   return null;
+}
+
+/** Bookable date only (today or future IST). Past dates → null. */
+function resolveDemoDateFromText(text) {
+  const ymd = parseDemoDateCandidateFromText(text);
+  if (!ymd || !isBookableDateYmd(ymd)) return null;
+  return ymd;
+}
+
+/** If the customer named a calendar date that is already over, return that YYYY-MM-DD. */
+function getPastDemoDateFromText(text) {
+  const ymd = parseDemoDateCandidateFromText(text);
+  if (ymd && !isBookableDateYmd(ymd)) return ymd;
+  return null;
+}
+
+/** Past date from LLM payload (date / dateYmd / datetime prefix). */
+function getPastDemoDateFromPayload(payload = {}) {
+  const fromPayload =
+    payload.date ||
+    payload.dateYmd ||
+    (payload.datetime && String(payload.datetime).slice(0, 10));
+  if (!fromPayload) return null;
+  const ymd = String(fromPayload).slice(0, 10);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(ymd) && !isBookableDateYmd(ymd)) return ymd;
+  return null;
+}
+
+function pastDateRejectMessage(dateYmd, language = "en") {
+  const nice = friendlyDateLabel(dateYmd);
+  const todayNice = friendlyDateLabel(todayYmd());
+  if (language === "hi") {
+    return `${nice} nikal chuki hai (aaj ${todayNice} hai). Demo ke liye aaj, kal, ya koi future weekday date batayein.`;
+  }
+  return `${nice} has already passed (today is ${todayNice}). Please choose today, tomorrow, or another future weekday for the demo.`;
 }
 
 /**
@@ -248,6 +329,17 @@ async function listAvailableSlots({ tenantId, dateYmd }) {
   const day = officeDayMoment(dateYmd);
   if (!day.isValid()) {
     return { ok: false, reason: "invalid_date", dateYmd, slots: [], labels: [] };
+  }
+  // Past calendar days: do not pretend "no free slots" — say the date is over.
+  if (!isBookableDateYmd(dateYmd)) {
+    return {
+      ok: false,
+      reason: "date_in_past",
+      dateYmd,
+      slots: [],
+      labels: [],
+      message: pastDateRejectMessage(dateYmd, "en"),
+    };
   }
   if (!isWorkingDay(day)) {
     return {
@@ -412,6 +504,9 @@ function formatSlotsForReply(listResult, language = "en") {
       ? `${nice} Sunday hai — hum closed hain. Monday–Saturday me se koi date bataiye.`
       : `${nice} is Sunday — we are closed. Please choose a Monday–Saturday date.`;
   }
+  if (listResult.reason === "date_in_past") {
+    return pastDateRejectMessage(ymd, language);
+  }
   if (!listResult.slots?.length) {
     return hi
       ? `${nice} ke liye koi free demo slot nahi bacha. Kripya dusri weekday date batayein.`
@@ -450,7 +545,11 @@ module.exports = {
   parseScheduledAt,
   todayYmd,
   isBookableDateYmd,
+  parseDemoDateCandidateFromText,
   resolveDemoDateFromText,
+  getPastDemoDateFromText,
+  getPastDemoDateFromPayload,
+  pastDateRejectMessage,
   resolveDateYmd,
   wantsDemoScheduling,
   isProductInfoQuery,
