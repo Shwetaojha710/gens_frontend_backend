@@ -179,15 +179,17 @@ function assert(cond, msg) {
   });
   assert(eleven.ok, "11:00 should be free after 10:00 (exactly 60 min gap)");
 
+  // Gap rule is tenant-wide: use a *different* customer for 11:00 so we do not trigger reschedule-cancel.
   const book11 = await bookDemoSlot({
     tenantId: TENANT,
     scheduledAt: parseScheduledAt(`${ymd} 11:00`),
     meta: { test: true },
-    conversation: { waId: "test_demo_slots" },
-    lead: { waId: "test_demo_slots", fullName: "Slot Test 2", phone: "919999999999" },
+    conversation: { waId: "test_demo_slots_b", customerPhone: "919999999998" },
+    lead: { waId: "test_demo_slots_b", fullName: "Slot Test B", phone: "919999999998" },
   });
   assert(book11.ok, `11:00 book should succeed: ${book11.reason}`);
-  if (book11.slot) await book11.slot.update({ waId: "test_demo_slots" });
+  assert(book11.rescheduled !== true, "different customer is first-time book, not reschedule");
+  if (book11.slot) await book11.slot.update({ waId: "test_demo_slots_b" });
 
   const after = await listAvailableSlots({ tenantId: TENANT, dateYmd: ymd });
   assert(
@@ -195,9 +197,72 @@ function assert(cond, msg) {
     "booked 10:00 and 11:00 should disappear from available list"
   );
 
+  // Reschedule: same waId books a later day → previous booked row becomes cancelled (only one active)
+  let day2 = day.clone().add(1, "day");
+  while (day2.day() === 0) day2.add(1, "day");
+  const ymd2 = day2.format("YYYY-MM-DD");
+  const resched = await bookDemoSlot({
+    tenantId: TENANT,
+    scheduledAt: parseScheduledAt(`${ymd2} 10:00`),
+    meta: { test: true },
+    conversation: { waId: "test_demo_slots", customerPhone: "919999999999" },
+    lead: { waId: "test_demo_slots", fullName: "Slot Test Reschedule", phone: "919999999999" },
+  });
+  assert(resched.ok, `reschedule book should succeed: ${resched.reason}`);
+  assert(resched.rescheduled === true, "reschedule flag true");
+  assert(resched.cancelledPrevious?.length === 1, "previous 10:00 cancelled");
+  if (resched.slot) await resched.slot.update({ waId: "test_demo_slots" });
+
+  const stillBooked = await AiAgentDemoSlot.count({
+    where: { tenantId: TENANT, waId: "test_demo_slots", status: "booked" },
+  });
+  assert(stillBooked === 1, `exactly one booked demo after reschedule, got ${stillBooked}`);
+  const cancelledCount = await AiAgentDemoSlot.count({
+    where: { tenantId: TENANT, waId: "test_demo_slots", status: "cancelled" },
+  });
+  assert(cancelledCount === 1, "old demo marked cancelled");
+
+  // Customer B's 11:00 must remain booked (not cancelled by A's reschedule)
+  const bStill = await AiAgentDemoSlot.count({
+    where: { tenantId: TENANT, waId: "test_demo_slots_b", status: "booked" },
+  });
+  assert(bStill === 1, "other customer B booking untouched by A reschedule");
+
+  // Other customer's booking must NOT be cancelled by this customer's reschedule
+  const other = await bookDemoSlot({
+    tenantId: TENANT,
+    scheduledAt: parseScheduledAt(`${ymd2} 14:00`),
+    meta: { test: true },
+    conversation: { waId: "test_demo_other", customerPhone: "918888888888" },
+    lead: { waId: "test_demo_other", fullName: "Other Customer", phone: "918888888888" },
+  });
+  assert(other.ok, `other customer book: ${other.reason}`);
+  if (other.slot) await other.slot.update({ waId: "test_demo_other" });
+
+  const resched2 = await bookDemoSlot({
+    tenantId: TENANT,
+    scheduledAt: parseScheduledAt(`${ymd2} 15:00`),
+    meta: { test: true },
+    conversation: { waId: "test_demo_slots" },
+    lead: { waId: "test_demo_slots", phone: "919999999999" },
+  });
+  assert(resched2.ok, `second reschedule: ${resched2.reason}`);
+  if (resched2.slot) await resched2.slot.update({ waId: "test_demo_slots" });
+  const otherStill = await AiAgentDemoSlot.count({
+    where: { tenantId: TENANT, waId: "test_demo_other", status: "booked" },
+  });
+  assert(otherStill === 1, "other customer booking untouched");
+  const aBooked = await AiAgentDemoSlot.count({
+    where: { tenantId: TENANT, waId: "test_demo_slots", status: "booked" },
+  });
+  assert(aBooked === 1, "customer A still has exactly one active booking");
+
   // Cleanup
   await AiAgentDemoSlot.destroy({
-    where: { tenantId: TENANT, waId: { [Op.eq]: "test_demo_slots" } },
+    where: {
+      tenantId: TENANT,
+      waId: { [Op.in]: ["test_demo_slots", "test_demo_slots_b", "test_demo_other"] },
+    },
   });
   // Also destroy by meta.test if waId missed
   await AiAgentDemoSlot.destroy({

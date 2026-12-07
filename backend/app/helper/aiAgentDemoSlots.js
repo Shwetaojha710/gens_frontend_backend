@@ -387,7 +387,8 @@ async function listAvailableSlots({ tenantId, dateYmd }) {
   };
 }
 
-async function isSlotAvailable({ tenantId, scheduledAt }) {
+/** Non-DB grid checks for a candidate start (IST). */
+function validateSlotGrid(scheduledAt) {
   const start = moment(scheduledAt).tz(TZ);
   if (!start.isValid()) return { ok: false, reason: "invalid_datetime" };
   if (!isWorkingDay(start)) return { ok: false, reason: "sunday_closed" };
@@ -397,6 +398,13 @@ async function isSlotAvailable({ tenantId, scheduledAt }) {
   if (start.isSameOrBefore(moment().tz(TZ))) {
     return { ok: false, reason: "in_past" };
   }
+  return { ok: true, start };
+}
+
+async function isSlotAvailable({ tenantId, scheduledAt }) {
+  const grid = validateSlotGrid(scheduledAt);
+  if (!grid.ok) return { ok: false, reason: grid.reason };
+  const start = grid.start;
 
   const windowStart = start.clone().subtract(MIN_GAP_MINUTES, "minutes");
   const windowEnd = start.clone().add(MIN_GAP_MINUTES, "minutes");
@@ -408,7 +416,59 @@ async function isSlotAvailable({ tenantId, scheduledAt }) {
 }
 
 /**
+ * Cancel all currently booked demos for this customer (same leadId and/or waId).
+ * Used on reschedule so only one active booking remains. Never touches other customers.
+ */
+async function cancelBookedDemosForCustomer({
+  tenantId,
+  leadId = null,
+  waId = null,
+  transaction = null,
+  reason = "rescheduled",
+}) {
+  if (!leadId && !waId) return [];
+
+  const or = [];
+  if (leadId) or.push({ leadId });
+  if (waId) or.push({ waId });
+
+  const existing = await AiAgentDemoSlot.findAll({
+    where: {
+      tenantId,
+      status: "booked",
+      [Op.or]: or,
+    },
+    transaction,
+    lock: transaction ? transaction.LOCK.UPDATE : undefined,
+  });
+
+  const cancelled = [];
+  const cancelledAt = new Date().toISOString();
+  for (const row of existing) {
+    await row.update(
+      {
+        status: "cancelled",
+        meta: {
+          ...(row.meta || {}),
+          cancelledAt,
+          cancelReason: reason,
+        },
+      },
+      { transaction }
+    );
+    cancelled.push({
+      id: row.id,
+      scheduledAt: row.scheduledAt,
+      labelLong: formatSlotLong(moment(row.scheduledAt).tz(TZ)),
+    });
+  }
+  return cancelled;
+}
+
+/**
  * Book a slot with re-check inside a transaction.
+ * If this customer already has a booked demo, those rows are cancelled first (reschedule).
+ * First-time booking behaviour is unchanged when there is nothing to cancel.
  */
 async function bookDemoSlot({
   tenantId,
@@ -418,18 +478,25 @@ async function bookDemoSlot({
   meta = {},
   createdBy = null,
 }) {
-  const start = moment(scheduledAt).tz(TZ);
-  if (!start.isValid()) {
-    return { ok: false, reason: "invalid_datetime" };
+  const grid = validateSlotGrid(scheduledAt);
+  if (!grid.ok) {
+    return { ok: false, reason: grid.reason };
   }
+  const start = grid.start;
+  const leadId = lead?.id || null;
+  const waId = lead?.waId || conversation?.waId || null;
 
   return sequelize.transaction(async (t) => {
-    const check = await isSlotAvailable({ tenantId, scheduledAt: start });
-    if (!check.ok) {
-      return { ok: false, reason: check.reason };
-    }
+    // Reschedule: drop this customer's previous booked slots before conflict check,
+    // so they never block themselves and CRM does not keep two active demos.
+    const cancelledPrevious = await cancelBookedDemosForCustomer({
+      tenantId,
+      leadId,
+      waId,
+      transaction: t,
+      reason: "rescheduled",
+    });
 
-    // Re-query inside transaction for race safety
     const windowStart = start.clone().subtract(MIN_GAP_MINUTES, "minutes");
     const windowEnd = start.clone().add(MIN_GAP_MINUTES, "minutes");
     // Conflict if another booked start is strictly within 60 minutes (11:00 OK after 10:00)
@@ -452,9 +519,9 @@ async function bookDemoSlot({
     const row = await AiAgentDemoSlot.create(
       {
         tenantId,
-        leadId: lead?.id || null,
+        leadId,
         conversationId: conversation?.id || null,
-        waId: lead?.waId || conversation?.waId || null,
+        waId,
         scheduledAt: start.toDate(),
         durationMinutes: SLOT_MINUTES,
         status: "booked",
@@ -465,6 +532,8 @@ async function bookDemoSlot({
         timezone: TZ,
         meta: {
           source: "whatsapp_agent",
+          rescheduled: cancelledPrevious.length > 0,
+          replacedSlotIds: cancelledPrevious.map((c) => c.id),
           ...meta,
         },
         createdBy,
@@ -478,6 +547,8 @@ async function bookDemoSlot({
       labelLong: formatSlotLong(start),
       local: start.format("YYYY-MM-DD HH:mm"),
       scheduledAt: start.toDate(),
+      rescheduled: cancelledPrevious.length > 0,
+      cancelledPrevious,
     };
   });
 }
@@ -558,6 +629,8 @@ module.exports = {
   isDemoFlowContinuation,
   listAvailableSlots,
   isSlotAvailable,
+  validateSlotGrid,
+  cancelBookedDemosForCustomer,
   bookDemoSlot,
   friendlyDateLabel,
   formatSlotsForReply,
