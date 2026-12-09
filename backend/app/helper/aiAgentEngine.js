@@ -35,6 +35,10 @@ const {
   wantsDemoScheduling,
   isProductInfoQuery,
   isDemoFlowContinuation,
+  extractDemoTimeHm,
+  looksLikeDemoTimePick,
+  isDemoRescheduleRequest,
+  replyClaimsDemoBooked,
   todayYmd,
   formatSlotsForReply,
   formatSlotLong,
@@ -1256,6 +1260,39 @@ async function processInboundMessage(tenantId, agent, settings, inbound, options
         (a) => !["LIST_DEMO_SLOTS", "BOOK_DEMO_SLOT", "SCHEDULE_DEMO"].includes(a.type)
       );
       decision.reply = pastDateRejectMessage(pastDateRejectedYmd, decision.language);
+    } else if (
+      (looksLikeDemoTimePick(inbound.body) || isDemoRescheduleRequest(inbound.body)) &&
+      extractDemoTimeHm(inbound.body)
+    ) {
+      // Mid-flow time pick / reschedule — even when message also has email/company.
+      // Force BOOK_DEMO_SLOT so LLM cannot "confirm" without engine booking.
+      const hm = extractDemoTimeHm(inbound.body);
+      const dateYmd =
+        conversation?.context?.demoPreferredDate ||
+        resolveDateYmd({}, conversation, null) ||
+        null;
+      if (hm && dateYmd && isBookableDateYmd(dateYmd)) {
+        const datetime = `${dateYmd} ${hm.hhmm}`;
+        decision.actions = (decision.actions || []).filter((a) => a.type !== "LIST_DEMO_SLOTS");
+        const bookPayload = { datetime, date: dateYmd };
+        const existingBook = (decision.actions || []).findIndex((a) =>
+          ["BOOK_DEMO_SLOT", "SCHEDULE_DEMO"].includes(a.type)
+        );
+        if (existingBook >= 0) {
+          decision.actions[existingBook] = {
+            type: "BOOK_DEMO_SLOT",
+            payload: { ...(decision.actions[existingBook].payload || {}), ...bookPayload },
+          };
+        } else {
+          decision.actions.push({ type: "BOOK_DEMO_SLOT", payload: bookPayload });
+        }
+        decision.reply = stripSlotHallucinations(decision.reply);
+      } else if (!hasListOrBook && !decision.actions.some((a) => a.type === "BOOK_DEMO_SLOT")) {
+        decision.reply =
+          decision.language === "hi"
+            ? "Time mil gaya — demo ke liye kaunsi date confirm karun? (aaj, kal, ya DD-MM-YYYY)"
+            : "Got the time — which date should I book for the demo? (today, tomorrow, or DD-MM-YYYY)";
+      }
     } else if (resolved) {
       decision.actions = (decision.actions || []).map((a) => {
         if (a.type === "LIST_DEMO_SLOTS" || a.type === "SCHEDULE_DEMO") {
@@ -1838,6 +1875,28 @@ async function processInboundMessage(tenantId, agent, settings, inbound, options
       decision.reply = `${conflictNote}\n\n${slotText}`.trim();
     } else {
       decision.reply = keepPrefix ? `${keepPrefix}\n\n${slotText}` : slotText;
+    }
+  } else if (!demoBookedThisTurn && replyClaimsDemoBooked(decision.reply)) {
+    // LLM said "book kar diya" but engine never booked — never leave a fake confirmation.
+    const preferred = conversation?.context?.demoPreferredDate || null;
+    if (preferred && isBookableDateYmd(preferred) && !lastDemoList) {
+      try {
+        lastDemoList = await listAvailableSlots({ tenantId, dateYmd: preferred });
+      } catch {
+        lastDemoList = null;
+      }
+    }
+    if (lastDemoList?.slots?.length) {
+      const slotText = formatSlotsForReply(lastDemoList, decision.language);
+      decision.reply =
+        (decision.language === "hi"
+          ? "Demo slot abhi confirm nahi hua. "
+          : "The demo slot is not confirmed yet. ") + slotText;
+    } else {
+      decision.reply =
+        decision.language === "hi"
+          ? "Demo slot abhi confirm nahi hua. Kaunsi date aur time book karun? (jaise kal 11:00 baje)"
+          : "The demo slot is not confirmed yet. Which date and time should I book? (e.g. tomorrow 11:00 AM)";
     }
   }
 

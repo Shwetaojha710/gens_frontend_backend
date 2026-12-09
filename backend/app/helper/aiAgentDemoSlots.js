@@ -218,6 +218,8 @@ function wantsDemoScheduling(text) {
     /\b(demo\s*(book|schedule|shedule)?|schedule\s*demo|shedule\s*(book|demo)?|book\s*(a\s*)?(demo|slot|appointment)|available\s*slots?|time\s*slot)\b/i.test(
       t
     ) ||
+    // Hinglish: "slot book kar do", "10 baje book kar dena", reschedule
+    /\b(slot\s*book|book\s*kar\s*(do|dena|lo|dijiye)|time\s*book|reschedule|na\s*karke|ki\s*jagah)\b/i.test(t) ||
     /\b(aaj|kal|parso|today|tomorrow)\s*(ka|ki|ke)?\s*(demo|schedule|shedule|slot|book)/i.test(t) ||
     /\b(demo|schedule|shedule|slot).{0,20}\b(aaj|kal|today|tomorrow|\d{1,2}[\/\-]\d{1,2})/i.test(t) ||
     /\b(book|schedule|shedule)\b.{0,15}\b(aaj|kal|today|tomorrow)\b/i.test(t)
@@ -276,14 +278,68 @@ function isInDemoBookingFlow(conversation, history = []) {
   return false;
 }
 
-/** Short / clear time pick after slots were offered. */
+/**
+ * Extract HH:mm (24h) from customer text for booking.
+ * Prefers the last time when rescheduling ("10 baje na karke 11 baje").
+ */
+function extractDemoTimeHm(text) {
+  const t = String(text || "").trim().toLowerCase();
+  if (!t) return null;
+  const matches = [
+    ...t.matchAll(/\b(\d{1,2})(?::(\d{2}))?\s*(am|pm|a\.m\.|p\.m\.|baje|baze)\b/gi),
+  ];
+  if (!matches.length) return null;
+  const m = matches[matches.length - 1];
+  let h = parseInt(m[1], 10);
+  const min = m[2] ? parseInt(m[2], 10) : 0;
+  if (Number.isNaN(h) || h > 23 || Number.isNaN(min) || min > 59) return null;
+  const ap = String(m[3] || "")
+    .toLowerCase()
+    .replace(/\./g, "");
+  if (ap === "pm" && h < 12) h += 12;
+  if (ap === "am" && h === 12) h = 0;
+  // "1–7 baje" without am/pm in office-demo context → treat as afternoon (13–19)
+  if ((ap === "baje" || ap === "baze") && h >= 1 && h <= 7) h += 12;
+  if (h < FIRST_START_HOUR || h > LAST_START_HOUR) return null;
+  return {
+    hour: h,
+    minute: min,
+    hhmm: `${String(h).padStart(2, "0")}:${String(min).padStart(2, "0")}`,
+  };
+}
+
+/**
+ * Time pick after slots were offered.
+ * Short messages: any clear time. Longer messages: time + book/slot/reschedule language
+ * (so "10:00 baje book kar do + email + company" still counts).
+ */
 function looksLikeDemoTimePick(text) {
   const t = String(text || "").trim().toLowerCase();
-  if (!t || t.length > 40) return false;
+  if (!t) return false;
+  if (/^(morning|afternoon|evening|subah|dopahar|shaam)\b/i.test(t) && t.length <= 40) {
+    return true;
+  }
+  if (!extractDemoTimeHm(t)) return false;
+  if (t.length <= 48) return true;
+  return /\b(book|slot|demo|schedule|shedule|kar\s*do|kar\s*dena|reschedule|badal|jagah|na\s*karke|time)\b/i.test(
+    t
+  );
+}
+
+/** "10 ki jagah 11" / "na karke 11 baje" style reschedule asks. */
+function isDemoRescheduleRequest(text) {
+  const t = String(text || "").toLowerCase();
   return (
-    /\b\d{1,2}(?::\d{2})?\s*(am|pm|a\.m\.|p\.m\.)\b/i.test(t) ||
-    /\b\d{1,2}\s*(:\d{2})?\s*(baje)\b/i.test(t) ||
-    /^(morning|afternoon|evening|subah|dopahar|shaam)\b/i.test(t)
+    /\b(na\s*karke|ki\s*jagah|ke\s*bajaye|instead\s+of|change\s+(to|kar)|reschedule|badal\s*kar|time\s*change)\b/i.test(
+      t
+    ) && Boolean(extractDemoTimeHm(t))
+  );
+}
+
+/** LLM claimed a booking was done — used to strip hallucinations when engine did not book. */
+function replyClaimsDemoBooked(text) {
+  return /\b(book\s*kar\s*diya|book\s*kar\s*di|book\s*ho\s*gaya|has been booked|is confirmed for|demo\s+confirm|confirm\s*ho\s*gaya|booked\s+for|book\s*karne\s*ke\s*liye\s*hai)\b/i.test(
+    String(text || "")
   );
 }
 
@@ -293,10 +349,13 @@ function looksLikeDemoTimePick(text) {
  */
 function isDemoFlowContinuation(text, conversation, history = []) {
   if (!isInDemoBookingFlow(conversation, history)) return false;
-  if (isProductInfoQuery(text)) return false;
+  if (isProductInfoQuery(text) && !looksLikeDemoTimePick(text) && !wantsDemoScheduling(text)) {
+    return false;
+  }
   if (wantsDemoScheduling(text)) return true;
   if (resolveDemoDateFromText(text)) return true;
   if (looksLikeDemoTimePick(text)) return true;
+  if (isDemoRescheduleRequest(text)) return true;
   return false;
 }
 
@@ -625,7 +684,10 @@ module.exports = {
   wantsDemoScheduling,
   isProductInfoQuery,
   isInDemoBookingFlow,
+  extractDemoTimeHm,
   looksLikeDemoTimePick,
+  isDemoRescheduleRequest,
+  replyClaimsDemoBooked,
   isDemoFlowContinuation,
   listAvailableSlots,
   isSlotAvailable,

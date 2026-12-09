@@ -26,6 +26,10 @@ const {
   wantsDemoScheduling,
   isDemoFlowContinuation,
   isInDemoBookingFlow,
+  extractDemoTimeHm,
+  looksLikeDemoTimePick,
+  isDemoRescheduleRequest,
+  replyClaimsDemoBooked,
 } = require("../app/helper/aiAgentDemoSlots");
 const AiAgentDemoSlot = require("../app/models/ai_agent_demo_slots");
 
@@ -117,6 +121,22 @@ function assert(cond, msg) {
     isDemoFlowContinuation("3pm", { context: { demoPreferredDate: todayYmd() } }, []) === true,
     "time pick with preferred date continues demo"
   );
+
+  // Long message with time + email/company must still count as time pick (booking hallucination bug)
+  const longBook =
+    "10:00 baze ka slot book kar do email is varundeep9815@gmail.com comany Quaere hai";
+  assert(wantsDemoScheduling(longBook) === true, "slot book kar do is demo ask");
+  assert(looksLikeDemoTimePick(longBook) === true, "long book message is time pick");
+  assert(extractDemoTimeHm(longBook)?.hhmm === "10:00", "extract 10:00 from long message");
+  assert(
+    isDemoFlowContinuation(longBook, { context: { demoPreferredDate: todayYmd() } }, []) === true,
+    "long book message continues demo flow"
+  );
+  const reschedMsg = "aisa karo 10:00 baze ka na karke 11:00 baze ka kar do";
+  assert(isDemoRescheduleRequest(reschedMsg) === true, "reschedule phrase detected");
+  assert(extractDemoTimeHm(reschedMsg)?.hhmm === "11:00", "reschedule prefers last time 11:00");
+  assert(replyClaimsDemoBooked("Aapka demo 15 December 2026 ko 10:00 AM IST ke liye book kar diya gaya hai") === true, "fake confirm detected");
+  assert(replyClaimsDemoBooked("Kaunsa time book karun?") === false, "question is not a confirm");
 
   const pastList = await listAvailableSlots({ tenantId: TENANT, dateYmd: pastYmd });
   assert(pastList.slots.length === 0, "past day has no slots");

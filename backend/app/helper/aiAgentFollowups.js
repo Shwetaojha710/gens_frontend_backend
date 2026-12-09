@@ -66,6 +66,8 @@ function isLeadDue(lead, nowMs) {
  * Pages through all nurturing leads until `limit` due leads are found, so due leads
  * are never hidden behind newer, not-yet-due leads.
  */
+
+
 async function findDueFollowUpLeads({ tenantId = null, now = new Date(), limit = 50 } = {}) {
   const max = Math.min(Number(limit) || 50, 200);
   const where = { leadStatus: "nurturing" };
@@ -98,10 +100,14 @@ function leadTable() {
   return AiAgentLead.sequelize.getQueryInterface().queryGenerator.quoteTable(AiAgentLead.getTableName());
 }
 
+
+
 /**
  * Atomically mark a lead as "being sent". Returns false if another run already holds
  * a live claim, or the lead was already sent, or the attempt cap was reached.
  */
+
+
 async function claimFollowUp(leadId) {
   const expiredBefore = new Date(Date.now() - CLAIM_TTL_MS).toISOString();
   const rows = await AiAgentLead.sequelize.query(
@@ -287,6 +293,8 @@ async function sendFollowUpToLead(lead, { dryRun = false } = {}) {
 /**
  * Process all due nurturing follow-ups.
  */
+
+
 async function runDueFollowUps({ tenantId = null, limit = 50, dryRun = false } = {}) {
   const due = await findDueFollowUpLeads({ tenantId, limit });
   const results = [];
@@ -305,6 +313,8 @@ async function runDueFollowUps({ tenantId = null, limit = 50, dryRun = false } =
     skipped: results.filter((r) => r.skipped).length,
   };
 }
+
+
 
 module.exports = {
   findDueFollowUpLeads,
