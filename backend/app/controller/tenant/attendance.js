@@ -1188,30 +1188,22 @@ exports.getDateWiseAttendance = async (req, res) => {
           : Promise.resolve([]),
       ]);
 
+    const leaveAppliedLabel = (duration) => {
+      if (duration === "first_half") return "Leave Applied - First Half";
+      if (duration === "second_half") return "Leave Applied - Second Half";
+      return "Leave Applied - Full Day";
+    };
+
     const resolveLeaveStatus = (leaveData, dateStr) => {
       if (!leaveData) return null;
       const from = moment(leaveData.fromDate).format("YYYY-MM-DD");
       const to = moment(leaveData.toDate).format("YYYY-MM-DD");
       if (from == dateStr && to == dateStr) {
-        if (leaveData.duration_type == "first_half") return "First Half";
-        if (leaveData.duration_type == "second_half") return "Second Half";
-        return "Full Day Leave";
+        return leaveAppliedLabel(leaveData.duration_type);
       }
-      if (from == dateStr) {
-        return leaveData.duration_type == "second_half"
-          ? "Second Half"
-          : leaveData.duration_type == "first_half"
-            ? "First Half"
-            : "Full Day Leave";
-      }
-      if (to == dateStr) {
-        return leaveData.to_duration_type == "first_half"
-          ? "First Half"
-          : leaveData.to_duration_type == "second_half"
-            ? "Second Half"
-            : "Full Day Leave";
-      }
-      return "Full Day Leave";
+      if (from == dateStr) return leaveAppliedLabel(leaveData.duration_type);
+      if (to == dateStr) return leaveAppliedLabel(leaveData.to_duration_type);
+      return leaveAppliedLabel("full");
     };
 
     const leavesByEmp = new Map();
@@ -1272,6 +1264,7 @@ exports.getDateWiseAttendance = async (req, res) => {
         checkIn: isWoMarker ? null : r.check_in_time || null,
         checkOut: r.check_out_time || null,
         isWeekOff: isWoMarker,
+        hasRealPunch,
         // Marked present or real check-in — never treat WEEK_OFF marker as Present
         isPresent: !!r.is_present || hasRealPunch,
         status: isWoMarker
@@ -1314,16 +1307,19 @@ exports.getDateWiseAttendance = async (req, res) => {
           rosterMap: weekOffRosterMap,
         });
 
-        // Present (real punch) > Week Off > Holiday > Leave > Absent
+        // Real punch → Present.
+        // No punch + applied leave → Leave Applied (full / first half / second half).
+        // No punch + no leave → Week Off, holiday, otherwise Absent.
+        const hasPunch = !!(entry?.hasRealPunch && !entry?.isWeekOff);
         let status = "Absent";
-        if (entry?.isPresent && !entry?.isWeekOff) {
+        if (hasPunch) {
           status = "Present";
+        } else if (leaveStatus) {
+          status = leaveStatus;
         } else if (entry?.isWeekOff || isShiftWeekOff) {
           status = "Week Off";
         } else if (hol) {
           status = hol.statusLabel; // Restricted Holiday | Gazetted Holiday
-        } else if (leaveStatus) {
-          status = leaveStatus;
         }
 
         data.push({

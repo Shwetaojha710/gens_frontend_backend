@@ -37,6 +37,42 @@ const dayMap = {
   Friday: 5,
   Saturday: 6,
 };
+
+// Shift TIME from Postgres is "HH:mm:ss". Also accept "HH:mm" and "h:mm AM/PM"
+// so an Afternoon start like 14:00 or 2:00 PM stays 14:00 on that attendance date.
+const clockOnDate = (dayStr, raw) => {
+  if (raw == null || raw === "") return null;
+  let s = raw instanceof Date ? moment(raw).format("HH:mm:ss") : String(raw).trim();
+  const ampm = s.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?\s*([AaPp][Mm])$/);
+  if (ampm) {
+    let hh = parseInt(ampm[1], 10);
+    if (ampm[4].toUpperCase() === "PM" && hh < 12) hh += 12;
+    if (ampm[4].toUpperCase() === "AM" && hh === 12) hh = 0;
+    s = `${String(hh).padStart(2, "0")}:${ampm[2]}:${ampm[3] || "00"}`;
+  }
+  const hm = s.match(/(\d{1,2}):(\d{2})(?::(\d{2}))?/);
+  if (!hm) return null;
+  const clock = `${String(hm[1]).padStart(2, "0")}:${hm[2]}:${hm[3] || "00"}`;
+  const parsed = moment(`${dayStr} ${clock}`, "YYYY-MM-DD HH:mm:ss", true);
+  return parsed.isValid() ? parsed : null;
+};
+
+// Afternoon/Night shifts end after midnight, but the punch-out is often saved
+// on the same attendance date (14:00 in, 00:00 out). That 00:00 is the end of
+// the shift, not the morning before check-in. Move it to the next day only
+// when the shift itself crosses midnight.
+const alignOvernightCheckout = (checkIn, checkOut, shiftStart, shiftEnd) => {
+  if (!checkIn?.isValid?.() || !checkOut?.isValid?.() || !shiftStart?.isValid?.() || !shiftEnd?.isValid?.()) {
+    return checkOut;
+  }
+  const startMin = shiftStart.hours() * 60 + shiftStart.minutes();
+  const endMin = shiftEnd.hours() * 60 + shiftEnd.minutes();
+  const overnight = endMin <= startMin;
+  if (overnight && !checkOut.isAfter(checkIn)) {
+    return checkOut.clone().add(1, "day");
+  }
+  return checkOut;
+};
 //commented by me
 // exports.calculateAttendance = async (req, res) => {
 //     const { employeeId, month, year } = req.body;
@@ -4435,7 +4471,7 @@ exports.employeeMonthlyLeaveAttendanceDetails = async (req, res) => {
     // Fetch employee joining date
     const empData = await empPersonal.findOne({
       where: { id: employeeId, branchId },
-      attributes: ["id", "joiningDate", "week_off_days"],
+      attributes: ["id", "joiningDate", "week_off_days", "shift_id"],
       raw: true,
     });
 
@@ -4502,9 +4538,15 @@ exports.employeeMonthlyLeaveAttendanceDetails = async (req, res) => {
       raw: true,
     });
 
+    const shiftNameToUse = String(empData?.shift_id || shift_name || "").trim();
+    // shift is a Postgres enum — lower() cannot run on it. Compare the enum value.
     const shiftMap = await Shift.findAll({
-      where: { tenantId, shift: shift_name, branchId },
-      attributes: ["day_of_week", "is_week_off", "startTime", "endTime"],
+      where: {
+        tenantId,
+        branchId,
+        ...(shiftNameToUse ? { shift: shiftNameToUse } : {}),
+      },
+      attributes: ["day_of_week", "is_week_off", "startTime", "endTime", "status"],
       raw: true,
     });
 
@@ -4680,6 +4722,15 @@ exports.employeeMonthlyLeaveAttendanceDetails = async (req, res) => {
       const currentDate = moment(`${year}-${month}-${i}`, "YYYY-MM-DD");
       const dateStr = currentDate.format("YYYY-MM-DD");
       const dayNum = currentDate.day();
+      const dayName = currentDate.format("dddd");
+      const dayRows = shiftMap.filter(
+        (s) => String(s.day_of_week || "").trim() === dayName,
+      );
+      const shiftRowForDay =
+        dayRows.find((s) => s.status === "active" && !s.is_week_off) ||
+        dayRows.find((s) => !s.is_week_off) ||
+        dayRows[0] ||
+        null;
       const hasWeekOffOverride = WeekOff.hasOverride({
         emp: weekOffEmp,
         date: dateStr,
@@ -4688,7 +4739,7 @@ exports.employeeMonthlyLeaveAttendanceDetails = async (req, res) => {
       const empShiftForDay = WeekOff.effectiveShiftRow({
         emp: weekOffEmp,
         date: dateStr,
-        shiftRow: shiftMap.find((s) => s.day_num == dayNum),
+        shiftRow: shiftRowForDay,
         shiftRows: shiftMap,
         rosterMap: weekOffRosterMap,
       });
@@ -4738,16 +4789,18 @@ exports.employeeMonthlyLeaveAttendanceDetails = async (req, res) => {
             status = "Absent";
           }
         } else {
-          let shiftStart = moment(
-            `${dateStr} ${shiftForDay.startTime}`,
-            "YYYY-MM-DD HH:mm:ss",
+          let shiftStart = (
+            clockOnDate(dateStr, shiftForDay.startTime) ||
+            moment(`${dateStr} ${shiftForDay.startTime}`, "YYYY-MM-DD HH:mm:ss")
           )
+            .clone()
             .seconds(0)
             .milliseconds(0);
-          let shiftEnd = moment(
-            `${dateStr} ${shiftForDay.endTime}`,
-            "YYYY-MM-DD HH:mm:ss",
+          let shiftEnd = (
+            clockOnDate(dateStr, shiftForDay.endTime) ||
+            moment(`${dateStr} ${shiftForDay.endTime}`, "YYYY-MM-DD HH:mm:ss")
           )
+            .clone()
             .seconds(0)
             .milliseconds(0);
 
@@ -4772,9 +4825,12 @@ exports.employeeMonthlyLeaveAttendanceDetails = async (req, res) => {
             const checkIn = moment(entry.check_in_time)
               .seconds(0)
               .milliseconds(0);
-            const checkOut = moment(entry.check_out_time)
-              .seconds(0)
-              .milliseconds(0);
+            const checkOut = alignOvernightCheckout(
+              checkIn,
+              moment(entry.check_out_time).seconds(0).milliseconds(0),
+              shiftStart,
+              shiftEnd,
+            );
 
             const graceMinutes = AttendanceSettings?.graceMinutes || 0;
             const halfDayCutoffMin = AttendanceSettings?.halfDayThreshold || 0;
@@ -4783,9 +4839,25 @@ exports.employeeMonthlyLeaveAttendanceDetails = async (req, res) => {
               .clone()
               .add(halfDayCutoffMin, "minutes");
             const minutesLate = checkIn.diff(allowedTime, "minutes");
+            const halfLeaveLabel = (() => {
+              if (!leaveData) return null;
+              const label = leaveStatusLabel(leaveData, currentDate);
+              if (
+                label === "Leave - First Half" ||
+                label === "Leave - Second Half"
+              ) {
+                return label;
+              }
+              return null;
+            })();
+            const withHalfLeave = (attendanceLabel) =>
+              halfLeaveLabel
+                ? `${halfLeaveLabel} · ${attendanceLabel}`
+                : attendanceLabel;
 
-            // Leave on a punched day still show leave type when it's a leave day
-            if (leaveData && (!checkIn.isValid() || !checkOut.isValid())) {
+            // Half-day leave keeps its label and still shows On Time / Late.
+            // Full-day leave on a punched day stays the leave label.
+            if (leaveData && !halfLeaveLabel && (!checkIn.isValid() || !checkOut.isValid())) {
               status = leaveStatusLabel(leaveData, currentDate);
             } else if (minutesLate > 0) {
               const lateLabel =
@@ -4793,7 +4865,13 @@ exports.employeeMonthlyLeaveAttendanceDetails = async (req, res) => {
                   ? `Late by ${Math.floor(minutesLate / 60)} hr ${minutesLate % 60} min`
                   : `Late by ${minutesLate} min`;
 
-              if (leaveData) {
+              if (halfLeaveLabel) {
+                status = withHalfLeave(
+                  halfDayCutoffMin > 0 && checkIn.isAfter(halfDayTime)
+                    ? `Half Day (${lateLabel})`
+                    : lateLabel,
+                );
+              } else if (leaveData) {
                 status = leaveStatusLabel(leaveData, currentDate);
               } else if (halfDayCutoffMin > 0 && checkIn.isAfter(halfDayTime)) {
                 status = `Half Day (${lateLabel})`;
@@ -4801,29 +4879,32 @@ exports.employeeMonthlyLeaveAttendanceDetails = async (req, res) => {
                 status = lateLabel;
               }
             } else if (checkOut.isBefore(shiftEnd)) {
-              status = leaveData
-                ? leaveStatusLabel(leaveData, currentDate)
-                : "Half Day";
+              status = halfLeaveLabel
+                ? withHalfLeave("Half Day")
+                : leaveData
+                  ? leaveStatusLabel(leaveData, currentDate)
+                  : "Half Day";
             } else {
-              status = "On Time";
+              status = halfLeaveLabel ? withHalfLeave("On Time") : "On Time";
             }
           }
         }
       }
 
-      // Show the saved punch whenever it exists, including leave / holiday days,
-      // so a correction made in Attendance is visible on this tab.
-      const punchIn = entry && String(entry.check_in_time || "");
-      const punchOut = entry && String(entry.check_out_time || "");
-      const showTimes =
-        entry &&
-        !isWoMarker &&
-        punchIn &&
-        punchOut &&
-        !/\bnull\b/i.test(punchIn) &&
-        !/\bnull\b/i.test(punchOut) &&
-        punchIn !== "WEEK_OFF" &&
-        punchIn !== "WO";
+      // Show each saved punch on its own, including first-half / second-half
+      // leave days. A missing punch-out must not hide the check-in.
+      const formatPunch = (raw) => {
+        if (raw == null || isWoMarker) return null;
+        const s = String(raw).trim();
+        if (!s || s === "WEEK_OFF" || s === "WO" || /\bnull\b/i.test(s)) return null;
+        const parsed = moment(
+          s,
+          ["YYYY-MM-DD HH:mm:ss", "YYYY-MM-DD HH:mm", "YYYY-MM-DDTHH:mm:ss", moment.ISO_8601],
+          true,
+        );
+        const value = parsed.isValid() ? parsed : moment(s);
+        return value.isValid() ? value.format("HH:mm") : null;
+      };
 
       attendanceData.push({
         id: entry?.id,
@@ -4831,12 +4912,8 @@ exports.employeeMonthlyLeaveAttendanceDetails = async (req, res) => {
         branchId: branchId,
         tenantId: tenantId,
         date: dateStr,
-        checkIn: showTimes
-          ? moment(entry.check_in_time).format("HH:mm")
-          : null,
-        checkOut: showTimes
-          ? moment(entry.check_out_time).format("HH:mm")
-          : null,
+        checkIn: formatPunch(entry?.check_in_time),
+        checkOut: formatPunch(entry?.check_out_time),
         status,
         day: currentDate.format("dddd"),
       });
@@ -5157,17 +5234,30 @@ exports.calculateAttendance = async (req, res) => {
       raw: true,
     });
     const shiftLookup = {};
+    const shiftKey = (name) => String(name || "").trim().toLowerCase();
+    const rowScore = (row) => {
+      if (!row) return -1;
+      const start = String(row.startTime || "");
+      const end = String(row.endTime || "");
+      const empty = start.startsWith("00:00") && end.startsWith("00:00");
+      if (row.status === "active" && !row.is_week_off && !empty) return 3;
+      if (row.status === "active") return 2;
+      if (!empty && !row.is_week_off) return 1;
+      return 0;
+    };
     allShifts.forEach((s) => {
-      if (!s?.shift || !s?.day_of_week) return;
-      if (!shiftLookup[s.shift]) shiftLookup[s.shift] = {};
-      const existing = shiftLookup[s.shift][s.day_of_week];
-      // Prefer active row when duplicates exist for same day
-      if (!existing || s.status === "active") {
-        shiftLookup[s.shift][s.day_of_week] = s;
+      const key = shiftKey(s?.shift);
+      const day = String(s?.day_of_week || "").trim();
+      if (!key || !day) return;
+      if (!shiftLookup[key]) shiftLookup[key] = {};
+      const existing = shiftLookup[key][day];
+      // Same shift + weekday can have duplicates. Keep the real working row.
+      if (rowScore(s) >= rowScore(existing)) {
+        shiftLookup[key][day] = s;
       }
     });
     const getShiftForDay = (shiftName, dayName, requireActive = false) => {
-      const row = shiftLookup[shiftName]?.[dayName] || null;
+      const row = shiftLookup[shiftKey(shiftName)]?.[dayName] || null;
       if (!row) return null;
       if (requireActive && row.status !== "active") return null;
       return row;
@@ -5187,7 +5277,7 @@ exports.calculateAttendance = async (req, res) => {
         emp,
         date,
         shiftRow: getShiftForDay(emp?.shift_id, dayName, requireActive),
-        shiftRows: shiftLookup[emp?.shift_id],
+        shiftRows: shiftLookup[shiftKey(emp?.shift_id)],
         rosterMap: weekOffRosterMap,
       });
     };
@@ -5608,20 +5698,25 @@ exports.calculateAttendance = async (req, res) => {
           shiftWeekOffDates.push(d.format("YYYY-MM-DD"));
         }
       }
-      const sandwichNonWorkingDays = [...new Set([...holidays, ...shiftWeekOffDates])];
+      // Week off + restricted holidays. These days sandwich only when the
+      // working day before and the working day after are both full-day absences.
+      const restrictedHolidayDateList = Object.keys(holidayMap).filter(
+        (date) => holidayMap[date]?.isRestrictedHoliday,
+      );
+      const sandwichNonWorkingDays = [
+        ...new Set([
+          ...holidays,
+          ...shiftWeekOffDates,
+          ...restrictedHolidayDateList,
+        ]),
+      ];
       const sandwichNonWorkingSet = new Set(sandwichNonWorkingDays);
 
-      // RH applied dates act as sandwich anchors (e.g. Fri RH + Mon leave => Sat/Sun sandwich)
-      // but RH day itself should NOT become sandwich unpaid leave.
-      const rhAnchorLeaves = leaveRecords
-        .filter((item) => item.isRestrictedHolidayLeave)
-        .map((item) => ({
-          ...item,
-          isRhSandwichAnchor: true,
-        }));
-
-      // Working days with no attendance (and no leave) also act as sandwich anchors.
-      // Example: leave Fri/Sat + absent Mon => Sunday becomes unpaid sandwich.
+      // Sandwich anchors are full-day absences only.
+      // Approved leave, half-day leave, and a punch do not start a sandwich.
+      // Example: absent Friday AND absent Monday => Sat/Sun sandwich.
+      // Example: absent before AND after a restricted holiday => that gap sandwiches.
+      // Approved CL on Friday + RH on Monday does not.
       const leaveDatesForSandwich = new Set();
       leaveRecords.forEach((item) => {
         const leaveStart = moment(item.fromDate);
@@ -5633,15 +5728,21 @@ exports.calculateAttendance = async (req, res) => {
 
       const presentDatesForSandwich = new Set();
       monthlyAttRows.forEach((att) => {
+        // A real check-in means the day is not a full-day absence, even if
+        // punch-out is missing (that day is already a half-day, not sandwich).
         if (
-          att?.check_in_time &&
-          att?.check_out_time &&
-          att.check_in_time !== "WEEK_OFF" &&
-          att.check_in_time !== "WO"
+          !att?.check_in_time ||
+          att.check_in_time === "WEEK_OFF" ||
+          att.check_in_time === "WO"
         ) {
-          const parsed = safeAttMoment(att.check_in_time);
-          if (parsed) {
-            presentDatesForSandwich.add(parsed.format("YYYY-MM-DD"));
+          return;
+        }
+        const parsed = safeAttMoment(att.check_in_time);
+        if (parsed) presentDatesForSandwich.add(parsed.format("YYYY-MM-DD"));
+        if (att.date) {
+          const rowDate = moment(att.date);
+          if (rowDate.isValid()) {
+            presentDatesForSandwich.add(rowDate.format("YYYY-MM-DD"));
           }
         }
       });
@@ -5676,13 +5777,9 @@ exports.calculateAttendance = async (req, res) => {
         });
       }
 
-      // Apply sandwich rule (include RH + absent anchors so leave/absent bridge works)
+      // Only full-day absences can sit on either side of a week off or RH.
       let applysandwitchleave = Helper.applySandwichRule(
-        [
-          ...leaveRecords.filter((item) => !item.isRestrictedHolidayLeave),
-          ...rhAnchorLeaves,
-          ...absentAnchorLeaves,
-        ],
+        absentAnchorLeaves,
         sandwichNonWorkingDays,
         startDate,
         endDate,
@@ -5697,9 +5794,12 @@ exports.calculateAttendance = async (req, res) => {
           !(item.isSandwich && restrictedHolidayAppliedDates.has(item.fromDate)),
       );
 
-      // Keep original RH leaves separately (approved/unpaid as per status)
+      // Keep the real applied leaves. Sandwich output only has absence-gap days,
+      // so an approved CL (for example 6 Nov) must be added back or that day
+      // is treated as "Attendance and Leave not available".
       applysandwitchleave = [
         ...applysandwitchleave,
+        ...leaveRecords.filter((item) => !item.isRestrictedHolidayLeave),
         ...leaveRecords
           .filter((item) => item.isRestrictedHolidayLeave)
           .map((item) => ({
@@ -5986,6 +6086,23 @@ exports.calculateAttendance = async (req, res) => {
       let absentDays = 0;
       const getMonthlyAttendance = monthlyAttRows;
 
+      // Pending, rejected, or approved-but-no-balance leave deducts salary.
+      // Sandwich unpaid is handled on its own. Paid approved leave is unchanged.
+      const leaveAppStatusOf = (leave) =>
+        String(leave?.status || "").toLowerCase();
+      const isUnpaidCutLeave = (leave) => {
+        if (!leave || leave.isSandwich) return false;
+        if (leave.leavestatus == "approved") return false;
+        const appStatus = leaveAppStatusOf(leave);
+        return (
+          leave.leavestatus == "unpaid" ||
+          leave.isLopLeave ||
+          ["pending", "recommended", "rejected", "self_declined"].includes(
+            appStatus,
+          )
+        );
+      };
+
       for (let entry of workingDays) {
         const date = entry.date;
         const shift = entry.shift;
@@ -6003,16 +6120,20 @@ exports.calculateAttendance = async (req, res) => {
         }
         if (!shift || shift.is_week_off) {
           const sandwichLeave = leaveDateMap[dayStr];
-          // Unpaid sandwich / unpaid leave on week-off → LOP (absent)
+          // Unpaid sandwich, pending, rejected, or balance-unpaid leave on week-off deducts.
           if (
-            sandwichLeave &&
+            sandwichLeave?.isSandwich &&
             sandwichLeave.leavestatus === "unpaid"
           ) {
             absentdaysArr.push({
               date: dayStr,
-              reason: sandwichLeave.isSandwich
-                ? "Sandwich leave unpaid"
-                : "Leave Not Available",
+              reason: "Sandwich leave unpaid",
+            });
+            absentDays++;
+          } else if (isUnpaidCutLeave(sandwichLeave)) {
+            absentdaysArr.push({
+              date: dayStr,
+              reason: `Leave ${leaveAppStatusOf(sandwichLeave) || sandwichLeave.leavestatus || "unpaid"} - LOP`,
             });
             absentDays++;
           } else if (sandwichLeave?.leavestatus === "approved") {
@@ -6048,6 +6169,23 @@ exports.calculateAttendance = async (req, res) => {
           attendances &&
           (attendances.check_in_time === "WEEK_OFF" ||
             attendances.check_in_time === "WO");
+        const hasRealCheckIn =
+          attendances &&
+          !isWeekOffMarker &&
+          !!safeAttMoment(attendances.check_in_time);
+        const hasRealCheckOut =
+          attendances &&
+          !isWeekOffMarker &&
+          !!safeAttMoment(attendances.check_out_time);
+        // Punch in without punch out is a half day, not a full absence.
+        if (hasRealCheckIn && !hasRealCheckOut) {
+          absentdaysArr.push({
+            date: dayStr,
+            reason: "Punch out missing halfDays",
+          });
+          halfDays++;
+          continue;
+        }
         // console.log(attendances,"attendance data")
         // console.log(startOfDayUTC,endOfDayUTC)
         if (
@@ -6058,19 +6196,7 @@ exports.calculateAttendance = async (req, res) => {
         ) {
           const leaveType = leaveDateMap[dayStr];
           const holidaydata = holidayMap[dayStr];
-          const leaveAppStatus = String(
-            leaveType?.status || leaveType?.appStatus || "",
-          ).toLowerCase();
           const isPaidLeave = leaveType?.leavestatus == "approved";
-          // pending / rejected / recommended / self_declined / unpaid → must LOP
-          const isUnpaidLeave =
-            !!leaveType &&
-            !isPaidLeave &&
-            (leaveType.leavestatus == "unpaid" ||
-              leaveType.isLopLeave ||
-              ["pending", "recommended", "rejected", "self_declined"].includes(
-                leaveAppStatus,
-              ));
 
           if (
             holidaydata?.isRestrictedHoliday &&
@@ -6087,13 +6213,20 @@ exports.calculateAttendance = async (req, res) => {
             } else {
               fullDays++;
             }
-          } else if (isUnpaidLeave) {
-            // Pending / rejected / unpaid leave + no punch → salary deduct (LOP)
-            const reasonStatus =
-              leaveAppStatus || leaveType?.leavestatus || "unpaid";
+          } else if (isUnpaidCutLeave(leaveType)) {
+            // Pending, rejected, or balance-exhausted unpaid leave with no punch.
             absentdaysArr.push({
               date: dayStr,
-              reason: `Leave ${reasonStatus} - LOP`,
+              reason: `Leave ${leaveAppStatusOf(leaveType) || leaveType.leavestatus || "unpaid"} - LOP`,
+            });
+            absentDays++;
+          } else if (
+            leaveType?.isSandwich &&
+            leaveType.leavestatus === "unpaid"
+          ) {
+            absentdaysArr.push({
+              date: dayStr,
+              reason: "Sandwich leave unpaid",
             });
             absentDays++;
           } else if (holidaydata && !holidaydata.isRestrictedHoliday) {
@@ -6118,10 +6251,11 @@ exports.calculateAttendance = async (req, res) => {
         //   `${dayStr} ${shift.startTime}`,
         //   "YYYY-MM-DD HH:mm:ss"
         // );
-        const shiftStart = moment(
-          `${dayStr} ${shift.startTime}`,
-          "YYYY-MM-DD HH:mm:ss",
+        const shiftStart = (
+          clockOnDate(dayStr, shift.startTime) ||
+          moment(`${dayStr} ${shift.startTime}`, "YYYY-MM-DD HH:mm:ss")
         )
+          .clone()
           .seconds(0)
           .milliseconds(0);
 
@@ -6130,7 +6264,13 @@ exports.calculateAttendance = async (req, res) => {
         if (!checkInRaw || !checkOutRaw) {
           // Corrupt punch (e.g. "2026-09-06 null") — treat as no attendance
           const leaveTypeBad = leaveDateMap[dayStr];
-          if (leaveTypeBad?.leavestatus == "approved") {
+          if (isUnpaidCutLeave(leaveTypeBad)) {
+            absentdaysArr.push({
+              date: dayStr,
+              reason: `Leave ${leaveAppStatusOf(leaveTypeBad) || leaveTypeBad.leavestatus || "unpaid"} - LOP`,
+            });
+            absentDays++;
+          } else if (leaveTypeBad?.leavestatus == "approved") {
             if (
               leaveTypeBad.duration_type == "first_half" ||
               leaveTypeBad.duration_type == "second_half"
@@ -6149,7 +6289,19 @@ exports.calculateAttendance = async (req, res) => {
           continue;
         }
         const checkIn = checkInRaw.clone().seconds(0).milliseconds(0);
-        const checkOut = checkOutRaw.clone().seconds(0).milliseconds(0);
+        const shiftEndClock = (
+          clockOnDate(dayStr, shift.endTime) ||
+          moment(`${dayStr} ${shift.endTime}`, "YYYY-MM-DD HH:mm:ss")
+        )
+          .clone()
+          .seconds(0)
+          .milliseconds(0);
+        const checkOut = alignOvernightCheckout(
+          checkIn,
+          checkOutRaw.clone().seconds(0).milliseconds(0),
+          shiftStart,
+          shiftEndClock,
+        );
 
         const workedHours = moment.duration(checkOut.diff(checkIn)).asHours();
         const graceTime = shiftStart.clone().add(GRACE_MINUTES, "minutes");
@@ -6216,10 +6368,13 @@ exports.calculateAttendance = async (req, res) => {
           }
         } else {
           // Early checkout check
-          const shiftEnd = moment(
-            `${dayStr} ${shift.endTime}`,
-            "YYYY-MM-DD HH:mm:ss",
-          ).seconds(0).milliseconds(0);
+          const shiftEnd = (
+            clockOnDate(dayStr, shift.endTime) ||
+            moment(`${dayStr} ${shift.endTime}`, "YYYY-MM-DD HH:mm:ss")
+          )
+            .clone()
+            .seconds(0)
+            .milliseconds(0);
           // Handle overnight shift (end < start means next day)
           if (shiftEnd.isBefore(shiftStart)) shiftEnd.add(1, "day");
 
