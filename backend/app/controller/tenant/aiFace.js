@@ -467,9 +467,9 @@ exports.previewStart = async (req, res) => {
     const ml = await callFaceService("post", "/v1/cameras/preview/open", {
       rtsp_url: rtspUrl,
       session_id: sessionKey,
-      max_width: parseInt(req.body.max_width || "720", 10),
-      jpeg_quality: parseInt(req.body.jpeg_quality || "60", 10),
-      target_fps: parseFloat(req.body.target_fps || "8"),
+      max_width: parseInt(req.body.max_width || "480", 10),
+      jpeg_quality: parseInt(req.body.jpeg_quality || "45", 10),
+      target_fps: parseFloat(req.body.target_fps || "12"),
     });
 
     if (ml.status >= 400 || !ml.data?.ok) {
@@ -521,9 +521,9 @@ exports.previewCamera = async (req, res) => {
       const opened = await callFaceService("post", "/v1/cameras/preview/open", {
         rtsp_url: decrypt(row.rtspUrlEncrypted),
         session_id: sessionKey,
-        max_width: parseInt(req.body.max_width || "720", 10),
-        jpeg_quality: parseInt(req.body.jpeg_quality || "60", 10),
-        target_fps: parseFloat(req.body.target_fps || "8"),
+        max_width: parseInt(req.body.max_width || "480", 10),
+        jpeg_quality: parseInt(req.body.jpeg_quality || "45", 10),
+        target_fps: parseFloat(req.body.target_fps || "12"),
       });
       if (opened.status < 400 && opened.data?.ok) {
         sessionId = opened.data.session_id || sessionKey;

@@ -132,7 +132,7 @@ export class EmployeePortalService {
     reason: string;
     duration_type?: string;
     to_duration_type?: string;
-    compOffId?: string | null;
+    compOffId?: string | string[] | null;
   }): Observable<unknown> {
     return this.unwrap(
       this.http.post<{ status: unknown; data: unknown }>(`${this.base}apply-leaves`, {

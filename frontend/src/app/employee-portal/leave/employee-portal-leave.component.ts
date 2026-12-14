@@ -61,7 +61,7 @@ export class EmployeePortalLeaveComponent implements OnInit {
   types: { value: string; label: string; leaveCode?: string; allowedPerYear?: number }[] = [];
   compOffList: { id: string; earnedDate: string; remainingDays: number }[] = [];
   compOffListLoading = false;
-  selectedCompOffId: string | null = null;
+  selectedCompOffIds: string[] = [];
   leaveBalances: { name: string; code: string; available_leave: number; total_leave: number; used_leave?: number }[] = [];
   leaveBalanceLoading = false;
   /** Full list from API (self + team rows when the user is a lead/manager). */
@@ -204,7 +204,7 @@ export class EmployeePortalLeaveComponent implements OnInit {
     this.form.get('duration_type')?.valueChanges.subscribe(() => this.syncHalfDayWhenSingle());
 
     this.form.get('leaveTypeId')?.valueChanges.subscribe((id) => {
-      this.selectedCompOffId = null;
+      this.selectedCompOffIds = [];
       this.compOffList = [];
       if (id && this.isCompOffType(id)) {
         this.loadCompOffList();
@@ -290,6 +290,24 @@ export class EmployeePortalLeaveComponent implements OnInit {
   get isCompOffSelected(): boolean {
     const id = this.form.get('leaveTypeId')?.value;
     return !!id && this.isCompOffType(id);
+  }
+
+  isCompOffPicked(id: string): boolean {
+    return this.selectedCompOffIds.includes(id);
+  }
+
+  toggleCompOff(id: string): void {
+    if (this.isCompOffPicked(id)) {
+      this.selectedCompOffIds = this.selectedCompOffIds.filter((x) => x !== id);
+      return;
+    }
+    this.selectedCompOffIds = [...this.selectedCompOffIds, id];
+  }
+
+  get selectedCompOffDays(): number {
+    return this.compOffList
+      .filter((c) => this.selectedCompOffIds.includes(c.id))
+      .reduce((sum, c) => sum + Number(c.remainingDays || 0), 0);
   }
 
   loadCompOffList(): void {
@@ -601,11 +619,18 @@ export class EmployeePortalLeaveComponent implements OnInit {
       }
       return;
     }
-    if (this.isCompOffSelected && !this.selectedCompOffId) {
+    if (this.isCompOffSelected && this.selectedCompOffIds.length === 0) {
       this.notyf.error('Please select a comp-off earned date.');
       return;
     }
+    if (this.isCompOffSelected && this.selectedCompOffDays + 0.001 < this.computedLeaveDays) {
+      this.notyf.error('Selected comp-off balance is less than the leave days.');
+      return;
+    }
     const v = this.form.getRawValue();
+    const pickedIds = this.compOffList
+      .filter((c) => this.selectedCompOffIds.includes(c.id))
+      .map((c) => c.id);
     this.submitting = true;
     this.api
       .applyLeave({
@@ -616,13 +641,13 @@ export class EmployeePortalLeaveComponent implements OnInit {
         reason: v.reason!,
         duration_type: v.duration_type,
         to_duration_type: v.to_duration_type,
-        compOffId: this.isCompOffSelected ? this.selectedCompOffId : null,
+        compOffId: this.isCompOffSelected ? pickedIds : null,
       })
       .subscribe({
         next: () => {
           this.submitting = false;
           this.notyf.success('Leave submitted.');
-          this.selectedCompOffId = null;
+          this.selectedCompOffIds = [];
           this.compOffList = [];
           this.form.reset({
             leaveTypeId: '',

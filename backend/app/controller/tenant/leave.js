@@ -846,9 +846,16 @@ exports.applyForLeave = async (req, res) => {
       return Helper.response(false, "Employee not found for this branch", [], res, 200);
     }
 
+    // Comp off is earned by working extra days, so gender on the leave type
+    // must not block the application. Other leave types keep their rule.
+    const compOffName = String(leaveType.leaveName || "").toLowerCase().replace(/[^a-z]/g, "");
+    const compOffCode = String(leaveType.leaveCode || "").toLowerCase().replace(/[^a-z]/g, "");
+    const isCompOffLeave =
+      compOffName.includes("compoff") || compOffCode === "co" || compOffCode.includes("compoff");
+
     // genderRestriction: male | female | all
     const genderRule = String(leaveType.genderRestriction || "all").toLowerCase();
-    if (genderRule !== "all") {
+    if (genderRule !== "all" && !isCompOffLeave) {
       const empGender = String(employee.gender || "").toLowerCase();
       if (!empGender || empGender !== genderRule) {
         return Helper.response(

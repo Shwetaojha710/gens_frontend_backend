@@ -3435,9 +3435,16 @@ exports.AppapplyForLeave = async (req, res) => {
     to_duration_type = "full", // to duration type
   } = req.body;
 
-  // compOffId array aa sakta hai frontend se, string mein convert karo
+  // One id keeps the old single-credit apply. Several ids cover a multi-day leave.
   const rawCompOffId = req.body.compOffId;
-  const compOffId = Array.isArray(rawCompOffId) ? rawCompOffId[0] : rawCompOffId ?? null;
+  const compOffIds = [
+    ...new Set(
+      (Array.isArray(rawCompOffId) ? rawCompOffId : rawCompOffId ? [rawCompOffId] : [])
+        .map((id) => String(id || "").trim())
+        .filter(Boolean),
+    ),
+  ];
+  const compOffId = compOffIds.length === 1 ? compOffIds[0] : compOffIds[0] ?? null;
 
   const tenantId = req.users && req.users.tenantId;
   const createdBy = req.users && req.users.id;
@@ -3475,9 +3482,19 @@ exports.AppapplyForLeave = async (req, res) => {
       return Helper.response(false, "Employee not found for this branch", {}, res, 200);
     }
 
+    // Comp off is earned by working extra days, so gender on the leave type
+    // must not block the application. Other leave types keep their rule.
+    const compOffName = String(leaveType.leaveName || "").toLowerCase().replace(/[^a-z]/g, "");
+    const compOffCode = String(leaveType.leaveCode || "").toLowerCase().replace(/[^a-z]/g, "");
+    const isCompOffLeave =
+      !!compOffId ||
+      compOffName.includes("compoff") ||
+      compOffCode === "co" ||
+      compOffCode.includes("compoff");
+
     // genderRestriction: male | female | all
     const genderRule = String(leaveType.genderRestriction || "all").toLowerCase();
-    if (genderRule !== "all") {
+    if (genderRule !== "all" && !isCompOffLeave) {
       const empGender = String(employee.gender || "").toLowerCase();
       if (!empGender || empGender !== genderRule) {
         return Helper.response(
@@ -3581,6 +3598,189 @@ exports.AppapplyForLeave = async (req, res) => {
         days -= 0.5;
       }
     }
+    // Several earned dates: one leave row per credit, split across the requested dates.
+    // A single compOffId still uses the original path below.
+    if (compOffIds.length > 1) {
+      const records = await comp_off.findAll({
+        where: { id: { [Op.in]: compOffIds }, employeeId, tenantId, branchId },
+      });
+      const byId = new Map(records.map((row) => [String(row.id), row]));
+      for (const id of compOffIds) {
+        const row = byId.get(id);
+        if (!row) {
+          return Helper.response(false, "Comp-off record not found", {}, res, 200);
+        }
+        if (row.approval_status !== "approved") {
+          return Helper.response(false, "Comp-off is not approved yet", {}, res, 200);
+        }
+        if (row.status == "used" || Number(row.remainingDays) <= 0) {
+          return Helper.response(false, "Comp-off is already fully used", {}, res, 200);
+        }
+      }
+
+      const start = moment(fromDate, "YYYY-MM-DD");
+      const end = moment(toDate || fromDate, "YYYY-MM-DD");
+      if (!start.isValid() || !end.isValid() || end.isBefore(start, "day")) {
+        return Helper.response(false, "Invalid leave date", {}, res, 200);
+      }
+      const slices = [];
+      for (let d = start.clone(); d.isSameOrBefore(end, "day"); d.add(1, "day")) {
+        const isFirst = d.isSame(start, "day");
+        const isLast = d.isSame(end, "day");
+        let dur = "full";
+        let units = 1;
+        if (start.isSame(end, "day")) {
+          if (duration_type === "first_half" || duration_type === "second_half") {
+            dur = duration_type;
+            units = 0.5;
+          }
+        } else if (isFirst && (duration_type === "first_half" || duration_type === "second_half")) {
+          dur = duration_type;
+          units = 0.5;
+        } else if (isLast && (to_duration_type === "first_half" || to_duration_type === "second_half")) {
+          dur = to_duration_type;
+          units = 0.5;
+        }
+        slices.push({ date: d.format("YYYY-MM-DD"), days: units, duration: dur });
+      }
+
+      const pool = compOffIds.map((id) => ({
+        id,
+        remaining: Number(byId.get(id).remainingDays),
+      }));
+      const available = pool.reduce((sum, row) => sum + row.remaining, 0);
+      if (available + 1e-9 < days) {
+        return Helper.response(
+          false,
+          `Insufficient comp-off balance. Available: ${available} day(s), Requested: ${days} day(s)`,
+          {},
+          res,
+          200,
+        );
+      }
+
+      const assignments = [];
+      for (const slice of slices) {
+        const credit = pool.find((row) => row.remaining + 1e-9 >= slice.days);
+        if (!credit) {
+          return Helper.response(
+            false,
+            "Selected comp-off dates do not cover each leave day. Pick credits with enough balance.",
+            {},
+            res,
+            200,
+          );
+        }
+        credit.remaining = Math.round((credit.remaining - slice.days) * 10) / 10;
+        const prev = assignments[assignments.length - 1];
+        const continues =
+          prev &&
+          prev.compOffId === credit.id &&
+          moment(slice.date).diff(moment(prev.toDate), "days") === 1 &&
+          prev.to_duration_type === "full" &&
+          slice.duration === "full";
+        if (continues) {
+          prev.toDate = slice.date;
+          prev.days = Math.round((prev.days + slice.days) * 10) / 10;
+          prev.to_duration_type = slice.duration;
+        } else {
+          assignments.push({
+            compOffId: credit.id,
+            fromDate: slice.date,
+            toDate: slice.date,
+            days: slice.days,
+            duration_type: slice.duration,
+            to_duration_type: slice.duration,
+          });
+        }
+      }
+
+      for (const item of assignments) {
+        const existsLeave = await leave_application.findOne({
+          where: {
+            employeeId,
+            leaveTypeId,
+            fromDate: item.fromDate,
+            toDate: item.toDate,
+            duration_type: item.duration_type,
+            to_duration_type: item.to_duration_type,
+            days: item.days,
+            branchId,
+            tenantId,
+            status: { [Op.ne]: "self_declined" },
+            compOffId: item.compOffId,
+          },
+        });
+        if (existsLeave) {
+          return Helper.response(false, "Data Already Exists", {}, res, 200);
+        }
+      }
+
+      const initialStatus = leaveType.requiresApproval === false ? "approved" : "pending";
+      const created = [];
+      for (const item of assignments) {
+        const leaveApplication = await leave_application.create({
+          employeeId,
+          leaveTypeId,
+          fromDate: item.fromDate,
+          toDate: item.toDate,
+          duration_type: item.duration_type,
+          to_duration_type: item.to_duration_type,
+          days: item.days,
+          reason,
+          tenantId,
+          compOffId: item.compOffId,
+          branchId,
+          createdBy,
+          status: initialStatus,
+        });
+        created.push(leaveApplication);
+        const creditRow = byId.get(item.compOffId);
+        const newUsed = Number(creditRow.usedDays) + item.days;
+        const newRemaining = Number(creditRow.remainingDays) - item.days;
+        creditRow.usedDays = newUsed;
+        creditRow.remainingDays = newRemaining;
+        await comp_off.update(
+          {
+            usedDays: newUsed,
+            remainingDays: newRemaining,
+            status: newRemaining <= 0 ? "used" : "active",
+          },
+          { where: { id: item.compOffId } },
+        );
+        await writeAudit({
+          req,
+          actionType: "LEAVE_CREATE",
+          referenceId: leaveApplication.id,
+          employeeId,
+          oldValue: null,
+          newValue: leaveApplication,
+          remarks: `Leave applied (${leaveType.leaveName}/${leaveType.leaveCode})`,
+        });
+      }
+
+      try {
+        const { notifyManagerOnLeaveApply } = require("./headerNotifications");
+        await notifyManagerOnLeaveApply({
+          employeeId,
+          tenantId,
+          branchId,
+          leaveLabel: leaveType.leaveName || leaveType.leaveCode || "leave",
+          days,
+        });
+      } catch (pushErr) {
+        console.error("Leave apply push notify failed:", pushErr?.message || pushErr);
+      }
+
+      return Helper.response(
+        true,
+        "Leave application submitted successfully.",
+        created,
+        res,
+        200,
+      );
+    }
+
     // =============================================
     // COMP-OFF VALIDATION (only when compOffId sent)
     // =============================================

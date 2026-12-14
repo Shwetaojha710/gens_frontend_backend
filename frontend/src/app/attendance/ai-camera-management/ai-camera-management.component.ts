@@ -224,7 +224,8 @@ export class AiCameraManagementComponent implements OnInit, OnDestroy {
     this.previewLoading = true;
     this.previewStarted = false;
 
-    this.faceApi.previewStart(c.id, { max_width: 720, jpeg_quality: 60, target_fps: 8 }).subscribe({
+    // Smaller JPEG + faster poll: base64 frames over GENS/VPN bottleneck FPS more than RTSP.
+    this.faceApi.previewStart(c.id, { max_width: 480, jpeg_quality: 45, target_fps: 12 }).subscribe({
       next: (res) => {
         if (res?.status === 'expired') {
           this.closePreview();
@@ -240,7 +241,7 @@ export class AiCameraManagementComponent implements OnInit, OnDestroy {
         this.fetchPreviewFrame(true);
         this.previewTimer = setInterval(() => {
           if (this.previewLive) this.fetchPreviewFrame();
-        }, 180);
+        }, 90);
       },
       error: () => {
         this.previewLoading = false;
