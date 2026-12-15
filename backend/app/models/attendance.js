@@ -28,7 +28,7 @@ const attendance = sequelize.define("attendance", {
     allowNull: false,
   },
   ip_address: {
-    type: DataTypes.STRING,
+    type: DataTypes.STRING(50),
     allowNull: false,
   },
   date: {

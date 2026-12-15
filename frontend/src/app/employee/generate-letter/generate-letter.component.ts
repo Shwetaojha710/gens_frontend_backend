@@ -49,15 +49,17 @@ export class GenerateLetterComponent implements OnInit, OnDestroy {
   /** Add panel: Employee / Template / Issue Date / Preview */
   showAddForm = false;
 
-  /** Saved / assigned letters — all docs for users */
+  /** Saved / assigned letters — all docs for all users */
   generatedList: GeneratedLetterRow[] = [];
   filteredList: GeneratedLetterRow[] = [];
   listLoading = false;
   listSearch = '';
-  /** When true + employee selected → only that employee's docs */
+  /** When true + employee selected → only that employee's docs (client-side) */
   listFilterEmployeeOnly = false;
   pageSize = 25;
   currentPage = 1;
+  /** Row selection for Assigned Letters table */
+  selectedIds = new Set<string>();
 
   constructor(
     private master: MasterService,
@@ -110,6 +112,19 @@ export class GenerateLetterComponent implements OnInit, OnDestroy {
 
   get totalPages(): number {
     return Math.max(1, Math.ceil(this.filteredList.length / this.pageSize));
+  }
+
+  get selectedCount(): number {
+    return this.selectedIds.size;
+  }
+
+  get allPageSelected(): boolean {
+    const page = this.pagedList;
+    return page.length > 0 && page.every((r) => this.selectedIds.has(r.id));
+  }
+
+  get somePageSelected(): boolean {
+    return this.pagedList.some((r) => this.selectedIds.has(r.id)) && !this.allPageSelected;
   }
 
   loadTemplates(): void {
@@ -181,17 +196,13 @@ export class GenerateLetterComponent implements OnInit, OnDestroy {
   };
 
   onEmployeeChange(): void {
-    if (this.listFilterEmployeeOnly) this.loadGeneratedList();
-    else this.applyListFilter();
+    if (this.listFilterEmployeeOnly) this.applyListFilter();
   }
 
+  /** Always fetch every saved letter for the tenant; optional employee filter is client-side only. */
   loadGeneratedList(): void {
     this.listLoading = true;
-    const body: any = { limit: 2000 };
-    if (this.listFilterEmployeeOnly && this.employeeId) {
-      body.employeeId = this.employeeId;
-    }
-    this.master.listHrGenerated(body).subscribe({
+    this.master.listHrGenerated({ limit: 5000 }).subscribe({
       next: (res: any) => {
         this.listLoading = false;
         if (res?.status) {
@@ -206,6 +217,28 @@ export class GenerateLetterComponent implements OnInit, OnDestroy {
         this.notyf.error(err?.error?.message || 'Failed to load assigned letters');
       },
     });
+  }
+
+  isSelected(id: string): boolean {
+    return this.selectedIds.has(id);
+  }
+
+  toggleRow(id: string, checked: boolean): void {
+    if (checked) this.selectedIds.add(id);
+    else this.selectedIds.delete(id);
+    this.selectedIds = new Set(this.selectedIds);
+  }
+
+  toggleSelectAllPage(checked: boolean): void {
+    for (const row of this.pagedList) {
+      if (checked) this.selectedIds.add(row.id);
+      else this.selectedIds.delete(row.id);
+    }
+    this.selectedIds = new Set(this.selectedIds);
+  }
+
+  clearSelection(): void {
+    this.selectedIds = new Set();
   }
 
   private mapGeneratedRow(row: any): GeneratedLetterRow {
@@ -248,6 +281,11 @@ export class GenerateLetterComponent implements OnInit, OnDestroy {
     }
     this.filteredList = rows;
     this.currentPage = 1;
+    // Drop selection for rows no longer in the filtered set
+    if (this.selectedIds.size) {
+      const keep = new Set(rows.map((r) => r.id));
+      this.selectedIds = new Set([...this.selectedIds].filter((id) => keep.has(id)));
+    }
   }
 
   goPage(p: number): void {

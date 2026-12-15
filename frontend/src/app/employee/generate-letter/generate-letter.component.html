@@ -99,12 +99,13 @@
       <div class="d-flex align-items-center flex-wrap gap-3">
         <div>
           <div class="gl-panel__title">Assigned Letters</div>
-          <div class="gl-panel__hint">View · Print · PDF · Word download</div>
+          <div class="gl-panel__hint">All employees · View · Print · PDF · Word</div>
         </div>
         <div class="gl-chips">
           <span class="gl-chip"><b>{{ totalDocs }}</b> docs</span>
           <span class="gl-chip gl-chip--teal"><b>{{ uniqueEmployees }}</b> employees</span>
           <span class="gl-chip gl-chip--blue"><b>{{ filteredList.length }}</b> showing</span>
+          <span class="gl-chip gl-chip--sel" *ngIf="selectedCount"><b>{{ selectedCount }}</b> selected</span>
         </div>
       </div>
       <button
@@ -130,16 +131,34 @@
           <input
             type="checkbox"
             [(ngModel)]="listFilterEmployeeOnly"
-            (ngModelChange)="loadGeneratedList()"
+            (ngModelChange)="applyListFilter()"
           />
           Only selected employee
         </label>
+        <button
+          type="button"
+          class="btn btn-sm btn-outline-secondary"
+          *ngIf="selectedCount"
+          (click)="clearSelection()"
+        >
+          Clear selection
+        </button>
       </div>
 
       <div class="table-responsive gl-table-wrap" *ngIf="!listLoading; else listBusy">
         <table class="table table-hover align-middle mb-0 gl-table" *ngIf="pagedList.length; else listEmpty">
           <thead>
             <tr>
+              <th class="gl-th-check">
+                <input
+                  type="checkbox"
+                  class="form-check-input gl-row-check"
+                  [checked]="allPageSelected"
+                  [indeterminate]="somePageSelected"
+                  (change)="toggleSelectAllPage($any($event.target).checked)"
+                  title="Select all on this page"
+                />
+              </th>
               <th>Employee</th>
               <th>Document</th>
               <th>Issue date</th>
@@ -148,7 +167,15 @@
             </tr>
           </thead>
           <tbody>
-            <tr *ngFor="let row of pagedList">
+            <tr *ngFor="let row of pagedList" [class.gl-row-selected]="isSelected(row.id)">
+              <td class="gl-td-check">
+                <input
+                  type="checkbox"
+                  class="form-check-input gl-row-check"
+                  [checked]="isSelected(row.id)"
+                  (change)="toggleRow(row.id, $any($event.target).checked)"
+                />
+              </td>
               <td>
                 <div class="d-flex align-items-center gap-2">
                   <span class="gl-avatar">{{ initials(row.employeeLabel || '?') }}</span>
@@ -187,7 +214,7 @@
       <ng-template #listEmpty>
         <div class="gl-empty">
           <div class="gl-empty__title">No assigned letters yet</div>
-          <p class="text-muted mb-3 small">Add Letter → Preview → Save — letters will appear here after saving.</p>
+          <p class="text-muted mb-3 small">Add Letter → Preview → Save — every employee’s saved letters appear here.</p>
           <button type="button" class="btn btn-primary btn-sm" (click)="openAddForm()">+ Add Letter</button>
         </div>
       </ng-template>

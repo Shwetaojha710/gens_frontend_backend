@@ -6848,6 +6848,28 @@ const distanceMetres = (lat1, lng1, lat2, lng2) => {
  * when allowed. Only applies when the branch has a range and coordinates; employees
  * with live location tracking (field staff, isLocation) are not restricted.
  */
+/** Keep values within DB varchar(50) columns (attendance imgs / lat / long / ip). */
+const clipVarchar50 = (value) => {
+  if (value == null || value === "") return null;
+  const s = String(value);
+  if (s.length <= 50) return s;
+  const ext = path.extname(s);
+  if (ext && ext.length < 50 && s.includes(".")) {
+    return s.slice(0, 50 - ext.length) + ext;
+  }
+  return s.slice(0, 50);
+};
+
+const attendanceClientIp = (req) => {
+  const ip = Helper.getIpAddress?.(req) ||
+    req.headers["x-forwarded-for"]?.toString().split(",")[0]?.trim() ||
+    req.socket?.remoteAddress ||
+    "0.0.0.0";
+  return clipVarchar50(ip) || "0.0.0.0";
+};
+
+const attendanceUploadName = (req) => clipVarchar50(req.files?.[0]?.filename || null);
+
 const branchRangeError = async (tenantId, branchId, emp, latitude, longitude) => {
   if (!branchId || emp?.isLocation) return null;
   const b = await branch.findOne({
@@ -6933,10 +6955,10 @@ exports.markattendance = async (req, res) => {
         const pad = (n) => String(n).padStart(2, "0");
         const datetime = `${nowLocal.getFullYear()}-${pad(nowLocal.getMonth() + 1)}-${pad(nowLocal.getDate())} ${pad(nowLocal.getHours())}:${pad(nowLocal.getMinutes())}:${pad(nowLocal.getSeconds())}`;
         openRecord.check_out_time = datetime;
-        openRecord.check_out_img = req.files?.[0]?.filename || null;
+        openRecord.check_out_img = attendanceUploadName(req);
         openRecord.updatedBy = employeeId;
-        openRecord.Outlatitude = req.body?.latitude || null;
-        openRecord.Outlongitude = req.body?.longitude || null;
+        openRecord.Outlatitude = clipVarchar50(req.body?.latitude);
+        openRecord.Outlongitude = clipVarchar50(req.body?.longitude);
         await openRecord.save();
         return Helper.response(true, "Check-out successful", openRecord, res, 200);
       }
@@ -6951,8 +6973,8 @@ exports.markattendance = async (req, res) => {
     const pad = (n) => String(n).padStart(2, "0");
     const datetime = `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())} ${pad(today.getHours())}:${pad(today.getMinutes())}:${pad(today.getSeconds())}`;
 
-    const ip_address =
-      req.headers["x-forwarded-for"] || req.socket.remoteAddress;
+    const ip_address = attendanceClientIp(req);
+    const uploadName = attendanceUploadName(req);
 
     // Find today's attendance
     let attendanceRecord = await attendance.findOne({
@@ -6980,12 +7002,12 @@ exports.markattendance = async (req, res) => {
         month,
         year,
         ip_address,
-        Inlatitude: req.body.latitude || null,
-        Inlongitude: req.body.longitude || null,
+        Inlatitude: clipVarchar50(req.body.latitude),
+        Inlongitude: clipVarchar50(req.body.longitude),
         check_in_time: datetime,
         is_present: true,
         createdBy: employeeId,
-        check_in_img: req.files?.[0]?.filename || null,
+        check_in_img: uploadName,
       });
 
       return Helper.response(
@@ -7008,10 +7030,10 @@ exports.markattendance = async (req, res) => {
     // }
 
     attendanceRecord.check_out_time = datetime;
-    attendanceRecord.check_out_img = req.files?.[0]?.filename || null;
+    attendanceRecord.check_out_img = uploadName;
     attendanceRecord.updatedBy = employeeId;
-    attendanceRecord.Outlatitude = req.body.latitude || null;
-    attendanceRecord.Outlongitude = req.body.longitude || null;
+    attendanceRecord.Outlatitude = clipVarchar50(req.body.latitude);
+    attendanceRecord.Outlongitude = clipVarchar50(req.body.longitude);
     await attendanceRecord.save();
 
     return Helper.response(
