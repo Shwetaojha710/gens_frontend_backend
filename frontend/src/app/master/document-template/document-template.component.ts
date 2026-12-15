@@ -738,14 +738,17 @@ export class DocumentTemplateComponent implements OnInit, OnDestroy {
   syncLetterheadMode(): void {
     this.form.letterheadBlank = this.letterheadMode === 'blank';
     if (!this.form.letterheadPages) this.form.letterheadPages = 'all';
-    // Blank / pre-printed: if Top space was 0 (or unset), use Auto so editor shows the gap
+    // Blank / pre-printed: ensure Top space is visible in the editor right away
     if (
       this.letterheadMode === 'blank' &&
       (this.form.topPaddingMm == null ||
         this.form.topPaddingMm === '' ||
         Number(this.form.topPaddingMm) === 0)
     ) {
-      this.form.topPaddingMm = null;
+      this.form.topPaddingMm = DocumentTemplateComponent.LH_HEADER_MM_DEFAULT;
+      if (!this.topPadOptions.includes(this.form.topPaddingMm)) {
+        this.topPadOptions = [...this.topPadOptions, this.form.topPaddingMm].sort((a, b) => a - b);
+      }
     }
     // Switching to uploaded letterhead — ensure image is loaded for editor bands
     if (this.letterheadMode === 'image' && !this.letterheadBase64 && !this.letterheadUrl) {
@@ -2527,32 +2530,52 @@ ${paginatorScriptTag(paginateCfg)}
 
   /**
    * Toolbar: set ordered-list marker style (1 / a / i) via Quill indent levels.
-   * Same markers show in Preview, PDF and Generate Letter print.
+   * Same markers show in editor, Preview, PDF and Generate Letter print.
    */
   applyOrderedListStyle(kind: 'decimal' | 'lower-alpha' | 'lower-roman' | ''): void {
     if (!kind) return;
+    const typeMap: Record<string, string> = {
+      decimal: 'decimal',
+      'lower-alpha': 'lower-alpha',
+      'lower-roman': 'lower-roman',
+    };
     if (this.useRichEditor) {
-      const map: Record<string, string> = {
-        decimal: 'decimal',
-        'lower-alpha': 'lower-alpha',
-        'lower-roman': 'lower-roman',
-      };
       this.richCmd('insertOrderedList');
-      const el = this.getRichEl();
-      const ol = el?.querySelector('ol');
-      if (ol) (ol as HTMLElement).style.listStyleType = map[kind] || 'decimal';
+      const sel = window.getSelection();
+      let ol: HTMLElement | null = null;
+      const node = sel?.anchorNode as Node | null;
+      if (node) {
+        const el = node.nodeType === Node.ELEMENT_NODE ? (node as HTMLElement) : node.parentElement;
+        ol = el?.closest('ol') as HTMLElement | null;
+      }
+      if (!ol) ol = this.getRichEl()?.querySelector('ol');
+      if (ol) {
+        ol.style.listStyleType = typeMap[kind] || 'decimal';
+        ol.classList.add('hr-doc-ol');
+      }
       this.syncBodyAndPreview();
+      this.notyf.success(
+        kind === 'decimal' ? 'List: 1, 2, 3…' : kind === 'lower-alpha' ? 'List: a, b, c…' : 'List: i, ii, iii…',
+      );
       return;
     }
     if (!this.quill) return;
     this.quill.focus();
-    const range = this.quill.getSelection(true) || { index: Math.max(0, this.quill.getLength() - 1), length: 0 };
+    let range = this.quill.getSelection(true);
+    if (!range) {
+      range = { index: Math.max(0, this.quill.getLength() - 1), length: 0 };
+    }
+    // Expand to full lines so every selected list item gets the style
     const len = Math.max(range.length, 1);
     this.quill.formatLine(range.index, len, 'list', 'ordered', 'user');
     const indent = kind === 'decimal' ? false : kind === 'lower-alpha' ? 1 : 2;
     this.quill.formatLine(range.index, len, 'indent', indent as any, 'user');
     this.form.bodyHtml = this.quill.root.innerHTML;
     this.refreshPrintPreview(false);
+    this.cdr.detectChanges();
+    this.notyf.success(
+      kind === 'decimal' ? 'List: 1, 2, 3…' : kind === 'lower-alpha' ? 'List: a, b, c…' : 'List: i, ii, iii…',
+    );
   }
 
   /**
@@ -3057,16 +3080,20 @@ ${paginatorScriptTag(paginateCfg)}
 
   /** Resolved top padding in mm (saved value or sensible auto default). */
   get effectiveTopPadMm(): number {
+    const blank =
+      this.letterheadMode === 'blank' || this.coerceLetterheadBlank(this.form?.letterheadBlank);
     const custom = this.form?.topPaddingMm;
-    if (custom != null && custom !== '' && !Number.isNaN(Number(custom))) {
-      return Math.min(80, Math.max(0, Number(custom)));
+    const hasCustom = custom != null && custom !== '' && !Number.isNaN(Number(custom));
+    if (hasCustom) {
+      const n = Math.min(80, Math.max(0, Number(custom)));
+      // Blank + 0 was forced by an old bug — treat as Auto so editor shows letterhead gap
+      if (blank && n === 0) return DocumentTemplateComponent.LH_HEADER_MM_DEFAULT;
+      return n;
     }
     // Image letterhead: header band already reserves logo space
     if (this.letterheadMode === 'image' && this.pageBackground) return 0;
     // Blank / pre-printed paper: Auto reserves room for the physical letterhead
-    if (this.letterheadMode === 'blank' || this.coerceLetterheadBlank(this.form?.letterheadBlank)) {
-      return DocumentTemplateComponent.LH_HEADER_MM_DEFAULT;
-    }
+    if (blank) return DocumentTemplateComponent.LH_HEADER_MM_DEFAULT;
     return 0;
   }
 
@@ -3579,7 +3606,11 @@ ${paginatorScriptTag(paginateCfg)}
         topPad = Math.min(80, Math.max(0, topPad));
       }
       if (blankLh && (topPad == null || topPad === 0)) {
-        topPad = null;
+        // Explicit mm so editor --dt-top-pad binds immediately (Auto = letterhead header)
+        topPad = DocumentTemplateComponent.LH_HEADER_MM_DEFAULT;
+        if (!this.topPadOptions.includes(topPad)) {
+          this.topPadOptions = [...this.topPadOptions, topPad].sort((a, b) => a - b);
+        }
       }
     this.form = {
         id: data.id,
@@ -3773,6 +3804,18 @@ ${paginatorScriptTag(paginateCfg)}
     if (!bar) return;
     slot.innerHTML = '';
     slot.appendChild(bar);
+    // Case tools: Quill has no icons — ensure labels + tooltips are present
+    const caseTips: Record<string, string> = {
+      'ql-uppercase': 'UPPERCASE (ABC)',
+      'ql-lowercase': 'lowercase (abc)',
+      'ql-titlecase': 'Title Case (Abc)',
+    };
+    Object.entries(caseTips).forEach(([cls, tip]) => {
+      const btn = bar.querySelector(`button.${cls}`) as HTMLButtonElement | null;
+      if (!btn) return;
+      btn.title = tip;
+      btn.setAttribute('aria-label', tip);
+    });
   }
 
   /**

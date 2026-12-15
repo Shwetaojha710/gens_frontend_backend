@@ -498,9 +498,14 @@
   background: #fff;
 }
 
-.editor-frame--blank .dt-rich-host,
+.editor-frame--blank .dt-rich-host {
+  padding-top: var(--dt-top-pad, 28mm) !important;
+}
 .editor-frame--imported .dt-rich-host {
   padding-top: var(--dt-top-pad, 0);
+}
+.editor-frame--blank.editor-frame--imported .dt-rich-host {
+  padding-top: var(--dt-top-pad, 28mm) !important;
 }
 
 .editor-frame--image.editor-frame--imported .dt-rich-host {
@@ -698,8 +703,8 @@
 }
 
 :host ::ng-deep .editor-frame--blank .ql-editor {
-  /* Pre-printed paper — 0 top; user Top space overrides */
-  padding-top: var(--dt-top-pad, 0);
+  /* Pre-printed paper — default ~letterhead header height when --dt-top-pad unset */
+  padding-top: var(--dt-top-pad, 28mm) !important;
   padding-bottom: 18mm;
 }
 
@@ -709,9 +714,12 @@
   min-height: 200mm;
 }
 
-:host ::ng-deep .editor-frame--imported .ql-editor,
-:host ::ng-deep .editor-frame--blank.editor-frame--imported .ql-editor {
+:host ::ng-deep .editor-frame--imported .ql-editor {
   padding: var(--dt-top-pad, 0) 14mm 14mm;
+  min-height: 220mm;
+}
+:host ::ng-deep .editor-frame--blank.editor-frame--imported .ql-editor {
+  padding: var(--dt-top-pad, 28mm) 14mm 14mm !important;
   min-height: 220mm;
 }
 
@@ -1052,37 +1060,87 @@
 :host ::ng-deep .ql-snow .ql-picker.ql-paragraphspacing .ql-picker-label[data-value='24pt']::before,
 :host ::ng-deep .ql-snow .ql-picker.ql-paragraphspacing .ql-picker-item[data-value='24pt']::before { content: '24 pt'; }
 
-/* Quill toolbar — ABC case tools */
+/* Quill toolbar — ABC case tools (must stay visible in sticky toolbar slot) */
 :host ::ng-deep .ql-snow .ql-toolbar button.ql-uppercase,
 :host ::ng-deep .ql-snow.ql-toolbar button.ql-uppercase,
+:host ::ng-deep .dt-editor-toolbar-slot .ql-toolbar button.ql-uppercase,
 :host ::ng-deep .ql-snow .ql-toolbar button.ql-lowercase,
 :host ::ng-deep .ql-snow.ql-toolbar button.ql-lowercase,
+:host ::ng-deep .dt-editor-toolbar-slot .ql-toolbar button.ql-lowercase,
 :host ::ng-deep .ql-snow .ql-toolbar button.ql-titlecase,
-:host ::ng-deep .ql-snow.ql-toolbar button.ql-titlecase {
+:host ::ng-deep .ql-snow.ql-toolbar button.ql-titlecase,
+:host ::ng-deep .dt-editor-toolbar-slot .ql-toolbar button.ql-titlecase {
   width: auto !important;
-  min-width: 36px;
-  padding: 0 5px !important;
+  min-width: 40px !important;
+  height: 30px !important;
+  padding: 0 8px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  visibility: visible !important;
+  opacity: 1 !important;
+  overflow: visible !important;
+  border: 1px solid #cbd5e1 !important;
+  border-radius: 6px !important;
+  background: #fff !important;
+  color: #334155 !important;
+}
+:host ::ng-deep .ql-snow .ql-toolbar button.ql-uppercase:hover,
+:host ::ng-deep .ql-snow.ql-toolbar button.ql-uppercase:hover,
+:host ::ng-deep .dt-editor-toolbar-slot .ql-toolbar button.ql-uppercase:hover,
+:host ::ng-deep .ql-snow .ql-toolbar button.ql-lowercase:hover,
+:host ::ng-deep .ql-snow.ql-toolbar button.ql-lowercase:hover,
+:host ::ng-deep .dt-editor-toolbar-slot .ql-toolbar button.ql-lowercase:hover,
+:host ::ng-deep .ql-snow .ql-toolbar button.ql-titlecase:hover,
+:host ::ng-deep .ql-snow.ql-toolbar button.ql-titlecase:hover,
+:host ::ng-deep .dt-editor-toolbar-slot .ql-toolbar button.ql-titlecase:hover {
+  background: #e2e8f0 !important;
+  border-color: #94a3b8 !important;
+  color: #0f172a !important;
 }
 :host ::ng-deep .ql-snow .ql-toolbar button.ql-uppercase svg,
+:host ::ng-deep .ql-snow.ql-toolbar button.ql-uppercase svg,
+:host ::ng-deep .dt-editor-toolbar-slot .ql-toolbar button.ql-uppercase svg,
 :host ::ng-deep .ql-snow .ql-toolbar button.ql-lowercase svg,
-:host ::ng-deep .ql-snow .ql-toolbar button.ql-titlecase svg {
+:host ::ng-deep .ql-snow.ql-toolbar button.ql-lowercase svg,
+:host ::ng-deep .dt-editor-toolbar-slot .ql-toolbar button.ql-lowercase svg,
+:host ::ng-deep .ql-snow .ql-toolbar button.ql-titlecase svg,
+:host ::ng-deep .ql-snow.ql-toolbar button.ql-titlecase svg,
+:host ::ng-deep .dt-editor-toolbar-slot .ql-toolbar button.ql-titlecase svg {
   display: none !important;
+  width: 0 !important;
+  height: 0 !important;
 }
-:host ::ng-deep .ql-snow .ql-toolbar button.ql-uppercase::before {
+:host ::ng-deep .ql-snow .ql-toolbar button.ql-uppercase::before,
+:host ::ng-deep .ql-snow.ql-toolbar button.ql-uppercase::before,
+:host ::ng-deep .dt-editor-toolbar-slot .ql-toolbar button.ql-uppercase::before {
   content: 'ABC';
-  font-size: 10px;
-  font-weight: 700;
+  display: inline-block !important;
+  font-size: 11px !important;
+  font-weight: 700 !important;
   letter-spacing: 0.02em;
+  color: inherit !important;
+  line-height: 1 !important;
 }
-:host ::ng-deep .ql-snow .ql-toolbar button.ql-lowercase::before {
+:host ::ng-deep .ql-snow .ql-toolbar button.ql-lowercase::before,
+:host ::ng-deep .ql-snow.ql-toolbar button.ql-lowercase::before,
+:host ::ng-deep .dt-editor-toolbar-slot .ql-toolbar button.ql-lowercase::before {
   content: 'abc';
-  font-size: 10px;
-  font-weight: 500;
+  display: inline-block !important;
+  font-size: 11px !important;
+  font-weight: 600 !important;
+  color: inherit !important;
+  line-height: 1 !important;
 }
-:host ::ng-deep .ql-snow .ql-toolbar button.ql-titlecase::before {
+:host ::ng-deep .ql-snow .ql-toolbar button.ql-titlecase::before,
+:host ::ng-deep .ql-snow.ql-toolbar button.ql-titlecase::before,
+:host ::ng-deep .dt-editor-toolbar-slot .ql-toolbar button.ql-titlecase::before {
   content: 'Abc';
-  font-size: 10px;
-  font-weight: 600;
+  display: inline-block !important;
+  font-size: 11px !important;
+  font-weight: 600 !important;
+  color: inherit !important;
+  line-height: 1 !important;
 }
 
 /* Quill toolbar — Table button label (icon + text) */
