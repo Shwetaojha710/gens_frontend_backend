@@ -1353,6 +1353,22 @@ export class DocumentTemplateComponent implements OnInit, OnDestroy {
     return this.tbActive?.style.textAlign || 'left';
   }
 
+  /** Whether the selected text box (or its caret selection) is bold. */
+  get tbIsBold(): boolean {
+    const text = this.tbActive?.querySelector<HTMLElement>('.hr-tb-text');
+    if (!text) return false;
+    try {
+      if (document.activeElement === text || text.contains(document.activeElement as Node)) {
+        return document.queryCommandState('bold');
+      }
+    } catch {
+      /* ignore */
+    }
+    const probe = text.querySelector('b, strong') || text;
+    const weight = window.getComputedStyle(probe as Element).fontWeight;
+    return weight === 'bold' || parseInt(weight, 10) >= 600;
+  }
+
   /** Row height follows its boxes (top + real height), so text never overlaps the next line. */
   private fitTextBoxRow(row: HTMLElement | null): void {
     const canvas = row?.querySelector<HTMLElement>('.hr-tb-canvas');
@@ -1442,6 +1458,28 @@ export class DocumentTemplateComponent implements OnInit, OnDestroy {
   setTbAlign(align: 'left' | 'center' | 'right'): void {
     if (!this.tbActive) return;
     this.applyTbSpec(this.tbActive, { align });
+    this.afterTextBoxChange();
+  }
+
+  /** Toggle bold on the selection inside the active text box (whole box if nothing selected). */
+  toggleTbBold(): void {
+    const text = this.tbActive?.querySelector<HTMLElement>('.hr-tb-text');
+    if (!text) return;
+    text.focus();
+    const sel = window.getSelection();
+    const inBox =
+      sel &&
+      !sel.isCollapsed &&
+      sel.anchorNode &&
+      text.contains(sel.anchorNode) &&
+      (!sel.focusNode || text.contains(sel.focusNode));
+    if (!inBox) {
+      const range = document.createRange();
+      range.selectNodeContents(text);
+      sel?.removeAllRanges();
+      sel?.addRange(range);
+    }
+    document.execCommand('bold');
     this.afterTextBoxChange();
   }
 
