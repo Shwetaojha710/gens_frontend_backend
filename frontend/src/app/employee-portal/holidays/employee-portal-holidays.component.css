@@ -1,179 +1,1034 @@
-﻿.ep-holidays-page__title {
-  font-weight: 700;
-  color: #0f2942;
-  margin-bottom: 0.25rem;
+﻿/* ═══════════════════════════════════════════════════════════════════
+   Holidays — calendar view. Light by default, dark via :host-context(.ep-dark)
+   ═══════════════════════════════════════════════════════════════════ */
+.ep-hol {
+  --h-card: #ffffff;
+  --h-border: rgba(226, 232, 240, 0.95);
+  --h-shadow: 0 4px 18px rgba(15, 41, 66, 0.06);
+  --h-text: #0f2942;
+  --h-text-2: #1e293b;
+  --h-muted: #475569;
+  --h-soft: #f5f8fc;
+  --h-line: #edf1f6;
+  --h-weekend: #fafbfd;
+  --h-accent: #0d9488;
+  --h-today: #0ea5e9;
+  font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  color: var(--h-text);
+  padding: 0.5rem 0.35rem 1.75rem;
 }
 
-.ep-holidays-page__sub {
-  font-size: 0.9rem;
-  color: #647896;
-  margin-bottom: 1.25rem;
+:host-context(.ep-dark) .ep-hol {
+  --h-card: rgba(17, 29, 58, 0.82);
+  --h-border: rgba(148, 163, 184, 0.14);
+  --h-shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
+  --h-text: #f1f5f9;
+  --h-text-2: #dbe3ee;
+  --h-muted: #b0bccd;
+  --h-soft: rgba(30, 45, 82, 0.55);
+  --h-line: rgba(148, 163, 184, 0.12);
+  --h-weekend: rgba(10, 20, 44, 0.45);
+  --h-accent: #2dd4bf;
+  --h-today: #38bdf8;
 }
 
-.ep-holidays-card {
-  max-width: 520px;
-  border-radius: 1.125rem;
-  background: #f7f9fe;
-  box-shadow: 0 10px 36px rgba(15, 41, 66, 0.08);
-  overflow: hidden;
-  border: 1px solid rgba(0, 129, 201, 0.1);
-}
+/* ── Type tones (chip dots, pills, badges) ── */
+.ep-hol-tone--green  { --t: #16a34a; --t-bg: #dcfce7; --t-fg: #15803d; }
+.ep-hol-tone--blue   { --t: #2563eb; --t-bg: #dbeafe; --t-fg: #1d4ed8; }
+.ep-hol-tone--amber  { --t: #d97706; --t-bg: #fef3c7; --t-fg: #b45309; }
+.ep-hol-tone--violet { --t: #7c3aed; --t-bg: #ede9fe; --t-fg: #6d28d9; }
+.ep-hol-tone--teal   { --t: #0d9488; --t-bg: #ccfbf1; --t-fg: #0f766e; }
+.ep-hol-tone--slate  { --t: #64748b; --t-bg: #e2e8f0; --t-fg: #475569; }
 
-.ep-holidays-card__head {
-  padding: 1rem 1.35rem;
-  background: linear-gradient(180deg, #e4edf8 0%, #eef4ff 100%);
-  border-bottom: 1px solid rgba(0, 129, 201, 0.12);
-}
+:host-context(.ep-dark) .ep-hol-tone--green  { --t: #22c55e; --t-bg: rgba(34, 197, 94, 0.18);  --t-fg: #4ade80; }
+:host-context(.ep-dark) .ep-hol-tone--blue   { --t: #3b82f6; --t-bg: rgba(59, 130, 246, 0.2);  --t-fg: #93c5fd; }
+:host-context(.ep-dark) .ep-hol-tone--amber  { --t: #f59e0b; --t-bg: rgba(245, 158, 11, 0.18); --t-fg: #fbbf24; }
+:host-context(.ep-dark) .ep-hol-tone--violet { --t: #8b5cf6; --t-bg: rgba(139, 92, 246, 0.2);  --t-fg: #c4b5fd; }
+:host-context(.ep-dark) .ep-hol-tone--teal   { --t: #14b8a6; --t-bg: rgba(20, 184, 166, 0.18); --t-fg: #5eead4; }
+:host-context(.ep-dark) .ep-hol-tone--slate  { --t: #94a3b8; --t-bg: rgba(148, 163, 184, 0.16); --t-fg: #cbd5e1; }
 
-.ep-holidays-card__heading {
-  margin: 0;
-  font-weight: 700;
-  font-size: 1.05rem;
-  color: #0f2942;
-  letter-spacing: -0.02em;
-}
-
-.ep-holidays-card__filters {
+/* ── Header ── */
+.ep-hol__head {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.45rem;
-  padding: 0.85rem 1.25rem 1rem;
-  background: #f0f4fb;
-  border-bottom: 1px solid rgba(0, 129, 201, 0.08);
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.75rem 1rem;
+  margin-bottom: 1rem;
 }
 
-.ep-holidays-chip {
-  border: 1px solid rgba(0, 129, 201, 0.22);
-  background: #fff;
-  color: #4e6b8a;
+.ep-hol__title {
+  font-size: clamp(1.35rem, 2.4vw, 1.6rem);
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  color: var(--h-text);
+  margin: 0 0 0.2rem;
+}
+
+.ep-hol__sub {
+  font-size: 0.88rem;
+  color: var(--h-muted);
+  margin: 0;
+}
+
+.ep-hol__filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.ep-hol-chip:not([class*='ep-hol-tone--']) {
+  --t: var(--h-accent);
+}
+
+.ep-hol-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.35rem 0.75rem;
   border-radius: 999px;
-  padding: 0.38rem 0.9rem;
+  border: 1px solid var(--h-border);
+  background: var(--h-card);
+  color: var(--h-text-2);
+  font-size: 0.76rem;
+  font-weight: 600;
+  text-transform: capitalize;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, color 0.15s, box-shadow 0.15s;
+}
+
+.ep-hol-chip:hover {
+  border-color: var(--t);
+  color: var(--h-text);
+}
+
+.ep-hol-chip.is-active {
+  background: var(--t);
+  border-color: var(--t);
+  color: #fff;
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--t) 35%, transparent);
+}
+
+.ep-hol-chip__dot {
+  display: inline-block;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--t);
+}
+
+.ep-hol-chip.is-active .ep-hol-chip__dot {
+  background: #fff;
+}
+
+.ep-hol-chip__n {
+  min-width: 1.2rem;
+  padding: 0 0.3rem;
+  border-radius: 999px;
+  font-size: 0.66rem;
+  text-align: center;
+  background: var(--h-soft);
+  color: var(--h-muted);
+}
+
+.ep-hol-chip.is-active .ep-hol-chip__n {
+  background: rgba(255, 255, 255, 0.25);
+  color: #fff;
+}
+
+.ep-hol__loading {
+  padding: 3rem 1rem;
+  text-align: center;
+  color: var(--h-muted);
+  background: var(--h-card);
+  border: 1px solid var(--h-border);
+  border-radius: 14px;
+}
+
+.ep-hol__muted {
+  color: var(--h-muted);
+}
+
+/* ── Layout ── */
+.ep-hol__layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(19rem, 23rem);
+  gap: 0.9rem;
+  align-items: stretch;
+}
+
+.ep-hol-cal {
+  align-self: start;
+}
+
+/* The list card takes the space left beside the calendar and scrolls inside,
+   so the side column never grows taller than the calendar. */
+.ep-hol-list-card {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  height: 0;
+  min-height: 15rem;
+}
+
+.ep-hol-list-card .ep-hol-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+}
+
+.ep-hol__side {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  min-width: 0;
+}
+
+@media (max-width: 1199.98px) {
+  .ep-hol__layout {
+    grid-template-columns: 1fr;
+  }
+
+  .ep-hol-list-card {
+    height: auto;
+  }
+
+  .ep-hol-list-card .ep-hol-list {
+    max-height: 26rem;
+  }
+}
+
+.ep-hol-card {
+  background: var(--h-card);
+  border: 1px solid var(--h-border);
+  border-radius: 14px;
+  box-shadow: var(--h-shadow);
+  padding: 1rem;
+  min-width: 0;
+}
+
+:host-context(.ep-dark) .ep-hol-card {
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+.ep-hol-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+
+.ep-hol-card__title {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin: 0;
+  font-size: 0.9rem;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--h-text);
+}
+
+.ep-hol-card__title i {
+  color: var(--h-accent);
+  font-size: 1.05rem;
+}
+
+/* ── Calendar ── */
+.ep-hol-cal__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  margin-bottom: 0.9rem;
+}
+
+.ep-hol-cal__nav {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.ep-hol-cal__month {
+  margin: 0;
+  min-width: 10rem;
+  text-align: center;
+  font-size: 1.1rem;
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--h-text);
+}
+
+.ep-hol-icon-btn {
+  width: 2rem;
+  height: 2rem;
+  border-radius: 50%;
+  border: 1px solid var(--h-border);
+  background: var(--h-soft);
+  color: var(--h-text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.15rem;
+  cursor: pointer;
+  transition: border-color 0.15s, color 0.15s;
+}
+
+.ep-hol-icon-btn:hover {
+  border-color: var(--h-accent);
+  color: var(--h-accent);
+}
+
+.ep-hol-cal__bar-right {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.ep-hol-cal__count {
+  font-size: 0.78rem;
+  color: var(--h-muted);
+}
+
+.ep-hol-today-btn {
+  padding: 0.35rem 0.9rem;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--h-accent) 60%, transparent);
+  background: transparent;
+  color: var(--h-accent);
   font-size: 0.78rem;
   font-weight: 600;
   cursor: pointer;
-  transition:
-    background 0.15s ease,
-    color 0.15s ease,
-    border-color 0.15s ease,
-    box-shadow 0.15s ease;
 }
 
-.ep-holidays-chip:hover {
-  border-color: rgba(0, 129, 201, 0.35);
-  color: #0081c9;
+.ep-hol-today-btn:hover {
+  background: color-mix(in srgb, var(--h-accent) 10%, transparent);
 }
 
-.ep-holidays-chip--active {
-  background: #0081c9;
-  color: #fff;
-  border-color: #0081c9;
-  box-shadow: 0 3px 10px rgba(0, 129, 201, 0.28);
+.ep-hol-cal__weekdays,
+.ep-hol-cal__grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
 }
 
-.ep-holidays-card__body {
-  background: #fafcfe;
-  min-height: 4rem;
+.ep-hol-cal__weekdays {
+  gap: 0.4rem;
+  margin-bottom: 0.4rem;
 }
 
-.ep-holiday-row {
+.ep-hol-cal__weekdays span {
+  text-align: center;
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--h-muted);
+  padding: 0.3rem 0;
+}
+
+.ep-hol-cal__weekdays span.is-weekend {
+  color: #ef4444;
+}
+
+.ep-hol-cal__grid {
+  gap: 0.4rem;
+}
+
+.ep-hol-day {
+  position: relative;
   display: flex;
-  align-items: flex-start;
-  gap: 0.85rem;
-  padding: 0.95rem 1.35rem;
-  border-bottom: 1px solid rgba(0, 129, 201, 0.07);
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.25rem;
+  min-height: 4.9rem;
+  padding: 0.4rem;
+  border-radius: 10px;
+  border: 1px solid var(--h-line);
+  background: var(--h-card);
+  color: var(--h-text);
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+  min-width: 0;
+  transition: border-color 0.15s, box-shadow 0.15s, transform 0.15s;
 }
 
-.ep-holiday-row:last-child {
-  border-bottom: none;
+.ep-hol-day:hover {
+  border-color: color-mix(in srgb, var(--h-accent) 50%, transparent);
+  box-shadow: 0 4px 14px rgba(15, 41, 66, 0.08);
 }
 
-.ep-holiday-icon {
-  flex-shrink: 0;
-  width: 2.4rem;
-  height: 2.4rem;
+.ep-hol-day.is-weekend {
+  background: var(--h-weekend);
+}
+
+.ep-hol-day.is-out {
+  opacity: 0.55;
+}
+
+.ep-hol-day.has-holiday {
+  background: linear-gradient(160deg, var(--t-bg) 0%, color-mix(in srgb, var(--t-bg) 40%, var(--h-card)) 100%);
+  border-color: color-mix(in srgb, var(--t) 40%, transparent);
+}
+
+.ep-hol-day.has-holiday:hover {
+  box-shadow: 0 6px 16px color-mix(in srgb, var(--t) 22%, transparent);
+}
+
+.ep-hol-day.is-today:not(.has-holiday) {
+  border-color: color-mix(in srgb, var(--h-today) 55%, transparent);
+  background: color-mix(in srgb, var(--h-today) 6%, var(--h-card));
+}
+
+.ep-hol-day.is-out {
+  border-style: dashed;
+}
+
+.ep-hol-day__top {
   display: flex;
   align-items: center;
+  gap: 0.3rem;
+  min-width: 0;
+}
+
+.ep-hol-day__today-tag {
+  font-size: 0.62rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--h-today);
+}
+
+.ep-hol-day__emoji {
+  margin-left: auto;
+  font-size: 0.95rem;
+  line-height: 1;
+}
+
+.ep-hol-day.is-selected {
+  border-color: var(--h-accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--h-accent) 30%, transparent);
+}
+
+.ep-hol-day__num {
+  align-self: flex-start;
+  min-width: 1.6rem;
+  height: 1.6rem;
+  padding: 0 0.3rem;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
   justify-content: center;
-  font-size: 1.35rem;
-  background: #eef4ff;
-  border-radius: 0.6rem;
-  border: 1px solid rgba(0, 129, 201, 0.1);
-  margin-top: 0.05rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.ep-hol-day.is-weekend .ep-hol-day__num {
+  color: #ef4444;
+}
+
+.ep-hol-day.is-today .ep-hol-day__num {
+  background: var(--h-today);
+  color: #fff;
+  box-shadow: 0 3px 10px color-mix(in srgb, var(--h-today) 45%, transparent);
+}
+
+.ep-hol-day__pill {
+  display: block;
+  margin-top: auto;
+  padding: 0.22rem 0.45rem;
+  border-radius: 6px;
+  border-left: 3px solid var(--t);
+  background: var(--h-card);
+  color: var(--t-fg);
+  font-size: 0.68rem;
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: nowrap;
   overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ep-hol-cal__legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1rem;
+  margin-top: 0.85rem;
+  font-size: 0.72rem;
+  color: var(--h-text-2);
+  text-transform: capitalize;
+}
+
+.ep-hol-cal__legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.ep-hol-cal__legend-today i {
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 50%;
+  background: var(--h-today);
+}
+
+@media (max-width: 767.98px) {
+  .ep-hol-day {
+    min-height: 3.2rem;
+    padding: 0.25rem;
+    align-items: center;
+  }
+
+  .ep-hol-day__num {
+    align-self: center;
+  }
+
+  /* On small screens show a coloured dot instead of the name */
+  .ep-hol-day__pill {
+    width: 0.45rem;
+    height: 0.45rem;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    background: var(--t);
+    font-size: 0;
+  }
+}
+
+/* ── Next holiday ── */
+.ep-hol-next {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(135deg, #e6f7f5 0%, #e3f1fd 60%, #eef0ff 100%);
+  border-color: #cdeae6;
+}
+
+:host-context(.ep-dark) .ep-hol-next {
+  background: linear-gradient(135deg, #0f2b45 0%, #132a5c 60%, #1e1f5c 100%);
+  border-color: rgba(45, 212, 191, 0.3);
+}
+
+.ep-hol-next__glow {
+  position: absolute;
+  right: -2.5rem;
+  top: -2.5rem;
+  width: 9rem;
+  height: 9rem;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(20, 184, 166, 0.28), transparent 70%);
+  pointer-events: none;
+}
+
+.ep-hol-next > *:not(.ep-hol-next__glow) {
   position: relative;
 }
 
-.ep-holiday-img {
+.ep-hol-next__eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin: 0 0 0.75rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--h-accent);
+}
+
+.ep-hol-next__main {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+}
+
+.ep-hol-next__date {
+  flex-shrink: 0;
+  width: 3.9rem;
+  border-radius: 12px;
+  overflow: hidden;
+  text-align: center;
+  background: var(--h-card);
+  border: 1px solid var(--h-border);
+  box-shadow: 0 4px 14px rgba(15, 41, 66, 0.1);
+}
+
+.ep-hol-next__mon {
+  display: block;
+  padding: 0.15rem 0;
+  font-size: 0.66rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #fff;
+  background: linear-gradient(90deg, #0d9488, #14b8a6);
+}
+
+.ep-hol-next__day {
+  display: block;
+  padding: 0.2rem 0 0.3rem;
+  font-size: 1.5rem;
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--h-text);
+}
+
+.ep-hol-next__name {
+  margin: 0 0 0.1rem;
+  font-size: 1.05rem;
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--h-text);
+}
+
+.ep-hol-next__meta {
+  margin: 0 0 0.35rem;
+  font-size: 0.78rem;
+  color: var(--h-text-2);
+}
+
+.ep-hol-next__count {
+  margin-top: 0.85rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.6);
+  font-size: 0.82rem;
+  color: var(--h-text-2);
+  text-align: center;
+}
+
+.ep-hol-next__count strong {
+  font-size: 1.05rem;
+  color: var(--h-accent);
+}
+
+:host-context(.ep-dark) .ep-hol-next__count {
+  background: rgba(10, 20, 44, 0.5);
+}
+
+/* ── Year strip ── */
+.ep-hol-year {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 0.4rem;
+}
+
+.ep-hol-year__m {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.05rem;
+  padding: 0.4rem 0.2rem;
+  border-radius: 9px;
+  border: 1px solid var(--h-line);
+  background: var(--h-soft);
+  color: var(--h-muted);
+  font: inherit;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.ep-hol-year__m span {
+  font-size: 0.68rem;
+  font-weight: 600;
+}
+
+.ep-hol-year__m strong {
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--h-muted);
+}
+
+.ep-hol-year__m.has-any strong {
+  color: var(--h-text);
+}
+
+.ep-hol-year__m.is-zero {
+  opacity: 0.75;
+}
+
+.ep-hol-year__m:hover {
+  border-color: var(--h-accent);
+}
+
+.ep-hol-year__m.is-current {
+  background: linear-gradient(135deg, #0d9488, #14b8a6);
+  border-color: transparent;
+}
+
+.ep-hol-year__m.is-current span,
+.ep-hol-year__m.is-current strong {
+  color: #fff;
+}
+
+/* ── Holiday list ── */
+.ep-hol-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  max-height: 26rem;
+  overflow-y: auto;
+  padding-right: 0.15rem;
+}
+
+.ep-hol-list::-webkit-scrollbar {
+  width: 5px;
+}
+
+.ep-hol-list::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--h-accent) 35%, transparent);
+  border-radius: 999px;
+}
+
+.ep-hol-item {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 0.5rem 0.6rem;
+  border-radius: 10px;
+  border: 1px solid var(--h-line);
+  background: var(--h-soft);
+  cursor: pointer;
+  transition: border-color 0.15s, transform 0.15s;
+}
+
+.ep-hol-item:hover {
+  border-color: color-mix(in srgb, var(--h-accent) 50%, transparent);
+  transform: translateX(2px);
+}
+
+.ep-hol-item.is-selected {
+  border-color: var(--h-accent);
+}
+
+.ep-hol-item.is-past {
+  opacity: 0.88;
+}
+
+.ep-hol-item.is-past .ep-hol-item__text strong {
+  font-weight: 500;
+}
+
+.ep-hol-group {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-top: 0.35rem;
+  padding: 0.1rem 0.15rem;
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--h-muted);
+}
+
+.ep-hol-group:first-child {
+  margin-top: 0;
+}
+
+.ep-hol-group span {
+  min-width: 1.1rem;
+  padding: 0 0.3rem;
+  border-radius: 999px;
+  text-align: center;
+  font-size: 0.64rem;
+  background: var(--h-soft);
+  border: 1px solid var(--h-line);
+}
+
+.ep-hol-group::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--h-line);
+}
+
+.ep-hol-item__icon {
+  width: 2.2rem;
+  height: 2.2rem;
+  flex-shrink: 0;
+  border-radius: 9px;
+  overflow: hidden;
+  background: var(--h-card);
+  border: 1px solid var(--h-border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ep-hol-item__icon img {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  border-radius: 0.6rem;
-  display: block;
 }
 
-.ep-holiday-icon__fallback {
+.ep-hol-item__initials {
   width: 100%;
   height: 100%;
+  display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 1.35rem;
-}
-
-.ep-holiday-name {
+  font-size: 0.74rem;
   font-weight: 700;
-  font-size: 0.95rem;
-  color: #0f2942;
-  line-height: 1.3;
+  letter-spacing: 0.02em;
+  color: #fff;
+  background: linear-gradient(145deg, var(--t), color-mix(in srgb, var(--t) 65%, #000));
 }
 
-.ep-holiday-date {
+:host-context(.ep-dark) .ep-hol-item__initials {
+  background: linear-gradient(145deg, color-mix(in srgb, var(--t) 85%, #fff), var(--t));
+}
+
+.ep-hol-item__text {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.ep-hol-item__text strong {
   font-size: 0.82rem;
-  color: #6b7c99;
-  margin-top: 0.25rem;
-  line-height: 1.35;
+  font-weight: 600;
+  color: var(--h-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.ep-holiday-badge {
+.ep-hol-item__text small {
+  font-size: 0.72rem;
+  color: var(--h-muted);
+}
+
+.ep-hol-badge {
   display: inline-block;
-  margin-top: 0.5rem;
+  flex-shrink: 0;
+  padding: 0.2rem 0.55rem;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--t) 40%, transparent);
+  background: var(--t-bg);
+  color: var(--t-fg);
+  font-size: 0.66rem;
+  font-weight: 600;
+  text-transform: capitalize;
+  white-space: nowrap;
+}
+
+.ep-hol__empty {
+  padding: 1.5rem 0.5rem;
+  text-align: center;
+  font-size: 0.85rem;
+  color: var(--h-muted);
+}
+
+/* ── Next holiday: year progress ── */
+.ep-hol-progress {
+  margin-top: 0.75rem;
+}
+
+.ep-hol-progress__row {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.3rem;
+  font-size: 0.7rem;
+  color: var(--h-text-2);
+}
+
+.ep-hol-progress__bar {
+  height: 6px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--h-accent) 15%, transparent);
+}
+
+.ep-hol-progress__bar span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #0d9488, #38bdf8);
+  transition: width 0.4s ease;
+}
+
+/* ── Holidays in the month shown ── */
+.ep-hol-month {
+  margin-top: 1rem;
+  padding-top: 0.9rem;
+  border-top: 1px solid var(--h-line);
+}
+
+.ep-hol-month__title {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0 0 0.7rem;
+  font-size: 0.9rem;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--h-text);
+}
+
+.ep-hol-month__title i {
+  color: var(--h-accent);
+}
+
+.ep-hol-month__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+  gap: 0.6rem;
+}
+
+.ep-hol-mcard {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  padding: 0.6rem 0.75rem;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--t) 35%, transparent);
+  background: linear-gradient(135deg, var(--t-bg) 0%, var(--h-card) 100%);
+  color: var(--h-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  min-width: 0;
+  transition: transform 0.15s, box-shadow 0.15s;
+}
+
+.ep-hol-mcard:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 6px 16px color-mix(in srgb, var(--t) 22%, transparent);
+}
+
+.ep-hol-mcard.is-selected {
+  box-shadow: 0 0 0 2px var(--t);
+}
+
+.ep-hol-mcard.is-past {
+  opacity: 0.88;
+}
+
+.ep-hol-mcard__date {
+  width: 2.8rem;
+  flex-shrink: 0;
+  padding: 0.25rem 0;
+  border-radius: 9px;
+  text-align: center;
+  color: #fff;
+  background: var(--t);
+  box-shadow: 0 4px 10px color-mix(in srgb, var(--t) 35%, transparent);
+}
+
+.ep-hol-mcard__date span {
+  display: block;
+  font-size: 0.6rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  opacity: 0.9;
+}
+
+.ep-hol-mcard__date strong {
+  display: block;
+  font-size: 1.15rem;
+  line-height: 1.1;
+}
+
+.ep-hol-mcard__text {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.2rem;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.ep-hol-mcard__text strong {
+  max-width: 100%;
+  font-size: 0.85rem;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ep-hol-mcard__when {
+  flex-shrink: 0;
   font-size: 0.7rem;
   font-weight: 600;
-  padding: 0.22rem 0.55rem;
-  border-radius: 0.375rem;
-  letter-spacing: 0.02em;
+  color: var(--t-fg);
 }
 
-.ep-holiday-badge--public {
-  background: #dbeafe;
-  color: #1d4ed8;
+.ep-hol-mcard__when--past {
+  color: var(--h-muted);
 }
 
-.ep-holiday-badge--optional {
-  background: #fef3c7;
-  color: #b45309;
+.ep-hol-month__empty {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.75rem 0.9rem;
+  border-radius: 12px;
+  background: var(--h-soft);
+  border: 1px dashed var(--h-border);
+  font-size: 0.8rem;
+  color: var(--h-text-2);
 }
 
-.ep-holiday-badge--regional {
-  background: #ede9fe;
-  color: #5b21b6;
+.ep-hol-month__empty > span {
+  font-size: 1.6rem;
 }
 
-.ep-holiday-badge--default {
-  background: #e2e8f0;
-  color: #475569;
+.ep-hol-month__empty strong {
+  display: block;
+  color: var(--h-text);
+  font-weight: 600;
 }
 
-.ep-holidays-empty {
-  padding: 2rem 1.35rem;
-  text-align: center;
-  color: #6b7c99;
-  font-size: 0.9rem;
+.ep-hol-month__empty a {
+  color: var(--h-accent);
+  font-weight: 600;
+  text-decoration: none;
 }
 
-.ep-holidays-card__loading {
-  padding: 2.5rem 1.35rem;
-  text-align: center;
-  color: #6b7c99;
-  font-size: 0.9rem;
-  background: #fafcfe;
+.ep-hol-month__empty a:hover {
+  text-decoration: underline;
+}
+
+@media (max-width: 767.98px) {
+  .ep-hol-day__today-tag,
+  .ep-hol-day__emoji {
+    display: none;
+  }
+}
+
+/* ── Stronger secondary text (readability) ── */
+.ep-hol__sub,
+.ep-hol-cal__count,
+.ep-hol-cal__legend,
+.ep-hol-next__meta,
+.ep-hol-progress__row,
+.ep-hol-item__text small,
+.ep-hol-card__head .ep-hol__muted,
+.ep-hol-mcard__when {
+  font-weight: 600;
+}
+
+.ep-hol-cal__weekdays span,
+.ep-hol-year__m span,
+.ep-hol-group,
+.ep-hol-chip,
+.ep-hol-badge {
+  font-weight: 700;
+}
+
+.ep-hol-day__num {
+  font-weight: 700;
+}
+
+.ep-hol-item__text small,
+.ep-hol-cal__count {
+  color: var(--h-text-2);
 }

@@ -1,0 +1,403 @@
+/* ═══════════════════════════════════════════════════════════════════════
+   Employee portal — shared look for every page (light + dark).
+   Global stylesheet (angular.json → styles), scoped to the portal shell so
+   the admin panel is untouched. Dark mode = `.ep-dark` on `.ep-shell`
+   (top-bar toggle). Extra `.ep-content` in selectors beats component CSS.
+   ═══════════════════════════════════════════════════════════════════════ */
+
+.ep-shell .ep-content {
+  font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+
+/* ───────────────────────────── LIGHT ───────────────────────────── */
+
+.ep-shell .ep-content .card,
+.ep-shell .ep-content .ep-glass-card {
+  border-radius: 16px;
+  border: 1px solid rgba(226, 232, 240, 0.95);
+  box-shadow: 0 4px 18px rgba(15, 41, 66, 0.06);
+}
+
+.ep-shell .ep-content .card-header {
+  background: transparent;
+}
+
+.ep-shell .ep-content .card-title,
+.ep-shell .ep-content .card-header h5,
+.ep-shell .ep-content .card-header h6 {
+  font-weight: 700;
+}
+
+.ep-shell .ep-content .form-control,
+.ep-shell .ep-content .form-select {
+  border-radius: 10px;
+  border-color: #dbe3ec;
+  font-size: 0.87rem;
+}
+
+.ep-shell .ep-content .form-control:focus,
+.ep-shell .ep-content .form-select:focus {
+  border-color: rgba(13, 148, 136, 0.55);
+  box-shadow: 0 0 0 3px rgba(13, 148, 136, 0.14);
+}
+
+.ep-shell .ep-content .form-label {
+  font-weight: 600;
+}
+
+.ep-shell .ep-content .btn {
+  border-radius: 10px;
+  font-weight: 600;
+}
+
+.ep-shell .ep-content .btn-primary {
+  border: none;
+  color: #fff;
+  background: linear-gradient(90deg, #0d9488, #14b8a6);
+  box-shadow: 0 4px 12px rgba(13, 148, 136, 0.28);
+}
+
+.ep-shell .ep-content .btn-primary:hover:not(:disabled),
+.ep-shell .ep-content .btn-primary:focus-visible {
+  color: #fff;
+  filter: brightness(1.05);
+  box-shadow: 0 6px 16px rgba(13, 148, 136, 0.36);
+}
+
+.ep-shell .ep-content .btn-outline-primary {
+  color: #0d9488;
+  border-color: rgba(13, 148, 136, 0.55);
+}
+
+.ep-shell .ep-content .btn-outline-primary:hover:not(:disabled) {
+  color: #fff;
+  background: #0d9488;
+  border-color: #0d9488;
+}
+
+/* Pill tabs → segmented bar */
+.ep-shell .ep-content .nav-pills {
+  display: inline-flex;
+  padding: 0.3rem;
+  border-radius: 12px;
+  background: #f1f5f9;
+  border: 1px solid #e2e8f0;
+}
+
+.ep-shell .ep-content .nav-pills .nav-link {
+  border-radius: 9px;
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: #475569;
+  padding: 0.45rem 0.95rem;
+}
+
+.ep-shell .ep-content .nav-pills .nav-link:hover {
+  color: #0f2942;
+}
+
+.ep-shell .ep-content .nav-pills .nav-link.active {
+  color: #fff;
+  background: linear-gradient(90deg, #0d9488, #14b8a6);
+  box-shadow: 0 4px 12px rgba(13, 148, 136, 0.28);
+}
+
+/* Tables */
+.ep-shell .ep-content .table > thead th {
+  font-size: 0.74rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #334155;
+  background: #eef6fb;
+  border-bottom-color: #e2e8f0;
+  white-space: nowrap;
+}
+
+.ep-shell .ep-content .table > tbody td {
+  border-color: #eef2f7;
+  vertical-align: middle;
+}
+
+.ep-shell .ep-content .alert {
+  border-radius: 12px;
+}
+
+.ep-shell .ep-content .modal-content {
+  border-radius: 16px;
+  border: none;
+}
+
+/* ───────────────────────────── DARK ───────────────────────────── */
+
+.ep-shell.ep-dark .ep-content {
+  color: #e2e8f0;
+  --bs-body-color: #e2e8f0;
+  --bs-body-bg: #0b1631;
+  --bs-heading-color: #f1f5f9;
+  --bs-secondary-color: #94a3b8;
+  --bs-border-color: rgba(148, 163, 184, 0.18);
+  --bs-emphasis-color: #f8fafc;
+  --bs-tertiary-bg: rgba(30, 45, 82, 0.55);
+  --bs-secondary-bg: rgba(30, 45, 82, 0.7);
+}
+
+/* Surfaces */
+.ep-shell.ep-dark .ep-content .card,
+.ep-shell.ep-dark .ep-content .ep-glass-card,
+.ep-shell.ep-dark .ep-content .modal-content,
+.ep-shell.ep-dark .ep-content .dropdown-menu,
+.ep-shell.ep-dark .ep-content .accordion-item,
+.ep-shell.ep-dark .ep-content .list-group-item,
+.ep-shell.ep-dark .ep-content .offcanvas {
+  --bs-card-bg: transparent;
+  background-color: rgba(17, 29, 58, 0.88);
+  border-color: rgba(148, 163, 184, 0.14);
+  color: #e2e8f0;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
+}
+
+.ep-shell.ep-dark .ep-content .list-group-item,
+.ep-shell.ep-dark .ep-content .dropdown-menu {
+  box-shadow: none;
+}
+
+.ep-shell.ep-dark .ep-content .card-header,
+.ep-shell.ep-dark .ep-content .card-footer,
+.ep-shell.ep-dark .ep-content .modal-header,
+.ep-shell.ep-dark .ep-content .modal-footer {
+  background: transparent !important;
+  border-color: rgba(148, 163, 184, 0.14) !important;
+}
+
+.ep-shell.ep-dark .ep-content .btn-close {
+  filter: invert(1) grayscale(1) brightness(1.8);
+}
+
+.ep-shell.ep-dark .ep-content .bg-white,
+.ep-shell.ep-dark .ep-content .bg-light,
+.ep-shell.ep-dark .ep-content .bg-body,
+.ep-shell.ep-dark .ep-content .bg-body-tertiary {
+  background-color: rgba(30, 45, 82, 0.55) !important;
+}
+
+/* Text */
+.ep-shell.ep-dark .ep-content :is(h1, h2, h3, h4, h5, h6, .h1, .h2, .h3, .h4, .h5, .h6):not([class*='text-']),
+.ep-shell.ep-dark .ep-content .card-title,
+.ep-shell.ep-dark .ep-content .ep-page-title {
+  color: #f1f5f9;
+  text-shadow: none;
+}
+
+.ep-shell.ep-dark .ep-content .text-dark,
+.ep-shell.ep-dark .ep-content .text-body,
+.ep-shell.ep-dark .ep-content .text-black {
+  color: #f1f5f9 !important;
+}
+
+.ep-shell.ep-dark .ep-content .text-muted,
+.ep-shell.ep-dark .ep-content .text-secondary,
+.ep-shell.ep-dark .ep-content .text-body-secondary,
+.ep-shell.ep-dark .ep-content .ep-page-sub,
+.ep-shell.ep-dark .ep-content .form-text {
+  color: #a3b1c6 !important;
+}
+
+.ep-shell.ep-dark .ep-content .text-primary {
+  color: #5eead4 !important;
+}
+
+.ep-shell.ep-dark .ep-content .form-label,
+.ep-shell.ep-dark .ep-content label {
+  color: #cbd5e1;
+}
+
+.ep-shell.ep-dark .ep-content a:not(.btn):not(.nav-link):not([class*='ep-']) {
+  color: #5eead4;
+}
+
+.ep-shell.ep-dark .ep-content hr,
+.ep-shell.ep-dark .ep-content .border,
+.ep-shell.ep-dark .ep-content .border-top,
+.ep-shell.ep-dark .ep-content .border-bottom,
+.ep-shell.ep-dark .ep-content .border-start,
+.ep-shell.ep-dark .ep-content .border-end {
+  border-color: rgba(148, 163, 184, 0.16) !important;
+}
+
+/* Forms */
+.ep-shell.ep-dark .ep-content .form-control,
+.ep-shell.ep-dark .ep-content .form-select,
+.ep-shell.ep-dark .ep-content .input-group-text {
+  background-color: #0f1c3a;
+  border-color: rgba(148, 163, 184, 0.25);
+  color: #f1f5f9;
+}
+
+.ep-shell.ep-dark .ep-content .form-control::placeholder {
+  color: #7c8ba3;
+}
+
+.ep-shell.ep-dark .ep-content .form-control:disabled,
+.ep-shell.ep-dark .ep-content .form-control[readonly],
+.ep-shell.ep-dark .ep-content .form-select:disabled {
+  background-color: rgba(30, 45, 82, 0.6);
+  color: #a3b1c6;
+}
+
+.ep-shell.ep-dark .ep-content .form-select {
+  --bs-form-select-bg-img: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3e%3cpath fill='none' stroke='%23cbd5e1' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='m2 5 6 6 6-6'/%3e%3c/svg%3e");
+}
+
+.ep-shell.ep-dark .ep-content .form-select option {
+  background: #0f1c3a;
+  color: #f1f5f9;
+}
+
+.ep-shell.ep-dark .ep-content input[type='date'],
+.ep-shell.ep-dark .ep-content input[type='time'],
+.ep-shell.ep-dark .ep-content input[type='month'],
+.ep-shell.ep-dark .ep-content input[type='datetime-local'] {
+  color-scheme: dark;
+}
+
+.ep-shell.ep-dark .ep-content .form-check-input {
+  background-color: #0f1c3a;
+  border-color: rgba(148, 163, 184, 0.4);
+}
+
+.ep-shell.ep-dark .ep-content .form-check-input:checked {
+  background-color: #14b8a6;
+  border-color: #14b8a6;
+}
+
+/* Buttons */
+.ep-shell.ep-dark .ep-content .btn-light,
+.ep-shell.ep-dark .ep-content .btn-outline-secondary,
+.ep-shell.ep-dark .ep-content .btn-outline-dark,
+.ep-shell.ep-dark .ep-content .btn-secondary {
+  color: #e2e8f0;
+  background: rgba(30, 45, 82, 0.7);
+  border-color: rgba(148, 163, 184, 0.3);
+}
+
+.ep-shell.ep-dark .ep-content .btn-light:hover,
+.ep-shell.ep-dark .ep-content .btn-outline-secondary:hover,
+.ep-shell.ep-dark .ep-content .btn-outline-dark:hover,
+.ep-shell.ep-dark .ep-content .btn-secondary:hover {
+  color: #fff;
+  background: rgba(51, 65, 105, 0.9);
+}
+
+.ep-shell.ep-dark .ep-content .btn-outline-primary {
+  color: #5eead4;
+  border-color: rgba(45, 212, 191, 0.5);
+}
+
+/* Tabs */
+.ep-shell.ep-dark .ep-content .nav-pills {
+  background: rgba(30, 45, 82, 0.55);
+  border-color: rgba(148, 163, 184, 0.14);
+}
+
+.ep-shell.ep-dark .ep-content .nav-pills .nav-link:not(.active) {
+  color: #a3b1c6;
+}
+
+.ep-shell.ep-dark .ep-content .nav-pills .nav-link:not(.active):hover {
+  color: #f1f5f9;
+}
+
+.ep-shell.ep-dark .ep-content .nav-tabs {
+  border-color: rgba(148, 163, 184, 0.2);
+}
+
+.ep-shell.ep-dark .ep-content .nav-tabs .nav-link {
+  color: #a3b1c6;
+}
+
+.ep-shell.ep-dark .ep-content .nav-tabs .nav-link.active {
+  color: #f1f5f9;
+  background: rgba(30, 45, 82, 0.7);
+  border-color: rgba(148, 163, 184, 0.2) rgba(148, 163, 184, 0.2) transparent;
+}
+
+/* Tables */
+.ep-shell.ep-dark .ep-content .table {
+  --bs-table-bg: transparent;
+  --bs-table-color: #e2e8f0;
+  --bs-table-striped-bg: rgba(148, 163, 184, 0.05);
+  --bs-table-striped-color: #e2e8f0;
+  --bs-table-hover-bg: rgba(56, 189, 248, 0.06);
+  --bs-table-hover-color: #f8fafc;
+  --bs-table-border-color: rgba(148, 163, 184, 0.12);
+  color: #e2e8f0;
+}
+
+.ep-shell.ep-dark .ep-content .table > thead th {
+  color: #a3b1c6;
+  background: rgba(15, 28, 58, 0.8);
+  border-bottom-color: rgba(148, 163, 184, 0.16);
+}
+
+.ep-shell.ep-dark .ep-content .table > tbody td,
+.ep-shell.ep-dark .ep-content .table > tbody th {
+  border-color: rgba(148, 163, 184, 0.1);
+  color: #e2e8f0;
+}
+
+/* Alerts */
+.ep-shell.ep-dark .ep-content .alert-warning {
+  color: #fcd34d;
+  background: rgba(245, 158, 11, 0.12);
+  border-color: rgba(245, 158, 11, 0.35);
+}
+
+.ep-shell.ep-dark .ep-content .alert-danger {
+  color: #fca5a5;
+  background: rgba(239, 68, 68, 0.12);
+  border-color: rgba(239, 68, 68, 0.35);
+}
+
+.ep-shell.ep-dark .ep-content .alert-success {
+  color: #86efac;
+  background: rgba(34, 197, 94, 0.12);
+  border-color: rgba(34, 197, 94, 0.35);
+}
+
+.ep-shell.ep-dark .ep-content .alert-info,
+.ep-shell.ep-dark .ep-content .alert-primary {
+  color: #7dd3fc;
+  background: rgba(56, 189, 248, 0.12);
+  border-color: rgba(56, 189, 248, 0.35);
+}
+
+.ep-shell.ep-dark .ep-content .alert-secondary,
+.ep-shell.ep-dark .ep-content .alert-light {
+  color: #cbd5e1;
+  background: rgba(148, 163, 184, 0.1);
+  border-color: rgba(148, 163, 184, 0.25);
+}
+
+/* Soft badges (bg-label-*) used by the vendor theme */
+.ep-shell.ep-dark .ep-content [class*='bg-label-'] {
+  filter: brightness(1.25) saturate(1.1);
+}
+
+/* Pagination */
+.ep-shell.ep-dark .ep-content .page-link {
+  color: #cbd5e1;
+  background: rgba(30, 45, 82, 0.7);
+  border-color: rgba(148, 163, 184, 0.2);
+}
+
+.ep-shell.ep-dark .ep-content .page-item.active .page-link {
+  color: #fff;
+  background: #0d9488;
+  border-color: #0d9488;
+}
+
+/* Progress */
+.ep-shell.ep-dark .ep-content .progress {
+  background-color: rgba(148, 163, 184, 0.18);
+}

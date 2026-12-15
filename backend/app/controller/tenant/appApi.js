@@ -269,6 +269,43 @@ const isRealPunch = (raw) => {
   return true;
 };
 
+const clockOnDate = (dayStr, raw) => {
+  const mins = clockMinutes(raw);
+  if (mins == null || !dayStr) return null;
+  const hh = String(Math.floor(mins / 60)).padStart(2, "0");
+  const mm = String(mins % 60).padStart(2, "0");
+  const parsed = moment(`${dayStr} ${hh}:${mm}:00`, "YYYY-MM-DD HH:mm:ss", true);
+  return parsed.isValid() ? parsed : null;
+};
+
+const parsePunchMoment = (raw) => {
+  if (!isRealPunch(raw)) return null;
+  const s = String(raw).trim();
+  const strict = moment(
+    s,
+    ["YYYY-MM-DD HH:mm:ss", "YYYY-MM-DD HH:mm", "YYYY-MM-DDTHH:mm:ss", moment.ISO_8601],
+    true,
+  );
+  if (strict.isValid()) return strict;
+  const loose = moment(s);
+  return loose.isValid() ? loose : null;
+};
+
+// Afternoon / Night: checkout saved as 00:00 on the same attendance date
+// is the next-day end, not the morning before check-in.
+const alignOvernightCheckout = (checkIn, checkOut, shiftStart, shiftEnd) => {
+  if (!checkIn?.isValid?.() || !checkOut?.isValid?.() || !shiftStart?.isValid?.() || !shiftEnd?.isValid?.()) {
+    return checkOut;
+  }
+  const startMin = shiftStart.hours() * 60 + shiftStart.minutes();
+  const endMin = shiftEnd.hours() * 60 + shiftEnd.minutes();
+  const overnight = endMin <= startMin;
+  if (overnight && !checkOut.isAfter(checkIn)) {
+    return checkOut.clone().add(1, "day");
+  }
+  return checkOut;
+};
+
 // Overnight shift (Afternoon / Night): for 30 minutes after shift end, the
 // previous date is still the open punch. Day / General shifts are unchanged.
 const OVERNIGHT_OUT_GRACE_MIN = 30;
@@ -766,7 +803,14 @@ exports.getAttendance = async (req, res) => {
     const totalDays = loopEndDate.date();
     let shiftMap = await Shift.findAll({
       where: { tenantId, shift: shift_id, branchId },
-      attributes: ["day_of_week", "is_week_off", "startTime", "endTime"],
+      attributes: [
+        "day_of_week",
+        "is_week_off",
+        "startTime",
+        "endTime",
+        "workingHours",
+        "status",
+      ],
       raw: true,
     });
 
@@ -811,16 +855,23 @@ exports.getAttendance = async (req, res) => {
         ? !!getEmpShiftForDate(dateStr, dayNum)?.is_week_off
         : weekOffDays.includes(dayNum);
 
+    const fromStr = startDate.format("YYYY-MM-DD");
+    const toStr = endDate.format("YYYY-MM-DD");
     const records = await attendance.findAll({
       where: {
         employeeId: emp_id,
-        check_in_time: {
-          [Op.between]: [
-            startDate.format("YYYY-MM-DD 00:00:00"),
-            endDate.format("YYYY-MM-DD 23:59:59"),
-          ],
-        },
         branchId,
+        [Op.or]: [
+          { date: { [Op.between]: [fromStr, toStr] } },
+          {
+            check_in_time: {
+              [Op.between]: [
+                startDate.format("YYYY-MM-DD 00:00:00"),
+                endDate.format("YYYY-MM-DD 23:59:59"),
+              ],
+            },
+          },
+        ],
       },
       raw: true,
     });
@@ -830,7 +881,7 @@ exports.getAttendance = async (req, res) => {
       raw: true,
     });
 
-    // Restricted holidays are leave days (apply RH), not calendar holidays
+    // Restricted holidays need RH leave applied; gazetted holidays are free days
     const rhTypes = await HolidayType.findAll({
       where: {
         tenantId,
@@ -843,14 +894,100 @@ exports.getAttendance = async (req, res) => {
     });
     const rhTypeIds = rhTypes.map((t) => String(t.id));
 
-    // Group attendance by day
+    const [holidaysInRange, leavesInRange] = await Promise.all([
+      holiday.findAll({
+        where: {
+          tenantId,
+          branchId,
+          status: "active",
+          date: { [Op.between]: [fromStr, toStr] },
+        },
+        raw: true,
+      }),
+      leave_application.findAll({
+        where: {
+          employeeId: emp_id,
+          tenantId,
+          branchId,
+          fromDate: { [Op.lte]: toStr },
+          toDate: { [Op.gte]: fromStr },
+          status: { [Op.notIn]: ["rejected", "self_declined"] },
+        },
+        raw: true,
+      }),
+    ]);
+
+    const gazettedHolidayMap = {};
+    holidaysInRange.forEach((h) => {
+      if (rhTypeIds.length && rhTypeIds.includes(String(h.holiday_type))) return;
+      gazettedHolidayMap[moment(h.date).format("YYYY-MM-DD")] = h;
+    });
+
+    const leaveDurationForDay = (leave, dateStr) => {
+      const from = moment(leave.fromDate).format("YYYY-MM-DD");
+      const to = moment(leave.toDate || leave.fromDate).format("YYYY-MM-DD");
+      const fromDur = leave.duration_type || "full";
+      const toDur = leave.to_duration_type || fromDur;
+      if (from === to) return fromDur;
+      if (dateStr === from) return fromDur;
+      if (dateStr === to) return toDur;
+      return "full";
+    };
+
+    const leaveLabelForDuration = (duration) => {
+      if (duration === "first_half") return "Leave - First Half";
+      if (duration === "second_half") return "Leave - Second Half";
+      return "Leave - Full Day";
+    };
+
+    const leaveForDate = (dateStr) => {
+      const hits = (leavesInRange || []).filter((l) => {
+        const from = moment(l.fromDate).format("YYYY-MM-DD");
+        const to = moment(l.toDate || l.fromDate).format("YYYY-MM-DD");
+        return from <= dateStr && to >= dateStr;
+      });
+      if (!hits.length) return null;
+      // Prefer half-day leave when both halves exist on the same date
+      const halves = hits.filter((l) => {
+        const d = leaveDurationForDay(l, dateStr);
+        return d === "first_half" || d === "second_half";
+      });
+      if (halves.length >= 2) {
+        return { ...halves[0], _dayDuration: "full", _bothHalves: true };
+      }
+      const pick = hits[0];
+      return { ...pick, _dayDuration: leaveDurationForDay(pick, dateStr) };
+    };
+
+    // Group attendance by day (prefer date column; skip week-off markers)
     const groupedRecords = {};
     records.forEach((r) => {
-      const day = moment(r.check_in_time).date();
+      const isWo =
+        r.check_in_time === "WEEK_OFF" || r.check_in_time === "WO";
+      let day = null;
+      if (r.date) {
+        const d = moment(r.date, "YYYY-MM-DD", true);
+        if (d.isValid()) day = d.date();
+      }
+      if (!day && r.check_in_time && !isWo) {
+        const parsed = parsePunchMoment(r.check_in_time);
+        if (parsed) day = parsed.date();
+      }
+      if (!day) return;
       if (!groupedRecords[r.employeeId]) groupedRecords[r.employeeId] = {};
+      const existing = groupedRecords[r.employeeId][day];
+      // Prefer a real punch over a week-off marker if both exist
+      if (
+        existing &&
+        isRealPunch(existing.checkIn) &&
+        (isWo || !isRealPunch(r.check_in_time))
+      ) {
+        return;
+      }
       groupedRecords[r.employeeId][day] = {
-        checkIn: r.check_in_time || null,
-        checkOut: r.check_out_time || null,
+        checkIn: isWo ? null : r.check_in_time || null,
+        checkOut: isWo ? null : r.check_out_time || null,
+        isWeekOff: isWo,
       };
     });
 
@@ -859,164 +996,215 @@ exports.getAttendance = async (req, res) => {
     let data = [];
 
     for (let i = 1; i <= totalDays; i++) {
-      let HolidayData;
+      let HolidayData = null;
       const currentDate = moment(`${year}-${month}-${i}`, "YYYY-MM-DD");
+      const dateStr = currentDate.format("YYYY-MM-DD");
       const dayNum = currentDate.day();
       const entry = recordMap[i];
+      const leaveData = leaveForDate(dateStr);
+      const leaveDuration = leaveData?._dayDuration || null;
+      const leaveLabel = leaveDuration
+        ? leaveData._bothHalves
+          ? "Leave - Full Day"
+          : leaveLabelForDuration(leaveDuration)
+        : null;
+      const isHalfLeave =
+        leaveDuration === "first_half" || leaveDuration === "second_half";
       let status;
 
-      if (!entry) {
-        const holidayWhere = {
-          tenantId,
-          branchId,
-          date: currentDate.format("YYYY-MM-DD"),
-          status: "active",
-        };
-        if (rhTypeIds.length) {
-          holidayWhere.holiday_type = { [Op.notIn]: rhTypeIds };
-        }
-        HolidayData = await holiday.findOne({
-          where: holidayWhere,
-          order: [["date", "ASC"]],
-          raw: true,
-        });
-        if (HolidayData) {
-          status = "Holiday";
-        } else {
-          // Rejected / self_declined leave = not on leave → Absent (if working day)
-          const leaveData = await leave_application.findOne({
-            where: {
-              employeeId: emp_id,
-              tenantId,
-              branchId,
-              fromDate: { [Op.lte]: currentDate },
-              toDate: { [Op.gte]: currentDate },
-              status: {
-                [Op.notIn]: ["rejected", "self_declined"],
-              },
-            },
-          });
-          if (leaveData) {
-            if (leaveData?.duration_type == "first_half") {
-              status = "First Half";
-            } else if (leaveData?.duration_type == "second_half") {
-              status = "Second Half";
-            } else {
-              status = "On Leave";
-            }
-          } else if (isEmpWeekOffDate(currentDate.format("YYYY-MM-DD"), dayNum)) {
-            status = "Week Off";
-          } else {
-            status = "Absent";
-          }
-        }
-      }
-      // Absent
-      // else if (!entry?.checkIn || !entry?.checkOut) {
-      //   status = "Present";
-      // }
-      // Check shift
-      else if (shiftMap.length > 0) {
-        const shiftForDay = getEmpShiftForDate(
-          currentDate.format("YYYY-MM-DD"),
-          dayNum,
-        );
-        if (shiftForDay) {
-          let shiftStart = moment(
-            `${currentDate.format("YYYY-MM-DD")} ${shiftForDay.startTime}`,
-            "YYYY-MM-DD HH:mm:ss",
-          );
-          let shiftEnd = moment(
-            `${currentDate.format("YYYY-MM-DD")} ${shiftForDay.endTime}`,
-            "YYYY-MM-DD HH:mm:ss",
-          );
+      HolidayData = gazettedHolidayMap[dateStr] || null;
+      const hasPunch =
+        entry &&
+        !entry.isWeekOff &&
+        (isRealPunch(entry.checkIn) || isRealPunch(entry.checkOut));
 
-          // Handle overnight shift
-          if (shiftEnd.isBefore(shiftStart)) shiftEnd.add(1, "day");
-
-          // const checkInTime = moment(entry.checkIn);
-          // const checkOutTime = moment(entry.checkOut);
-          // const allowedTime = shiftStart
-          //   .clone()
-          //   .add(AttendanceSettings.graceMinutes, "minutes");
-
-          const checkInTime = moment(entry.checkIn).seconds(0).milliseconds(0);
-          const checkOutTime = moment(entry.checkOut)
-            .seconds(0)
-            .milliseconds(0);
-          const allowedTime = shiftStart
-            .clone()
-            .add(AttendanceSettings?.graceMinutes, "minutes")
-            .seconds(0)
-            .milliseconds(0);
-
-          if (checkInTime.isAfter(allowedTime)) {
-            // const minutesLate = checkInTime.diff(allowedTime, "minutes");
-            // status = `Late by ${minutesLate} Min`;
-            const minutesLate = checkInTime.diff(allowedTime, "minutes");
-            if (minutesLate > 0) {
-              const leavelateData = await leave_application.findOne({
-                where: {
-                  employeeId: emp_id,
-                  tenantId,
-                  branchId,
-                  status: { [Op.notIn]: ["rejected", "self_declined"] },
-                  fromDate: { [Op.lte]: currentDate },
-                  toDate: { [Op.gte]: currentDate },
-                },
-              });
-
-              if (leavelateData) {
-                if (leavelateData?.duration_type == "first_half") {
-                  status = "First Half";
-                } else if (leavelateData?.duration_type == "second_half") {
-                  status = "Second Half";
-                } else {
-                  status = "On Leave";
-                }
-              } else {
-                if (!AttendanceSettings) {
-                  status = "On Time";
-                } else {
-                  if (minutesLate >= 60) {
-                    const hours = Math.floor(minutesLate / 60);
-                    const mins = minutesLate % 60;
-
-                    if (mins === 0) {
-                      status = `Late by ${hours} hr${hours > 1 ? "s" : ""}`;
-                    } else {
-                      status = `Late by ${hours} hr${
-                        hours > 1 ? "s" : ""
-                      } ${mins} min`;
-                    }
-                  } else {
-                    status = `Late by ${minutesLate} min`;
-                  }
-                }
-              }
-            } else {
-              status = "Absent";
-            }
-          } else if (checkOutTime.isBefore(shiftEnd)) {
-            status = "Half Day";
-          } else {
-            status = "On Time";
-          }
+      // No real punch: Leave → Gazetted Holiday → Week Off → Absent
+      if (!hasPunch) {
+        if (leaveLabel) {
+          status = leaveLabel;
+        } else if (HolidayData) {
+          status = "Gazetted Holiday";
+        } else if (entry?.isWeekOff || isEmpWeekOffDate(dateStr, dayNum)) {
+          status = "Week Off";
         } else {
           status = "Absent";
         }
       }
+      // Real punch: shift-based status; half leave stays visible with attendance
+      else if (shiftMap.length > 0) {
+        const shiftForDay = getEmpShiftForDate(dateStr, dayNum);
+        if (shiftForDay && !shiftForDay.is_week_off) {
+          let shiftStart = (
+            clockOnDate(dateStr, shiftForDay.startTime) ||
+            moment(`${dateStr} ${shiftForDay.startTime}`, "YYYY-MM-DD HH:mm:ss")
+          )
+            .clone()
+            .seconds(0)
+            .milliseconds(0);
+          let shiftEnd = (
+            clockOnDate(dateStr, shiftForDay.endTime) ||
+            moment(`${dateStr} ${shiftForDay.endTime}`, "YYYY-MM-DD HH:mm:ss")
+          )
+            .clone()
+            .seconds(0)
+            .milliseconds(0);
+
+          if (shiftEnd.isBefore(shiftStart) || shiftEnd.isSame(shiftStart)) {
+            shiftEnd.add(1, "day");
+          }
+
+          const checkInTime = parsePunchMoment(entry.checkIn)
+            ?.clone()
+            .seconds(0)
+            .milliseconds(0);
+          let checkOutTime = parsePunchMoment(entry.checkOut)
+            ?.clone()
+            .seconds(0)
+            .milliseconds(0);
+          if (checkInTime && checkOutTime) {
+            checkOutTime = alignOvernightCheckout(
+              checkInTime,
+              checkOutTime,
+              shiftStart,
+              shiftEnd,
+            );
+          }
+
+          const allowedTime = shiftStart
+            .clone()
+            .add(AttendanceSettings?.graceMinutes || 0, "minutes")
+            .seconds(0)
+            .milliseconds(0);
+
+          let attendanceStatus = "Present";
+          if (!checkInTime) {
+            attendanceStatus = leaveLabel || "Absent";
+          } else if (checkInTime.isAfter(allowedTime)) {
+            const minutesLate = checkInTime.diff(allowedTime, "minutes");
+            if (minutesLate > 0) {
+              if (!AttendanceSettings) {
+                attendanceStatus = "On Time";
+              } else if (minutesLate >= 60) {
+                const hours = Math.floor(minutesLate / 60);
+                const mins = minutesLate % 60;
+                attendanceStatus =
+                  mins === 0
+                    ? `Late by ${hours} hr${hours > 1 ? "s" : ""}`
+                    : `Late by ${hours} hr${hours > 1 ? "s" : ""} ${mins} min`;
+              } else {
+                attendanceStatus = `Late by ${minutesLate} min`;
+              }
+            } else {
+              attendanceStatus = "Present";
+            }
+          } else if (!checkOutTime) {
+            attendanceStatus = "Present";
+          } else if (checkOutTime.isBefore(shiftEnd)) {
+            attendanceStatus = "Half Day";
+          } else {
+            attendanceStatus = "On Time";
+          }
+
+          if (leaveLabel && !isHalfLeave) {
+            // Full-day leave wins over a stray punch
+            status = leaveLabel;
+          } else if (isHalfLeave && leaveLabel) {
+            status = `${leaveLabel} · ${attendanceStatus}`;
+          } else {
+            status = attendanceStatus;
+          }
+        } else if (leaveLabel) {
+          status = leaveLabel;
+        } else if (entry?.isWeekOff || isEmpWeekOffDate(dateStr, dayNum)) {
+          status = "Week Off";
+        } else if (HolidayData) {
+          status = "Gazetted Holiday";
+        } else {
+          status = hasPunch ? "Present" : "Absent";
+        }
+      } else if (leaveLabel) {
+        status = leaveLabel;
+      } else if (HolidayData) {
+        status = "Gazetted Holiday";
+      } else if (isEmpWeekOffDate(dateStr, dayNum)) {
+        status = "Week Off";
+      } else {
+        status = hasPunch ? "Present" : "Absent";
+      }
+
+      const dateStrForHours = currentDate.format("YYYY-MM-DD");
+      const checkInFmt = parsePunchMoment(entry?.checkIn);
+      let checkOutFmt = parsePunchMoment(entry?.checkOut);
+      const shiftForHours = getEmpShiftForDate(dateStrForHours, dayNum);
+      let workedHours = 0;
+      let expectedHours = 0;
+      if (shiftForHours && !shiftForHours.is_week_off) {
+        const sStart = (
+          clockOnDate(dateStrForHours, shiftForHours.startTime) ||
+          moment(
+            `${dateStrForHours} ${shiftForHours.startTime}`,
+            "YYYY-MM-DD HH:mm:ss",
+          )
+        )
+          .clone()
+          .seconds(0)
+          .milliseconds(0);
+        let sEnd = (
+          clockOnDate(dateStrForHours, shiftForHours.endTime) ||
+          moment(
+            `${dateStrForHours} ${shiftForHours.endTime}`,
+            "YYYY-MM-DD HH:mm:ss",
+          )
+        )
+          .clone()
+          .seconds(0)
+          .milliseconds(0);
+        if (sEnd.isBefore(sStart) || sEnd.isSame(sStart)) sEnd.add(1, "day");
+        expectedHours = Math.max(0, sEnd.diff(sStart, "hours", true));
+        if (checkInFmt && checkOutFmt) {
+          checkOutFmt = alignOvernightCheckout(
+            checkInFmt,
+            checkOutFmt.clone().seconds(0).milliseconds(0),
+            sStart,
+            sEnd,
+          );
+          workedHours = Math.max(
+            0,
+            checkOutFmt.diff(
+              checkInFmt.clone().seconds(0).milliseconds(0),
+              "hours",
+              true,
+            ),
+          );
+        }
+      } else if (checkInFmt && checkOutFmt) {
+        let out = checkOutFmt.clone().seconds(0).milliseconds(0);
+        const inn = checkInFmt.clone().seconds(0).milliseconds(0);
+        if (!out.isAfter(inn)) out.add(1, "day");
+        workedHours = Math.max(0, out.diff(inn, "hours", true));
+      }
+
+      const workedRounded = Number(workedHours.toFixed(2));
+      const expectedRounded = Number(expectedHours.toFixed(2));
+      const hoursLabel = (() => {
+        const totalMin = Math.round(workedRounded * 60);
+        return `${Math.floor(totalMin / 60)} hr ${totalMin % 60} min`;
+      })();
 
       data.push({
-        date: currentDate.format("YYYY-MM-DD"),
-        checkIn: entry?.checkIn ? moment(entry.checkIn).format("HH:mm") : null,
-        checkOut: entry?.checkOut
-          ? moment(entry.checkOut).format("HH:mm")
+        date: dateStrForHours,
+        checkIn: checkInFmt ? checkInFmt.format("HH:mm") : null,
+        checkOut: parsePunchMoment(entry?.checkOut)
+          ? parsePunchMoment(entry.checkOut).format("HH:mm")
           : null,
         status,
         day: currentDate.format("dddd"),
         image: HolidayData?.image ?? null,
         holidayName: HolidayData?.holiday_name ?? null,
+        leaveType: leaveDuration || null,
+        workedHours: workedRounded,
+        workedHoursLabel: hoursLabel,
+        expectedHours: expectedRounded,
       });
     }
     data = data.sort((a, b) => new Date(b.date) - new Date(a.date));
@@ -1062,6 +1250,7 @@ exports.getAttendance = async (req, res) => {
       hasEmpWeekOffConfig
         ? (dateStr) => isEmpWeekOffDate(dateStr, moment(dateStr).day())
         : null,
+      (dateStr) => getEmpShiftForDate(dateStr, moment(dateStr).day()),
     );
 
     const dataAsc = [...data].sort(
@@ -6301,17 +6490,27 @@ exports.getEmployeeMonthlyAttendance = async (req, res) => {
         if (leaveStatus && (leaveStatus === "First Half" || leaveStatus === "Second Half")) {
           status = leaveStatus;
         } else if (shiftForDay && checkIn) {
-          const shiftStart = moment(
-            `${dateStr} ${shiftForDay.startTime}`,
-            "YYYY-MM-DD HH:mm:ss",
-          );
-          let shiftEnd = moment(
-            `${dateStr} ${shiftForDay.endTime}`,
-            "YYYY-MM-DD HH:mm:ss",
-          );
-          if (shiftEnd.isBefore(shiftStart)) shiftEnd.add(1, "day");
+          const shiftStart = (
+            clockOnDate(dateStr, shiftForDay.startTime) ||
+            moment(`${dateStr} ${shiftForDay.startTime}`, "YYYY-MM-DD HH:mm:ss")
+          )
+            .clone()
+            .seconds(0)
+            .milliseconds(0);
+          let shiftEnd = (
+            clockOnDate(dateStr, shiftForDay.endTime) ||
+            moment(`${dateStr} ${shiftForDay.endTime}`, "YYYY-MM-DD HH:mm:ss")
+          )
+            .clone()
+            .seconds(0)
+            .milliseconds(0);
+          if (shiftEnd.isBefore(shiftStart) || shiftEnd.isSame(shiftStart)) {
+            shiftEnd.add(1, "day");
+          }
 
-          const checkInTime = moment(`${dateStr} ${checkIn}`, "YYYY-MM-DD HH:mm");
+          const checkInTime = moment(`${dateStr} ${checkIn}`, "YYYY-MM-DD HH:mm")
+            .seconds(0)
+            .milliseconds(0);
           const allowedTime = shiftStart
             .clone()
             .add(AttendanceSettings?.graceMinutes || 0, "minutes");
@@ -6329,9 +6528,17 @@ exports.getEmployeeMonthlyAttendance = async (req, res) => {
               status = `Late by ${minutesLate} min`;
             }
           } else if (checkOut) {
-            const checkOutTime = moment(
+            let checkOutTime = moment(
               `${dateStr} ${checkOut}`,
               "YYYY-MM-DD HH:mm",
+            )
+              .seconds(0)
+              .milliseconds(0);
+            checkOutTime = alignOvernightCheckout(
+              checkInTime,
+              checkOutTime,
+              shiftStart,
+              shiftEnd,
             );
             status = checkOutTime.isBefore(shiftEnd) ? "Half Day" : "Present";
           } else {

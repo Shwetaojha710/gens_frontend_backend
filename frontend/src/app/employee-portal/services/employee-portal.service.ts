@@ -98,10 +98,12 @@ export class EmployeePortalService {
     );
   }
 
-  markAttendance(latitude?: number, longitude?: number): Observable<unknown> {
+  /** Check-in / check-out. `selfie` (face photo) is stored as check_in_img / check_out_img, like the mobile app. */
+  markAttendance(latitude?: number, longitude?: number, selfie?: Blob): Observable<unknown> {
     const fd = new FormData();
     if (latitude != null) fd.append('latitude', String(latitude));
     if (longitude != null) fd.append('longitude', String(longitude));
+    if (selfie) fd.append('image', selfie, `selfie_${Date.now()}.jpg`);
     return this.unwrap(
       this.http.post<{ status: unknown; data: unknown }>(`${this.base}mark-attendance`, fd),
     );

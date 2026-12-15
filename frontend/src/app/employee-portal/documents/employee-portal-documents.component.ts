@@ -4,11 +4,12 @@ import SignaturePad from 'signature_pad';
 import { EmployeePortalService } from '../services/employee-portal.service';
 import { Notyf } from 'notyf';
 import { environment } from '../../../environments/environment';
+import { EpPageHeroComponent } from '../shared/ep-page-hero.component';
 
 @Component({
   selector: 'app-employee-portal-documents',
   standalone: true,
-  imports: [CommonModule],
+  imports: [EpPageHeroComponent, CommonModule],
   templateUrl: './employee-portal-documents.component.html',
   styleUrl: './employee-portal-documents.component.css',
 })

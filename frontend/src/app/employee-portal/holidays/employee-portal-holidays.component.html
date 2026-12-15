@@ -1,60 +1,233 @@
-<div class="container-fluid ep-holidays-page">
-  <h4 class="ep-holidays-page__title">Holidays</h4>
-  <p class="ep-holidays-page__sub">Company calendar for the current year.</p>
-
-  <div class="ep-holidays-card">
-    <div class="ep-holidays-card__head">
-      <h5 class="ep-holidays-card__heading">Upcoming holidays</h5>
-    </div>
-
-    <div class="ep-holidays-card__filters" *ngIf="!loading && list.length > 0">
+<div class="container-fluid ep-hol">
+  <!-- Header -->
+  <ep-page-hero title="Holidays" icon="ri-government-line">
+    <span hero-sub>Company holiday calendar for {{ viewYear }}.</span>
+    <div hero-actions>
+      <div class="ep-hol__filters" *ngIf="!loading && list.length > 0">
       <button
         type="button"
-        class="ep-holidays-chip"
-        [class.ep-holidays-chip--active]="selectedType === null"
+        class="ep-hol-chip"
+        [class.is-active]="selectedType === null"
         (click)="selectFilter(null)"
       >
-        All
+        All <span class="ep-hol-chip__n">{{ typeCount(null) }}</span>
       </button>
       <button
         type="button"
-        class="ep-holidays-chip"
         *ngFor="let typ of uniqueTypes"
-        [class.ep-holidays-chip--active]="selectedType === typ"
+        class="ep-hol-chip"
+        [ngClass]="'ep-hol-tone--' + tone(typ)"
+        [class.is-active]="selectedType === typ"
         (click)="selectFilter(typ)"
       >
-        {{ typ }}
+        <i class="ep-hol-chip__dot"></i>{{ typ }} <span class="ep-hol-chip__n">{{ typeCount(typ) }}</span>
       </button>
     </div>
-
-    <div class="ep-holidays-card__body" *ngIf="!loading">
-      <div class="ep-holiday-row" *ngFor="let h of displayList">
-        <div class="ep-holiday-icon" aria-hidden="true">
-          <img
-
-            [src]="holidayImageUrl(h)"
-            [alt]="$any(h['holiday_name'])"
-            class="ep-holiday-img"
-            (error)="$any($event.target).style.display='none'; $any($event.target).nextElementSibling.style.display='flex'"
-          />
-          <span
-            class="ep-holiday-icon__fallback"
-            [style.display]="holidayImageUrl(h) ? 'none' : 'flex'"
-          >{{ holidayIcon(typeLabel(h)) }}</span>
-        </div>
-        <div class="ep-holiday-row__text">
-          <div class="ep-holiday-name">{{ h['holiday_name'] }}</div>
-          <div class="ep-holiday-date">{{ $any(h['date']) | date : 'mediumDate' }}</div>
-          <span [ngClass]="badgeClass(typeLabel(h))">{{ typeLabel(h) }}</span>
-        </div>
-      </div>
-
-      <div class="ep-holidays-empty" *ngIf="list.length === 0">No holidays for this year.</div>
-      <div class="ep-holidays-empty" *ngIf="list.length > 0 && displayList.length === 0">
-        No holidays match this type.
-      </div>
     </div>
+  </ep-page-hero>
 
-    <div class="ep-holidays-card__loading" *ngIf="loading">Loading…</div>
+  <div class="ep-hol__loading" *ngIf="loading">
+    <span class="spinner-border spinner-border-sm" role="status"></span> Loading holidays…
+  </div>
+
+  <div class="ep-hol__layout" *ngIf="!loading">
+    <!-- Calendar -->
+    <section class="ep-hol-card ep-hol-cal">
+      <div class="ep-hol-cal__bar">
+        <div class="ep-hol-cal__nav">
+          <button type="button" class="ep-hol-icon-btn" (click)="prevMonth()" aria-label="Previous month">
+            <i class="ri ri-arrow-left-s-line"></i>
+          </button>
+          <h2 class="ep-hol-cal__month">{{ viewMonthDate | date : 'MMMM y' }}</h2>
+          <button type="button" class="ep-hol-icon-btn" (click)="nextMonth()" aria-label="Next month">
+            <i class="ri ri-arrow-right-s-line"></i>
+          </button>
+        </div>
+        <div class="ep-hol-cal__bar-right">
+          <span class="ep-hol-cal__count">
+            {{ monthHolidays.length }} holiday{{ monthHolidays.length === 1 ? '' : 's' }} this month
+          </span>
+          <button type="button" class="ep-hol-today-btn" (click)="goToday()">Today</button>
+        </div>
+      </div>
+
+      <div class="ep-hol-cal__weekdays">
+        <span *ngFor="let wd of weekdays; let i = index" [class.is-weekend]="i === 0 || i === 6">{{ wd }}</span>
+      </div>
+
+      <div class="ep-hol-cal__grid">
+        <button
+          type="button"
+          *ngFor="let cell of calendarCells; trackBy: trackIso"
+          class="ep-hol-day"
+          [class.is-out]="!cell.inMonth"
+          [class.is-today]="cell.isToday"
+          [class.is-weekend]="cell.isWeekend"
+          [class.has-holiday]="cell.holidays.length > 0"
+          [class.is-selected]="cell.iso === selectedIso"
+          [ngClass]="cellTone(cell) ? 'ep-hol-tone--' + cellTone(cell) : ''"
+          (click)="selectCell(cell)"
+        >
+          <span class="ep-hol-day__top">
+            <span class="ep-hol-day__num">{{ cell.day }}</span>
+            <span class="ep-hol-day__today-tag" *ngIf="cell.isToday">Today</span>
+          </span>
+          <span
+            *ngFor="let h of cell.holidays"
+            class="ep-hol-day__pill"
+            [ngClass]="'ep-hol-tone--' + tone(typeLabel(h))"
+            [title]="$any(h['holiday_name']) + ' · ' + typeLabel(h)"
+          >{{ h['holiday_name'] }}</span>
+        </button>
+      </div>
+
+      <div class="ep-hol-cal__legend">
+        <span *ngFor="let typ of uniqueTypes" [ngClass]="'ep-hol-tone--' + tone(typ)">
+          <i class="ep-hol-chip__dot"></i>{{ typ }}
+        </span>
+        <span class="ep-hol-cal__legend-today"><i></i>Today</span>
+      </div>
+
+      <!-- Holidays in the month shown -->
+      <div class="ep-hol-month">
+        <h3 class="ep-hol-month__title">
+          <i class="ri ri-calendar-event-line"></i> Holidays in {{ viewMonthDate | date : 'MMMM' }}
+        </h3>
+        <div class="ep-hol-month__grid" *ngIf="monthHolidays.length; else monthEmpty">
+          <button
+            type="button"
+            *ngFor="let h of monthHolidays"
+            class="ep-hol-mcard"
+            [ngClass]="'ep-hol-tone--' + tone(typeLabel(h))"
+            [class.is-selected]="isoOf(h) === selectedIso"
+            [class.is-past]="isPast(h)"
+            (click)="focusHoliday(h)"
+          >
+            <span class="ep-hol-mcard__date">
+              <span>{{ dateOf(h) | date : 'EEE' }}</span>
+              <strong>{{ dateOf(h) | date : 'd' }}</strong>
+            </span>
+            <span class="ep-hol-mcard__text">
+              <strong>{{ h['holiday_name'] }}</strong>
+              <span [ngClass]="badgeClass(typeLabel(h))">{{ typeLabel(h) }}</span>
+            </span>
+            <span class="ep-hol-mcard__when" *ngIf="!isPast(h)">
+              {{ daysUntil(h) === 0 ? 'Today' : daysUntil(h) === 1 ? 'Tomorrow' : 'in ' + daysUntil(h) + ' days' }}
+            </span>
+            <span class="ep-hol-mcard__when ep-hol-mcard__when--past" *ngIf="isPast(h)">Passed</span>
+          </button>
+        </div>
+        <ng-template #monthEmpty>
+          <div class="ep-hol-month__empty">
+            <span aria-hidden="true">🌤️</span>
+            <div>
+              <strong>No holidays this month</strong>
+              <p class="mb-0" *ngIf="nextAfterViewMonth as na">
+                Next: <a href="javascript:void(0)" (click)="focusHoliday(na)">{{ na['holiday_name'] }}</a>
+                on {{ dateOf(na) | date : 'MMM d' }}
+              </p>
+            </div>
+          </div>
+        </ng-template>
+      </div>
+    </section>
+
+    <!-- Side column -->
+    <aside class="ep-hol__side">
+      <!-- Next holiday -->
+      <section class="ep-hol-card ep-hol-next" *ngIf="nextHoliday as nh; else noNext">
+        <div class="ep-hol-next__glow" aria-hidden="true"></div>
+        <p class="ep-hol-next__eyebrow"><i class="ri ri-sparkling-2-fill"></i> Next holiday</p>
+        <div class="ep-hol-next__main">
+          <div class="ep-hol-next__date">
+            <span class="ep-hol-next__mon">{{ dateOf(nh) | date : 'MMM' }}</span>
+            <span class="ep-hol-next__day">{{ dateOf(nh) | date : 'd' }}</span>
+          </div>
+          <div class="min-w-0">
+            <h3 class="ep-hol-next__name">{{ nh['holiday_name'] }}</h3>
+            <p class="ep-hol-next__meta">{{ dateOf(nh) | date : 'EEEE, MMM d, y' }}</p>
+            <span [ngClass]="badgeClass(typeLabel(nh))">{{ typeLabel(nh) }}</span>
+          </div>
+        </div>
+        <div class="ep-hol-next__count">
+          <ng-container *ngIf="daysUntil(nh) === 0">🎉 It's today!</ng-container>
+          <ng-container *ngIf="daysUntil(nh) === 1">Tomorrow</ng-container>
+          <ng-container *ngIf="daysUntil(nh) > 1"><strong>{{ daysUntil(nh) }}</strong> days to go</ng-container>
+        </div>
+        <div class="ep-hol-progress">
+          <div class="ep-hol-progress__row">
+            <span>Year progress</span>
+            <span>{{ pastCount }} of {{ displayList.length }} holidays passed</span>
+          </div>
+          <div class="ep-hol-progress__bar"><span [style.width.%]="yearProgressPct"></span></div>
+        </div>
+      </section>
+      <ng-template #noNext>
+        <section class="ep-hol-card ep-hol-next ep-hol-next--empty">
+          <p class="ep-hol-next__eyebrow"><i class="ri ri-sparkling-2-fill"></i> Next holiday</p>
+          <p class="mb-0 ep-hol__muted">No upcoming holidays{{ selectedType ? ' of this type' : '' }}.</p>
+        </section>
+      </ng-template>
+
+      <!-- Year overview -->
+      <section class="ep-hol-card">
+        <div class="ep-hol-card__head">
+          <h3 class="ep-hol-card__title"><i class="ri ri-calendar-2-line"></i> {{ viewYear }} at a glance</h3>
+        </div>
+        <div class="ep-hol-year">
+          <button
+            type="button"
+            *ngFor="let m of yearStrip"
+            class="ep-hol-year__m"
+            [class.is-current]="m.month === viewMonth"
+            [class.has-any]="m.count > 0"
+            [class.is-zero]="m.count === 0"
+            (click)="goToMonth(m.month)"
+          >
+            <span>{{ monthShort[m.month] }}</span>
+            <strong>{{ m.count }}</strong>
+          </button>
+        </div>
+      </section>
+
+      <!-- Holiday list -->
+      <section class="ep-hol-card ep-hol-list-card">
+        <div class="ep-hol-card__head">
+          <h3 class="ep-hol-card__title"><i class="ri ri-list-check-2"></i> All holidays</h3>
+          <span class="ep-hol__muted small">{{ upcomingList.length }} upcoming</span>
+        </div>
+        <ul class="ep-hol-list list-unstyled mb-0">
+          <ng-container *ngFor="let g of groupedList">
+          <li class="ep-hol-group">{{ g.label | date : 'MMMM' }} <span>{{ g.items.length }}</span></li>
+          <li
+            *ngFor="let h of g.items"
+            class="ep-hol-item"
+            [class.is-past]="isPast(h)"
+            [class.is-selected]="isoOf(h) === selectedIso"
+            (click)="focusHoliday(h)"
+          >
+            <div class="ep-hol-item__icon" aria-hidden="true" [ngClass]="'ep-hol-tone--' + tone(typeLabel(h))">
+              <img
+                *ngIf="showHolidayImage(h); else holInitials"
+                [src]="holidayImageUrl(h)"
+                alt=""
+                (error)="onHolidayImageError(h)"
+              />
+              <ng-template #holInitials>
+                <span class="ep-hol-item__initials">{{ holidayInitials(h) }}</span>
+              </ng-template>
+            </div>
+            <div class="ep-hol-item__text">
+              <strong>{{ h['holiday_name'] }}</strong>
+              <small>{{ dateOf(h) | date : 'EEE, MMM d, y' }}</small>
+            </div>
+            <span [ngClass]="badgeClass(typeLabel(h))">{{ typeLabel(h) }}</span>
+          </li>
+          </ng-container>
+          <li class="ep-hol__empty" *ngIf="list.length === 0">No holidays for this year.</li>
+          <li class="ep-hol__empty" *ngIf="list.length > 0 && displayList.length === 0">No holidays match this type.</li>
+        </ul>
+      </section>
+    </aside>
   </div>
 </div>

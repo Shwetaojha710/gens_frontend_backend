@@ -229,3 +229,116 @@
   background: #fff;
   padding: 4px;
 }
+
+/* ═══ AUTO DARK THEME (generated — keep at end of file) ═══ */
+:host-context(.ep-dark) .epd-title {
+  color: #f1f5f9;
+}
+
+:host-context(.ep-dark) .epd-inactive-banner {
+  background: color-mix(in srgb, #fff3cd 16%, #111d3a);
+  color: color-mix(in srgb, #664d03 45%, #ffffff);
+}
+
+:host-context(.ep-dark) .epd-card {
+  background: rgba(17, 29, 58, 0.85);
+}
+
+:host-context(.ep-dark) .epd-card--offer       .epd-card__icon-wrap {
+  background: color-mix(in srgb, #fef3c7 16%, #111d3a);
+}
+
+:host-context(.ep-dark) .epd-card--appointment .epd-card__icon-wrap {
+  background: color-mix(in srgb, #dbeafe 16%, #111d3a);
+  color: color-mix(in srgb, #2563eb 45%, #ffffff);
+}
+
+:host-context(.ep-dark) .epd-card--relieving   .epd-card__icon-wrap {
+  background: color-mix(in srgb, #d1fae5 16%, #111d3a);
+  color: color-mix(in srgb, #059669 45%, #ffffff);
+}
+
+:host-context(.ep-dark) .epd-card__label {
+  color: #f1f5f9;
+}
+
+:host-context(.ep-dark) .epd-card__date {
+  color: #a3b1c6;
+}
+
+:host-context(.ep-dark) .epd-badge--ready {
+  background: color-mix(in srgb, #d1fae5 16%, #111d3a);
+  color: color-mix(in srgb, #065f46 45%, #ffffff);
+}
+
+:host-context(.ep-dark) .epd-badge--pending {
+  background: rgba(30, 45, 82, 0.55);
+  color: #a3b1c6;
+}
+
+:host-context(.ep-dark) .epd-action-btn--print {
+  background: color-mix(in srgb, #e0f7f5 16%, #111d3a);
+  color: color-mix(in srgb, #0369a1 45%, #ffffff);
+}
+
+:host-context(.ep-dark) .epd-action-btn--print:hover:not(:disabled) {
+  background: color-mix(in srgb, #bae6fd 16%, #111d3a);
+}
+
+:host-context(.ep-dark) .epd-action-btn--download {
+  background: color-mix(in srgb, #dcfce7 16%, #111d3a);
+  color: color-mix(in srgb, #15803d 45%, #ffffff);
+}
+
+:host-context(.ep-dark) .epd-action-btn--download:hover:not(:disabled) {
+  background: color-mix(in srgb, #bbf7d0 16%, #111d3a);
+}
+
+:host-context(.ep-dark) .epd-action-btn--sign {
+  background: color-mix(in srgb, #ede9fe 16%, #111d3a);
+  color: color-mix(in srgb, #6d28d9 45%, #ffffff);
+}
+
+:host-context(.ep-dark) .epd-action-btn--sign:hover:not(:disabled) {
+  background: color-mix(in srgb, #ddd6fe 16%, #111d3a);
+}
+
+:host-context(.ep-dark) .epd-action-btn--clear {
+  background: color-mix(in srgb, #fee2e2 16%, #111d3a);
+  color: color-mix(in srgb, #b91c1c 45%, #ffffff);
+}
+
+:host-context(.ep-dark) .epd-action-btn--clear:hover {
+  background: color-mix(in srgb, #fecaca 16%, #111d3a);
+}
+
+:host-context(.ep-dark) .epd-action-btn--cancel {
+  background: rgba(30, 45, 82, 0.55);
+  color: #a3b1c6;
+}
+
+:host-context(.ep-dark) .epd-badge--signed {
+  background: color-mix(in srgb, #d1fae5 16%, #111d3a);
+  color: color-mix(in srgb, #065f46 45%, #ffffff);
+}
+
+:host-context(.ep-dark) .epd-badge--unsigned {
+  background: color-mix(in srgb, #fef3c7 16%, #111d3a);
+  color: color-mix(in srgb, #92400e 45%, #ffffff);
+}
+
+:host-context(.ep-dark) .epd-sign-panel {
+  background: rgba(17, 29, 58, 0.85);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+}
+
+:host-context(.ep-dark) .epd-sig-wrap {
+  border: 2px dashed rgba(148, 163, 184, 0.2);
+  background: rgba(17, 29, 58, 0.85);
+}
+
+:host-context(.ep-dark) .epd-sig-preview__img {
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  background: rgba(17, 29, 58, 0.85);
+}
+/* ═══ END AUTO DARK THEME ═══ */

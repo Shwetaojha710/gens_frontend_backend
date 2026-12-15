@@ -1,14 +1,9 @@
 <div class="container-fluid ep-ep-page ep-reports">
-  <a routerLink="/employee-portal/dashboard" class="ep-ep-page__back">
-    <i class="icon-base ri ri-arrow-left-line me-1"></i> Back to dashboard
-  </a>
 
-  <header class="d-flex flex-wrap align-items-end justify-content-between gap-3 mb-4">
-    <div>
-      <h4 class="ep-page-title mb-1">Reports</h4>
-      <p class="ep-page-sub mb-0">Month snapshot: attendance, leave applications, and salary slip (if processed).</p>
-    </div>
-    <div class="d-flex gap-2 align-items-center ep-reports__toolbar">
+  <ep-page-hero title="Reports" icon="ri-bar-chart-box-line">
+    <span hero-sub>Month snapshot: attendance, leave applications, and salary slip (if processed).</span>
+    <div hero-actions>
+      <div class="d-flex gap-2 align-items-center ep-reports__toolbar">
       <select class="form-select form-select-sm" [(ngModel)]="month" (ngModelChange)="load()">
         <option *ngFor="let m of months" [ngValue]="m">{{ monthNames[m - 1] }}</option>
       </select>
@@ -16,8 +11,9 @@
       <button type="button" class="btn btn-sm btn-outline-primary rounded-pill" (click)="load()" [disabled]="loading">
         {{ loading ? 'Loading…' : 'Refresh' }}
       </button>
+      </div>
     </div>
-  </header>
+  </ep-page-hero>
 
   <p class="small text-muted mb-3">Showing data for <strong>{{ periodLabel }}</strong>.</p>
 

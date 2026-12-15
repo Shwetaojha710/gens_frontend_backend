@@ -1,43 +1,64 @@
 <div class="container-fluid ep-leave-page">
-  <header class="ep-leave-page__intro mb-4">
-    <h4 class="mb-1 ep-page-title">Apply for leave</h4>
-    <p class="ep-page-sub mb-0">Submit requests and track approvals in one place.</p>
+  <!-- Hero -->
+  <header class="ep-lv-hero">
+    <div class="ep-lv-hero__bg" aria-hidden="true"></div>
+    <div class="ep-lv-hero__main">
+      <span class="ep-lv-hero__ico" aria-hidden="true"><i class="ri ri-calendar-2-line"></i></span>
+      <div class="min-w-0">
+        <h1 class="ep-lv-hero__title">Leave Management</h1>
+        <p class="ep-lv-hero__sub">Apply for leave, track your balance and follow every request in one place.</p>
+      </div>
+    </div>
+    <div class="ep-lv-hero__stats" *ngIf="!loading">
+      <div class="ep-lv-hstat">
+        <span class="ep-lv-hstat__ico ep-lv-hstat__ico--warn"><i class="ri ri-time-line"></i></span>
+        <span><strong>{{ myStatusSummary.pending }}</strong><small>Pending</small></span>
+      </div>
+      <div class="ep-lv-hstat">
+        <span class="ep-lv-hstat__ico ep-lv-hstat__ico--ok"><i class="ri ri-checkbox-circle-line"></i></span>
+        <span><strong>{{ myStatusSummary.approved }}</strong><small>Approved</small></span>
+      </div>
+      <div class="ep-lv-hstat">
+        <span class="ep-lv-hstat__ico ep-lv-hstat__ico--bad"><i class="ri ri-close-circle-line"></i></span>
+        <span><strong>{{ myStatusSummary.rejected }}</strong><small>Rejected</small></span>
+      </div>
+      <div class="ep-lv-hstat">
+        <span class="ep-lv-hstat__ico ep-lv-hstat__ico--info"><i class="ri ri-calendar-check-line"></i></span>
+        <span><strong>{{ myStatusSummary.days }}</strong><small>Days taken</small></span>
+      </div>
+    </div>
   </header>
-  <p class="small text-muted mb-4 ep-leave-hint">
-    <i class="fas fa-info-circle me-1 ep-leave-hint__icon"></i>
-    From / To cannot be before today. Total days and duration options update after you pick dates.
-  </p>
 
-  <!-- Leave balance KPI cards -->
-  <div class="row g-3 mb-4" *ngIf="leaveBalances.length > 0 || leaveBalanceLoading">
-    <ng-container *ngIf="leaveBalanceLoading">
-      <div class="col-6 col-md-4 col-lg-3 col-xl-2">
-        <div class="ep-leave__kpi">
-          <p class="ep-leave__kpi-label">Loading…</p>
-        </div>
-      </div>
-    </ng-container>
+  <!-- Leave balance cards -->
+  <section class="ep-lv-balances" *ngIf="leaveBalances.length > 0 || leaveBalanceLoading">
+    <div class="ep-lv-bal ep-lv-bal--loading" *ngIf="leaveBalanceLoading">
+      <span class="spinner-border spinner-border-sm" role="status"></span> Loading balances…
+    </div>
     <ng-container *ngIf="!leaveBalanceLoading">
-      <div
-        class="col-6 col-md-4 col-lg-3 col-xl-2"
+      <button
+        type="button"
+        class="ep-lv-bal"
         *ngFor="let b of leaveBalances; let i = index"
+        [ngClass]="'ep-lv-tone--' + balanceTone(i)"
+        [class.is-selected]="isBalanceSelected(b)"
+        [disabled]="!typeForBalance(b)"
+        (click)="pickBalance(b)"
+        [title]="typeForBalance(b) ? 'Apply ' + b.name : b.name"
       >
-        <div class="ep-leave__kpi">
-          <div
-            class="ep-leave__kpi-icon"
-            [ngClass]="['ep-leave__kpi-icon--' + (['primary','success','warning','violet','slate','danger'][i % 6])]"
-          >
-            <i class="icon-base ri ri-calendar-check-line"></i>
-          </div>
-          <p class="ep-leave__kpi-value">{{ b.available_leave }}</p>
-          <p class="ep-leave__kpi-sub">of {{ b.total_leave }} days</p>
-          <p class="ep-leave__kpi-used">{{ b.used_leave || 0 }} used</p>
-          <p class="ep-leave__kpi-label">{{ b.name }}</p>
-
-        </div>
-      </div>
+        <span class="ep-lv-ring" [style.--p]="balanceLeftPct(b)" aria-hidden="true">
+          <span class="ep-lv-ring__in">{{ b.available_leave }}</span>
+        </span>
+        <span class="ep-lv-bal__text">
+          <span class="ep-lv-bal__name">{{ b.name }}</span>
+          <span class="ep-lv-bal__meta"><strong>{{ b.available_leave }}</strong> of {{ b.total_leave }} days left</span>
+          <span class="ep-lv-bal__used">{{ b.used_leave || 0 }} used</span>
+        </span>
+        <span class="ep-lv-bal__go" *ngIf="typeForBalance(b)" aria-hidden="true">
+          <i class="ri" [class.ri-check-line]="isBalanceSelected(b)" [class.ri-arrow-right-line]="!isBalanceSelected(b)"></i>
+        </span>
+      </button>
     </ng-container>
-  </div>
+  </section>
 
   <!-- Leave History Lookup -->
   <!-- <div class="card ep-glass-card border-0 ep-leave-history-card mb-4">
@@ -183,438 +204,438 @@
     </div>
   </div> -->
 
-  <div class="row g-4 ep-leave-row">
-    <div class="col-lg-4">
-      <div class="card ep-glass-card border-0 h-100 ep-leave-form-card">
-        <div class="card-body">
-          <div class="ep-leave-form-head">
-            <div class="ep-leave-form-head__badge" aria-hidden="true">
-              <i class="fas fa-paper-plane"></i>
-            </div>
-            <div>
-              <p class="ep-leave-form-head__eyebrow mb-1">New request</p>
-              <h2 class="ep-leave-form-head__title h5 mb-0">Fill in the details</h2>
+  <div class="ep-lv-layout">
+    <!-- Apply for leave -->
+    <section class="ep-lv-card ep-leave-form-card">
+      <div class="ep-lv-card__head">
+        <span class="ep-lv-card__ico"><i class="ri ri-edit-box-line"></i></span>
+        <h2 class="ep-lv-card__title">Apply for Leave</h2>
+      </div>
+
+      <form [formGroup]="form" (ngSubmit)="submit()" class="ep-lv-form">
+        <div class="ep-lv-field">
+          <label class="ep-lv-label" for="ep-lv-type">Leave Type <span class="ep-lv-req">*</span></label>
+          <select id="ep-lv-type" class="form-select" formControlName="leaveTypeId">
+            <option value="">Select Leave Type</option>
+            <option *ngFor="let t of types" [value]="t.value">{{ t.label }}</option>
+          </select>
+          <p class="ep-lv-avail" *ngIf="selectedBalance as sb" [class.is-low]="(sb.available_leave || 0) <= 0">
+            <i class="ri ri-wallet-3-line" aria-hidden="true"></i>
+            Available balance: <strong>{{ sb.available_leave }}</strong> of {{ sb.total_leave }} days
+          </p>
+          <p class="ep-leave-restricted-note" *ngIf="restrictedLeaveYearEndHint">
+            <i class="ri ri-information-line" aria-hidden="true"></i>
+            Restricted leave: any unused balance expires at the end of the calendar year (does not carry forward).
+          </p>
+        </div>
+
+        <!-- Comp-off earned date picker -->
+        <div class="ep-lv-field" *ngIf="isCompOffSelected">
+          <label class="ep-lv-label">Select comp-off earned dates</label>
+          <p class="ep-lv-help">Select one or more earned dates. Their balance is used together.</p>
+          <div *ngIf="compOffListLoading" class="ep-lv-help">
+            <span class="spinner-border spinner-border-sm me-1"></span> Loading…
+          </div>
+          <div *ngIf="!compOffListLoading && compOffList.length === 0" class="ep-lv-error">
+            No comp-off balance available.
+          </div>
+          <div *ngIf="!compOffListLoading && compOffList.length > 0" class="ep-compoff-list">
+            <div
+              *ngFor="let c of compOffList"
+              class="ep-compoff-item"
+              [class.ep-compoff-item--selected]="isCompOffPicked(c.id)"
+              (click)="toggleCompOff(c.id)"
+              role="option"
+              [attr.aria-selected]="isCompOffPicked(c.id)"
+            >
+              <span class="ep-compoff-date">{{ c.earnedDate | date: 'dd MMM yyyy' }}</span>
+              <span class="ep-compoff-bal">{{ c.remainingDays }} day{{ c.remainingDays === 1 ? '' : 's' }}</span>
             </div>
           </div>
+          <p class="ep-lv-help mt-2 mb-0" *ngIf="selectedCompOffIds.length">
+            Selected {{ selectedCompOffDays }} day{{ selectedCompOffDays === 1 ? '' : 's' }}
+          </p>
+        </div>
 
-          <form [formGroup]="form" (ngSubmit)="submit()">
-            <div class="mb-3">
-              <label class="form-label ep-leave-label">Leave type</label>
-              <select class="form-select" formControlName="leaveTypeId">
-                <option value="">Select</option>
-                <option *ngFor="let t of types" [value]="t.value">{{ t.label }}</option>
-              </select>
-              <p class="ep-leave-restricted-note mb-0 mt-2" *ngIf="restrictedLeaveYearEndHint">
-                <i class="fas fa-calendar-alt me-1" aria-hidden="true"></i>
-                Restricted leave: any unused balance expires at the end of the calendar year (does not carry forward).
-              </p>
-            </div>
-            <!-- Comp-off earned date picker -->
-            <div class="mb-3" *ngIf="isCompOffSelected">
-              <label class="form-label ep-leave-label">Select comp-off earned dates</label>
-              <p class="text-muted small mb-2">Select one or more earned dates. Their balance is used together.</p>
-              <div *ngIf="compOffListLoading" class="text-muted small">
-                <i class="fas fa-circle-notch fa-spin me-1"></i> Loading…
-              </div>
-              <div *ngIf="!compOffListLoading && compOffList.length === 0" class="text-danger small">
-                No comp-off balance available.
-              </div>
-              <div *ngIf="!compOffListLoading && compOffList.length > 0" class="ep-compoff-list">
-                <div
-                  *ngFor="let c of compOffList"
-                  class="ep-compoff-item"
-                  [class.ep-compoff-item--selected]="isCompOffPicked(c.id)"
-                  (click)="toggleCompOff(c.id)"
-                  role="option"
-                  [attr.aria-selected]="isCompOffPicked(c.id)"
-                >
-                  <span class="ep-compoff-date">{{ c.earnedDate | date: 'dd MMM yyyy' }}</span>
-                  <span class="ep-compoff-bal">{{ c.remainingDays }} day{{ c.remainingDays === 1 ? '' : 's' }}</span>
-                </div>
-              </div>
-              <p class="text-muted small mb-0 mt-2" *ngIf="selectedCompOffIds.length">
-                Selected {{ selectedCompOffDays }} day{{ selectedCompOffDays === 1 ? '' : 's' }}
-              </p>
-            </div>
+        <div class="ep-lv-row2">
+          <div class="ep-lv-field">
+            <label class="ep-lv-label" for="ep-lv-from">From Date <span class="ep-lv-req">*</span></label>
+            <input id="ep-lv-from" type="date" class="form-control" formControlName="fromDate" [attr.min]="minDateStr" />
+          </div>
+          <div class="ep-lv-field">
+            <label class="ep-lv-label" for="ep-lv-to">To Date <span class="ep-lv-req">*</span></label>
+            <input id="ep-lv-to" type="date" class="form-control" formControlName="toDate" [attr.min]="minToDateStr" />
+          </div>
+        </div>
 
-            <div class="row g-2 mb-3">
-              <div class="col-sm-6">
-                <label class="form-label ep-leave-label">From</label>
-                <input type="date" class="form-control" formControlName="fromDate" [attr.min]="minDateStr" />
-              </div>
-              <div class="col-sm-6">
-                <label class="form-label ep-leave-label">To</label>
-                <input type="date" class="form-control" formControlName="toDate" [attr.min]="minToDateStr" />
-              </div>
-            </div>
+        <div class="ep-lv-total" [class.is-ready]="!!dateRangeSummary" [class.is-over]="exceedsBalance">
+          <span class="ep-lv-total__ico"><i class="ri ri-time-line" aria-hidden="true"></i></span>
+          <div class="ep-lv-total__text">
+            <span class="ep-lv-total__label">Total Leave</span>
+            <span class="ep-lv-total__range" *ngIf="dateRangeSummary; else pickDates">{{ dateRangeSummary }}</span>
+            <ng-template #pickDates>
+              <span class="ep-lv-total__range ep-lv-total__range--muted">Pick From and To dates to calculate</span>
+            </ng-template>
+          </div>
+          <span class="ep-total-days">{{ computedLeaveDaysLabel }}</span>
+        </div>
+        <p class="ep-lv-warn" *ngIf="exceedsBalance">
+          <i class="ri ri-error-warning-line" aria-hidden="true"></i>
+          You are requesting {{ computedLeaveDaysLabel }} but only {{ selectedBalance?.available_leave }} day(s) are available.
+        </p>
 
-            <div class="mb-3 ep-leave-panel">
-              <label class="form-label ep-leave-label mb-2">Total leave</label>&nbsp;
-              <div class="ep-total-days">{{ computedLeaveDaysLabel }}</div>
-              <p class="text-muted small mb-0 mt-2" *ngIf="form.get('fromDate')?.value && form.get('toDate')?.value">
-                Includes first/last day half rules when applicable.
-              </p>
-              <p class="text-muted small mb-0 mt-2" *ngIf="!form.get('fromDate')?.value || !form.get('toDate')?.value">
-                Select both dates to calculate days.
-              </p>
-            </div>
+        <div class="ep-lv-field">
+          <label class="ep-lv-label">
+            Duration <span class="ep-lv-req">*</span>
+            <span class="ep-lv-label-note" *ngIf="isSingleLeaveDay">(single day)</span>
+            <span
+              class="ep-lv-label-note"
+              *ngIf="form.get('fromDate')?.value && form.get('toDate')?.value && !isSingleLeaveDay"
+            >— first calendar day</span>
+          </label>
+          <div class="ep-lv-seg" role="radiogroup">
+            <label class="ep-lv-seg__opt">
+              <input type="radio" formControlName="duration_type" value="full" />
+              <span><i class="ri ri-sun-line"></i> Full Day</span>
+            </label>
+            <label class="ep-lv-seg__opt">
+              <input type="radio" formControlName="duration_type" value="first_half" />
+              <span><i class="ri ri-sun-foggy-line"></i> 1st Half</span>
+            </label>
+            <label class="ep-lv-seg__opt">
+              <input type="radio" formControlName="duration_type" value="second_half" />
+              <span><i class="ri ri-moon-line"></i> 2nd Half</span>
+            </label>
+          </div>
+        </div>
 
-            <div class="mb-3 ep-leave-panel">
-              <label class="form-label ep-leave-label mb-2">
-                Duration
-                <span class="fw-normal text-muted small" *ngIf="isSingleLeaveDay"> (single day)</span>
-                <span
-                  class="fw-normal text-muted small"
-                  *ngIf="form.get('fromDate')?.value && form.get('toDate')?.value && !isSingleLeaveDay"
-                >
-                  — first calendar day
-                </span>
-              </label>
-               <div class="ep-duration-group ep-duration-group--compact" role="radiogroup">
-                <label class="ep-duration-item">
-                  <input type="radio" formControlName="duration_type" value="full" />
-                  <span>Full</span>
-                </label>
-                <label class="ep-duration-item">
-                  <input type="radio" formControlName="duration_type" value="first_half" />
-                  <span>1st half</span>
-                </label>
-                <label class="ep-duration-item">
-                  <input type="radio" formControlName="duration_type" value="second_half" />
-                  <span>2nd half</span>
-                </label>
-              </div>
-              <!-- <div class="ep-duration-group" role="radiogroup" aria-label="Leave duration">
-                <label class="ep-duration-item">
-                  <input type="radio" formControlName="duration_type" value="full" />
-                  <span>Full day</span>
-                </label>
-                <label class="ep-duration-item">
-                  <input type="radio" formControlName="duration_type" value="first_half" />
-                  <span>First half</span>
-                </label>
-                <label class="ep-duration-item">
-                  <input type="radio" formControlName="duration_type" value="second_half" />
-                  <span>Second half</span>
-                </label>
-              </div> -->
-            </div>
+        <div class="ep-lv-field" *ngIf="form.get('fromDate')?.value && form.get('toDate')?.value && !isSingleLeaveDay">
+          <label class="ep-lv-label">Last calendar day of range</label>
+          <div class="ep-lv-seg" role="radiogroup">
+            <label class="ep-lv-seg__opt">
+              <input type="radio" formControlName="to_duration_type" value="full" />
+              <span><i class="ri ri-sun-line"></i> Full Day</span>
+            </label>
+            <label class="ep-lv-seg__opt">
+              <input type="radio" formControlName="to_duration_type" value="first_half" />
+              <span><i class="ri ri-sun-foggy-line"></i> 1st Half</span>
+            </label>
+            <label class="ep-lv-seg__opt">
+              <input type="radio" formControlName="to_duration_type" value="second_half" />
+              <span><i class="ri ri-moon-line"></i> 2nd Half</span>
+            </label>
+          </div>
+        </div>
 
-            <div class="mb-3 ep-leave-panel" *ngIf="form.get('fromDate')?.value && form.get('toDate')?.value && !isSingleLeaveDay">
-              <label class="form-label ep-leave-label mb-2">Last calendar day of range</label>
-              <div class="ep-duration-group ep-duration-group--compact" role="radiogroup">
-                <label class="ep-duration-item">
-                  <input type="radio" formControlName="to_duration_type" value="full" />
-                  <span>Full</span>
-                </label>
-                <label class="ep-duration-item">
-                  <input type="radio" formControlName="to_duration_type" value="first_half" />
-                  <span>1st half</span>
-                </label>
-                <label class="ep-duration-item">
-                  <input type="radio" formControlName="to_duration_type" value="second_half" />
-                  <span>2nd half</span>
-                </label>
-              </div>
-            </div>
+        <p class="ep-lv-error" *ngIf="form.touched && form.errors?.['fromInPast']">
+          Leave cannot start on a past date. Choose today or a future date.
+        </p>
+        <p class="ep-lv-error" *ngIf="form.touched && form.errors?.['toBeforeFrom']">
+          &quot;To&quot; must be on or after &quot;From&quot;.
+        </p>
 
-            <p class="text-danger small mb-3" *ngIf="form.touched && form.errors?.['fromInPast']">
-              Leave cannot start on a past date. Choose today or a future date.
-            </p>
-            <p class="text-danger small mb-3" *ngIf="form.touched && form.errors?.['toBeforeFrom']">
-              &quot;To&quot; must be on or after &quot;From&quot;.
-            </p>
+        <div class="ep-lv-field">
+          <label class="ep-lv-label" for="ep-lv-reason">Reason <span class="ep-lv-req">*</span></label>
+          <textarea
+            id="ep-lv-reason"
+            class="form-control"
+            rows="3"
+            formControlName="reason"
+            placeholder="Enter reason for leave..."
+          ></textarea>
+          <div class="ep-lv-counter">{{ reasonLength }} characters</div>
+        </div>
 
-            <div class="mb-4">
-              <label class="form-label ep-leave-label">Reason</label>
-              <textarea class="form-control" rows="3" formControlName="reason" placeholder="Brief reason for your leave"></textarea>
-            </div>
-            <button type="submit" class="btn btn-primary ep-leave-submit" [disabled]="submitting">
-              <span *ngIf="!submitting"><i class="fas fa-check me-2"></i>Submit application</span>
-              <span *ngIf="submitting"><i class="fas fa-circle-notch fa-spin me-2"></i>Submitting…</span>
-            </button>
-          </form>
+        <p class="ep-lv-hint">
+          <i class="ri ri-information-line" aria-hidden="true"></i>
+          From / To cannot be before today. Total days and duration options update after you pick dates.
+        </p>
+
+        <div class="ep-lv-actions">
+          <button type="submit" class="ep-lv-btn ep-lv-btn--primary" [disabled]="submitting">
+            <ng-container *ngIf="!submitting"><i class="ri ri-send-plane-line"></i> Submit Application</ng-container>
+            <ng-container *ngIf="submitting"><span class="spinner-border spinner-border-sm"></span> Submitting…</ng-container>
+          </button>
+          <button type="button" class="ep-lv-btn ep-lv-btn--ghost" (click)="resetForm()" [disabled]="submitting">
+            <i class="ri ri-refresh-line"></i> Reset
+          </button>
+        </div>
+      </form>
+    </section>
+
+    <!-- Leave applications -->
+    <section class="ep-lv-card ep-leave-apps">
+      <div class="ep-lv-apps__top">
+        <div class="ep-lv-card__head mb-0">
+          <span class="ep-lv-card__ico"><i class="ri ri-list-check-3"></i></span>
+          <h2 class="ep-lv-card__title">Leave Applications</h2>
+        </div>
+        <div class="ep-leave-toolbar" role="group" aria-label="Filter by period">
+          <span class="ep-leave-toolbar__label">Period</span>
+          <select
+            class="form-select ep-leave-toolbar__type"
+            [(ngModel)]="selectedLeaveTypeFilter"
+            [ngModelOptions]="{ standalone: true }"
+            (ngModelChange)="currentPage = 1"
+            aria-label="Leave type"
+          >
+            <option value="">All Types</option>
+            <option *ngFor="let t of types" [value]="t.value">{{ t.label }}</option>
+          </select>
+          <select
+            class="form-select ep-leave-toolbar__month"
+            [(ngModel)]="month"
+            [ngModelOptions]="{ standalone: true }"
+            (ngModelChange)="loadList()"
+            aria-label="Month"
+          >
+            <option value="">All months</option>
+            <option *ngFor="let m of [1,2,3,4,5,6,7,8,9,10,11,12]; let i = index" [value]="m.toString()">
+              {{ monthShort[i] }}
+            </option>
+          </select>
+          <select
+            class="form-select ep-leave-toolbar__year"
+            [(ngModel)]="year"
+            [ngModelOptions]="{ standalone: true }"
+            (ngModelChange)="loadList()"
+            aria-label="Year"
+          >
+            <option value="">All years</option>
+            <option *ngFor="let y of yearOptions" [value]="y.toString()">{{ y }}</option>
+          </select>
+          <button
+            type="button"
+            class="ep-lv-btn ep-lv-btn--ghost ep-leave-toolbar__refresh"
+            (click)="loadList()"
+            [disabled]="loading"
+            title="Refresh list"
+          >
+            <i class="ri ri-refresh-line" [class.ep-lv-spin]="loading"></i>
+            <span class="d-none d-sm-inline">Refresh</span>
+          </button>
         </div>
       </div>
-    </div>
 
-    <div class="col-lg-8">
-      <div class="card ep-glass-card border-0 h-100 ep-leave-apps">
-        <div class="card-header border-0 ep-leave-apps__header">
-          <div class="ep-leave-apps__top">
-            <div>
-              <p class="ep-leave-apps__eyebrow mb-1">Overview</p>
-              <h3 class="ep-leave-apps__title h5 mb-0">Leave applications</h3>
-            </div>
-            <div class="ep-leave-toolbar" role="group" aria-label="Filter by period">
-              <span class="ep-leave-toolbar__label text-muted small">Period</span>
-              <div class="ep-leave-toolbar__inputs">
-                <select
-                  class="form-select form-select-sm ep-leave-toolbar__type"
-                  [(ngModel)]="selectedLeaveTypeFilter"
-                  [ngModelOptions]="{ standalone: true }"
-                  (ngModelChange)="currentPage = 1"
-                  aria-label="Leave type"
-                >
-                  <option value="">All types</option>
-                  <option *ngFor="let t of types" [value]="t.value">{{ t.label }}</option>
-                </select>
-                <select
-                  class="form-select form-select-sm ep-leave-toolbar__month"
-                  [(ngModel)]="month"
-                  [ngModelOptions]="{ standalone: true }"
-                  (ngModelChange)="loadList()"
-                  aria-label="Month"
-                >
-                  <option value="">All months</option>
-                  <option *ngFor="let m of [1,2,3,4,5,6,7,8,9,10,11,12]; let i = index" [value]="m.toString()">
-                    {{ monthShort[i] }}
-                  </option>
-                </select>
-                <select
-                  class="form-select form-select-sm ep-leave-toolbar__year"
-                  [(ngModel)]="year"
-                  [ngModelOptions]="{ standalone: true }"
-                  (ngModelChange)="loadList()"
-                  aria-label="Year"
-                >
-                  <option value="">All years</option>
-                  <option *ngFor="let y of yearOptions" [value]="y.toString()">{{ y }}</option>
-                </select>
-                <button
-                  type="button"
-                  class="btn btn-sm ep-leave-toolbar__refresh"
-                  (click)="loadList()"
-                  [disabled]="loading"
-                  title="Refresh list"
-                >
-                  <i class="fas fa-sync-alt" [class.fa-spin]="loading"></i>
-                  <span class="d-none d-sm-inline ms-1">Refresh</span>
-                </button>
-              </div>
-            </div>
-          </div>
+      <div *ngIf="isDirectorOrManager && branches.length > 0" class="ep-leave-branch-bar">
+        <i class="ri ri-git-branch-line ep-leave-branch-bar__icon"></i>
+        <label class="ep-leave-branch-bar__label">Branch</label>
+        <select
+          class="form-select form-select-sm ep-leave-branch-bar__select"
+          [(ngModel)]="selectedBranchId"
+          [ngModelOptions]="{ standalone: true }"
+          (ngModelChange)="onBranchChange()"
+          aria-label="Filter by branch"
+        >
+          <option value="All">All branches</option>
+          <option *ngFor="let b of branches" [value]="b.id">{{ b.name }}</option>
+        </select>
+      </div>
 
-          <div *ngIf="isDirectorOrManager && branches.length > 0" class="ep-leave-branch-bar">
-            <i class="fas fa-code-branch ep-leave-branch-bar__icon"></i>
-            <label class="ep-leave-branch-bar__label">Branch</label>
-            <select
-              class="form-select form-select-sm ep-leave-branch-bar__select"
-              [(ngModel)]="selectedBranchId"
-              [ngModelOptions]="{ standalone: true }"
-              (ngModelChange)="onBranchChange()"
-              aria-label="Filter by branch"
-            >
-              <option value="All">All branches</option>
-              <option *ngFor="let b of branches" [value]="b.id">{{ b.name }}</option>
-            </select>
-          </div>
+      <div class="ep-leave-segment" role="tablist" *ngIf="showTeamTab">
+        <button
+          type="button"
+          class="ep-leave-segment__btn"
+          [class.ep-leave-segment__btn--active]="listTab === 'my'"
+          (click)="setListTab('my')"
+          role="tab"
+          [attr.aria-selected]="listTab === 'my'"
+        >
+          <i class="ri ri-user-3-line"></i>
+          My Leaves
+        </button>
+        <button
+          type="button"
+          class="ep-leave-segment__btn"
+          [class.ep-leave-segment__btn--active]="listTab === 'team'"
+          (click)="setListTab('team')"
+          role="tab"
+          [attr.aria-selected]="listTab === 'team'"
+        >
+          <i class="ri ri-team-line"></i>
+          <span class="d-inline d-md-none">Team</span>
+          <span class="d-none d-md-inline">Team Leaves (My Review)</span>
+        </button>
+      </div>
 
-          <div class="ep-leave-segment" role="tablist">
-            <button
-              type="button"
-              class="ep-leave-segment__btn"
-              [class.ep-leave-segment__btn--active]="listTab === 'my'"
-              (click)="setListTab('my')"
-              role="tab"
-              [attr.aria-selected]="listTab === 'my'"
-            >
-              <i class="fas fa-user me-2 ep-leave-segment__ico"></i>
-              My leave
-            </button>
-            <button
-              type="button"
-              class="ep-leave-segment__btn"
-              [class.ep-leave-segment__btn--active]="listTab === 'team'"
-              (click)="setListTab('team')"
-              role="tab"
-              [attr.aria-selected]="listTab === 'team'"
-            >
-              <i class="fas fa-users me-2 ep-leave-segment__ico"></i>
-              <span class="d-inline d-md-none">Team</span>
-              <span class="d-none d-md-inline">Applied by my team members</span>
-            </button>
+      <div class="ep-leave-controls">
+        <div class="ep-leave-search">
+          <i class="ri ri-search-line ep-leave-search__icon"></i>
+          <input
+            type="text"
+            class="ep-leave-search__input"
+            placeholder="Search by name…"
+            [(ngModel)]="searchQuery"
+            [ngModelOptions]="{ standalone: true }"
+            (ngModelChange)="onSearchChange()"
+            aria-label="Search applicant name"
+          />
+        </div>
+        <div class="ep-leave-pagesize">
+          <label class="ep-leave-pagesize__label">Show</label>
+          <select
+            class="form-select form-select-sm ep-leave-pagesize__select"
+            [(ngModel)]="pageSize"
+            [ngModelOptions]="{ standalone: true }"
+            (ngModelChange)="onPageSizeChange()"
+            aria-label="Rows per page"
+          >
+            <option *ngFor="let n of pageSizeOptions" [ngValue]="n">{{ n }}</option>
+          </select>
+          <span class="ep-leave-pagesize__label">rows</span>
+        </div>
+      </div>
+
+      <div class="ep-leave-table-shell">
+        <div *ngIf="loading" class="ep-leave-table-shell__loading">
+          <div class="spinner-border ep-leave-spinner" role="status">
+            <span class="visually-hidden">Loading</span>
           </div>
         </div>
-
-        <div class="ep-leave-controls">
-          <div class="ep-leave-search">
-            <i class="fas fa-search ep-leave-search__icon"></i>
-            <input
-              type="text"
-              class="ep-leave-search__input"
-              placeholder="Search by name…"
-              [(ngModel)]="searchQuery"
-              [ngModelOptions]="{ standalone: true }"
-              (ngModelChange)="onSearchChange()"
-              aria-label="Search applicant name"
-            />
-          </div>
-          <div class="ep-leave-pagesize">
-            <label class="ep-leave-pagesize__label">Show</label>
-            <select
-              class="form-select form-select-sm ep-leave-pagesize__select"
-              [(ngModel)]="pageSize"
-              [ngModelOptions]="{ standalone: true }"
-              (ngModelChange)="onPageSizeChange()"
-              aria-label="Rows per page"
-            >
-              <option *ngFor="let n of pageSizeOptions" [ngValue]="n">{{ n }}</option>
-            </select>
-            <span class="ep-leave-pagesize__label">rows</span>
-          </div>
-        </div>
-
-        <div class="ep-leave-table-shell">
-          <div *ngIf="loading" class="ep-leave-table-shell__loading">
-            <div class="spinner-border text-primary ep-leave-spinner" role="status">
-              <span class="visually-hidden">Loading</span>
-            </div>
-          </div>
-          <ng-container *ngIf="!loading && displayLeaves.length > 0">
-            <div class="ep-leave-table-wrap">
-              <table class="table table-sm table-hover align-middle mb-0 ep-leave-table">
-                <colgroup>
-                  <col class="ep-col-applicant" />
-                  <col *ngIf="isDirectorOrManager" class="ep-col-branch" />
-                  <col class="ep-col-date" />
-                  <col class="ep-col-days" />
-                  <col class="ep-col-reason" />
-                  <col class="ep-col-status" />
-                  <col class="ep-col-action" />
-                </colgroup>
-                <thead>
-                  <tr>
-                    <th scope="col">Applicant / Type</th>
-                    <th *ngIf="isDirectorOrManager" scope="col">Branch</th>
-                    <th scope="col">From - To</th>
-                    <th scope="col" class="text-end">Days</th>
-                    <th scope="col">Reason</th>
-                    <th scope="col">Status</th>
-                    <th scope="col">Action</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr *ngFor="let row of pagedLeaves; trackBy: trackLeaveRow" class="ep-leave-table__row">
-                    <td>
-                      <div class="ep-leave-applicant">
-                        <span class="ep-leave-avatar" [attr.aria-hidden]="true">{{ applicantInitials(row) }}</span>
-                        <div class="ep-leave-applicant__info">
-                          <span class="ep-leave-applicant__name">{{ applicantName(row) }}</span>
-                          <span class="ep-leave-type">{{ $any(row).leaveName || '—' }}</span>
-                        </div>
+        <ng-container *ngIf="!loading && displayLeaves.length > 0">
+          <div class="ep-leave-table-wrap">
+            <table class="ep-leave-table">
+              <colgroup>
+                <col class="ep-col-applicant" />
+                <col *ngIf="isDirectorOrManager" class="ep-col-branch" />
+                <col class="ep-col-date" />
+                <col class="ep-col-days" />
+                <col class="ep-col-reason" />
+                <col class="ep-col-status" />
+                <col class="ep-col-action" />
+              </colgroup>
+              <thead>
+                <tr>
+                  <th scope="col">Applicant / Type</th>
+                  <th *ngIf="isDirectorOrManager" scope="col">Branch</th>
+                  <th scope="col">From – To</th>
+                  <th scope="col" class="text-center">Days</th>
+                  <th scope="col">Reason</th>
+                  <th scope="col">Status</th>
+                  <th scope="col">Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr *ngFor="let row of pagedLeaves; trackBy: trackLeaveRow" class="ep-leave-table__row">
+                  <td>
+                    <div class="ep-leave-applicant">
+                      <span class="ep-leave-avatar" [attr.aria-hidden]="true">{{ applicantInitials(row) }}</span>
+                      <div class="ep-leave-applicant__info">
+                        <span class="ep-leave-applicant__name">{{ applicantName(row) }}</span>
+                        <span class="ep-leave-type">{{ $any(row).leaveName || '—' }}</span>
                       </div>
-                    </td>
-                    <td *ngIf="isDirectorOrManager" class="ep-leave-branch-cell">
-                      {{ $any(row).branchName || '—' }}
-                    </td>
-                    <td class="ep-leave-date">{{ $any(row).fromDate | date : 'MMM d' }} - {{ $any(row).toDate | date : 'MMM d' }}</td>
-                    <!-- <td class="ep-leave-date">{{ $any(row).toDate | date : 'MMM d' }}</td> -->
-                    <td class="text-end fw-semibold ep-leave-days">{{ $any(row).days }}</td>
-                    <td class="ep-leave-reason-cell">
-                      <span class="ep-leave-reason-text" [title]="$any(row).reason || ''">
-                        {{ $any(row).reason || '—' }}
-                      </span>
-                    </td>
-                    <td>
-                      <span [class]="leaveStatusClass($any(row).status)">{{ $any(row).status }}</span>
-                    </td>
-                    <td class="ep-leave-action-cell">
+                    </div>
+                  </td>
+                  <td *ngIf="isDirectorOrManager" class="ep-leave-branch-cell">
+                    {{ $any(row).branchName || '—' }}
+                  </td>
+                  <td class="ep-leave-date">
+                    {{ $any(row).fromDate | date : 'MMM d, y' }} – {{ $any(row).toDate | date : 'MMM d, y' }}
+                  </td>
+                  <td class="text-center ep-leave-days">{{ $any(row).days }}</td>
+                  <td class="ep-leave-reason-cell">
+                    <span class="ep-leave-reason-text" [title]="$any(row).reason || ''">
+                      {{ $any(row).reason || '—' }}
+                    </span>
+                  </td>
+                  <td>
+                    <span [class]="leaveStatusClass($any(row).status)">{{ $any(row).status }}</span>
+                  </td>
+                  <td class="ep-leave-action-cell">
+                    <button
+                      *ngIf="listTab == 'my' && $any(row).status?.toLowerCase() == 'pending'"
+                      type="button"
+                      class="ep-lv-act ep-lv-act--bad"
+                      (click)="selfDecline(row)"
+                      [disabled]="decliningId === $any(row).id"
+                      title="Self decline"
+                    >
+                      <i class="ri ri-delete-bin-6-line" *ngIf="decliningId != $any(row).id"></i>
+                      <span class="spinner-border spinner-border-sm" *ngIf="decliningId == $any(row).id"></span>
+                    </button>
+                    <div *ngIf="listTab == 'team'" class="d-flex gap-1">
                       <button
-                        *ngIf="listTab == 'my' && $any(row).status?.toLowerCase() == 'pending'"
+                        *ngIf="isTeamLead && $any(row).status?.toLowerCase() == 'pending'"
                         type="button"
-                        class="btn btn-sm btn-outline-danger ep-leave-self-decline"
-                        (click)="selfDecline(row)"
-                        [disabled]="decliningId === $any(row).id"
-                        title="Self decline"
+                        class="ep-lv-act ep-lv-act--warn"
+                        (click)="recommendLeave(row)"
+                        [disabled]="recommendingId == $any(row).id || approvingId == $any(row).id"
+                        title="Recommend"
                       >
-                        <i class="fas fa-times" *ngIf="decliningId != $any(row).id"></i>
-                        <i class="fas fa-circle-notch fa-spin" *ngIf="decliningId == $any(row).id"></i>
+                        <i class="ri ri-thumb-up-line" *ngIf="recommendingId != $any(row).id"></i>
+                        <span class="spinner-border spinner-border-sm" *ngIf="recommendingId == $any(row).id"></span>
                       </button>
-                      <div *ngIf="listTab == 'team'" class="d-flex gap-1">
-                        <button
-                          *ngIf="isTeamLead && $any(row).status?.toLowerCase() == 'pending'"
-                          type="button"
-                          class="btn btn-sm btn-outline-warning"
-                          (click)="recommendLeave(row)"
-                          [disabled]="recommendingId == $any(row).id || approvingId == $any(row).id"
-                          title="Recommend"
-                        >
-                          <i class="fas fa-thumbs-up" *ngIf="recommendingId != $any(row).id"></i>
-                          <i class="fas fa-circle-notch fa-spin" *ngIf="recommendingId == $any(row).id"></i>
-                        </button>
-                        <button
-                          *ngIf="isApprover && ($any(row).status?.toLowerCase() == 'pending' || $any(row).status?.toLowerCase() == 'recommended')"
-                          type="button"
-                          class="btn btn-sm btn-outline-success"
-                          (click)="approveLeave(row)"
-                          [disabled]="approvingId == $any(row).id || recommendingId == $any(row).id || decliningTeamId == $any(row).id"
-                          title="Approve"
-                        >
-                          <i class="fas fa-check" *ngIf="approvingId != $any(row).id"></i>
-                          <i class="fas fa-circle-notch fa-spin" *ngIf="approvingId == $any(row).id"></i>
-                        </button>
-                        <button
-                          *ngIf="(isApprover && ($any(row).status?.toLowerCase() == 'pending' || $any(row).status?.toLowerCase() == 'recommended')) || (isTeamLead && !isApprover && $any(row).status?.toLowerCase() == 'pending')"
-                          type="button"
-                          class="btn btn-sm btn-outline-danger"
-                          (click)="declineLeave(row)"
-                          [disabled]="decliningTeamId == $any(row).id || approvingId == $any(row).id || recommendingId == $any(row).id"
-                          title="Decline"
-                        >
-                          <i class="fas fa-times" *ngIf="decliningTeamId != $any(row).id"></i>
-                          <i class="fas fa-circle-notch fa-spin" *ngIf="decliningTeamId == $any(row).id"></i>
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </ng-container>
-
-          <nav *ngIf="!loading && displayLeaves.length > pageSize" class="ep-leave-pagination" aria-label="Leave table pagination">
-            <button
-              class="ep-leave-pagination__btn"
-              [disabled]="currentPage === 1"
-              (click)="goToPage(currentPage - 1)"
-              aria-label="Previous page"
-            >
-              <i class="fas fa-chevron-left"></i>
-            </button>
-            <button
-              *ngFor="let p of pageNumbers"
-              class="ep-leave-pagination__btn"
-              [class.ep-leave-pagination__btn--active]="p === currentPage"
-              (click)="goToPage(p)"
-              [attr.aria-current]="p === currentPage ? 'page' : null"
-            >{{ p }}</button>
-            <button
-              class="ep-leave-pagination__btn"
-              [disabled]="currentPage === totalPages"
-              (click)="goToPage(currentPage + 1)"
-              aria-label="Next page"
-            >
-              <i class="fas fa-chevron-right"></i>
-            </button>
-            <span class="ep-leave-pagination__info">
-              {{ (currentPage - 1) * pageSize + 1 }}–{{ pageEnd }} of {{ displayLeaves.length }}
-            </span>
-          </nav>
-
-          <div *ngIf="!loading && displayLeaves.length === 0" class="ep-leave-empty">
-            <div class="ep-leave-empty__icon">
-              <i class="fas fa-inbox"></i>
-            </div>
-            <p class="ep-leave-empty__title mb-1">No applications</p>
-            <p class="ep-leave-empty__hint mb-0 small text-muted">
-              <ng-container *ngIf="searchQuery">No results for "{{ searchQuery }}".</ng-container>
-              <ng-container *ngIf="!searchQuery && listTab === 'my'">No leave requests for this period.</ng-container>
-              <ng-container *ngIf="!searchQuery && listTab === 'team'">No team requests for this period, or you have no reportees.</ng-container>
-            </p>
+                      <button
+                        *ngIf="isApprover && ($any(row).status?.toLowerCase() == 'pending' || $any(row).status?.toLowerCase() == 'recommended')"
+                        type="button"
+                        class="ep-lv-act ep-lv-act--ok"
+                        (click)="approveLeave(row)"
+                        [disabled]="approvingId == $any(row).id || recommendingId == $any(row).id || decliningTeamId == $any(row).id"
+                        title="Approve"
+                      >
+                        <i class="ri ri-check-line" *ngIf="approvingId != $any(row).id"></i>
+                        <span class="spinner-border spinner-border-sm" *ngIf="approvingId == $any(row).id"></span>
+                      </button>
+                      <button
+                        *ngIf="(isApprover && ($any(row).status?.toLowerCase() == 'pending' || $any(row).status?.toLowerCase() == 'recommended')) || (isTeamLead && !isApprover && $any(row).status?.toLowerCase() == 'pending')"
+                        type="button"
+                        class="ep-lv-act ep-lv-act--bad"
+                        (click)="declineLeave(row)"
+                        [disabled]="decliningTeamId == $any(row).id || approvingId == $any(row).id || recommendingId == $any(row).id"
+                        title="Decline"
+                      >
+                        <i class="ri ri-close-line" *ngIf="decliningTeamId != $any(row).id"></i>
+                        <span class="spinner-border spinner-border-sm" *ngIf="decliningTeamId == $any(row).id"></span>
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
           </div>
+        </ng-container>
+
+        <nav *ngIf="!loading && displayLeaves.length > pageSize" class="ep-leave-pagination" aria-label="Leave table pagination">
+          <button
+            class="ep-leave-pagination__btn"
+            [disabled]="currentPage === 1"
+            (click)="goToPage(currentPage - 1)"
+            aria-label="Previous page"
+          >
+            <i class="ri ri-arrow-left-s-line"></i>
+          </button>
+          <button
+            *ngFor="let p of pageNumbers"
+            class="ep-leave-pagination__btn"
+            [class.ep-leave-pagination__btn--active]="p === currentPage"
+            (click)="goToPage(p)"
+            [attr.aria-current]="p === currentPage ? 'page' : null"
+          >{{ p }}</button>
+          <button
+            class="ep-leave-pagination__btn"
+            [disabled]="currentPage === totalPages"
+            (click)="goToPage(currentPage + 1)"
+            aria-label="Next page"
+          >
+            <i class="ri ri-arrow-right-s-line"></i>
+          </button>
+          <span class="ep-leave-pagination__info">
+            {{ (currentPage - 1) * pageSize + 1 }}–{{ pageEnd }} of {{ displayLeaves.length }}
+          </span>
+        </nav>
+
+        <div *ngIf="!loading && displayLeaves.length === 0" class="ep-leave-empty">
+          <div class="ep-leave-empty__icon">
+            <i class="ri ri-inbox-line"></i>
+          </div>
+          <p class="ep-leave-empty__title">No applications</p>
+          <p class="ep-leave-empty__hint">
+            <ng-container *ngIf="searchQuery">No results for "{{ searchQuery }}".</ng-container>
+            <ng-container *ngIf="!searchQuery && listTab === 'my'">No leave requests for this period.</ng-container>
+            <ng-container *ngIf="!searchQuery && listTab === 'team'">No team requests for this period, or you have no reportees.</ng-container>
+          </p>
         </div>
       </div>
-    </div>
+    </section>
   </div>
 </div>

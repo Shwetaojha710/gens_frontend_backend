@@ -1,15 +1,9 @@
 <div class="container-fluid ep-ep-page">
-  <a routerLink="/employee-portal/dashboard" class="ep-ep-page__back">
-    <i class="icon-base ri ri-arrow-left-line me-1"></i> Back to dashboard
-  </a>
 
-  <header class="mb-4">
-    <h4 class="ep-page-title mb-1">Expenses</h4>
-    <p class="ep-page-sub mb-0">
-      Claim expenses with receipts. Amounts and dates are read from your receipt automatically.
-      <a routerLink="/employee-portal/reimbursement" class="ms-1">Older reimbursements →</a>
-    </p>
-  </header>
+  <ep-page-hero title="Expenses" icon="ri-refund-2-line">
+    <span hero-sub>Claim expenses with receipts. Amounts and dates are read from your receipt automatically.
+      <a routerLink="/employee-portal/reimbursement" class="ms-1">Older reimbursements →</a></span>
+  </ep-page-hero>
 
   <ul class="nav nav-pills mb-4 gap-2 flex-wrap">
     <li class="nav-item"><button class="nav-link" [class.active]="tab === 'claims'" (click)="tab = 'claims'">My claims</button></li>

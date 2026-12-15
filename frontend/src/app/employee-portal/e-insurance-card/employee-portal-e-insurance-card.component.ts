@@ -3,11 +3,12 @@ import { CommonModule } from '@angular/common';
 import { Notyf } from 'notyf';
 import { environment } from '../../../environments/environment';
 import { EmployeePortalService } from '../services/employee-portal.service';
+import { EpPageHeroComponent } from '../shared/ep-page-hero.component';
 
 @Component({
   selector: 'app-employee-portal-e-insurance-card',
   standalone: true,
-  imports: [CommonModule],
+  imports: [EpPageHeroComponent, CommonModule],
   templateUrl: './employee-portal-e-insurance-card.component.html',
   styleUrl: './employee-portal-e-insurance-card.component.css',
 })

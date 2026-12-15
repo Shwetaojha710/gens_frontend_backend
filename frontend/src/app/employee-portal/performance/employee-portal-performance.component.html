@@ -1,12 +1,8 @@
 <div class="container-fluid ep-ep-page">
-  <a routerLink="/employee-portal/dashboard" class="ep-ep-page__back">
-    <i class="icon-base ri ri-arrow-left-line me-1"></i> Back to dashboard
-  </a>
 
-  <header class="mb-4">
-    <h4 class="ep-page-title mb-1">Performance</h4>
-    <p class="ep-page-sub mb-0">Goals, self review, 360° feedback and your team's appraisals.</p>
-  </header>
+  <ep-page-hero title="Performance" icon="ri-line-chart-line">
+    <span hero-sub>Goals, self review, 360° feedback and your team's appraisals.</span>
+  </ep-page-hero>
 
   <ul class="nav nav-pills mb-4 gap-2 flex-wrap">
     <li class="nav-item"><button class="nav-link" [class.active]="tab === 'mine'" (click)="tab = 'mine'">My reviews</button></li>

@@ -2,11 +2,12 @@ import { Component, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { Notyf } from 'notyf';
 import { EmployeePortalService } from '../services/employee-portal.service';
+import { EpPageHeroComponent } from '../shared/ep-page-hero.component';
 
 @Component({
   selector: 'app-employee-portal-handbook',
   standalone: true,
-  imports: [CommonModule],
+  imports: [EpPageHeroComponent, CommonModule],
   templateUrl: './employee-portal-handbook.component.html',
   styleUrl: './employee-portal-handbook.component.css',
 })

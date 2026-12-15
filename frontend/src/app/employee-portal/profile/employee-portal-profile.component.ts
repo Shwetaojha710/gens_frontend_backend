@@ -3,11 +3,12 @@ import { CommonModule } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { environment } from '../../../environments/environment';
 import { EmployeePortalService } from '../services/employee-portal.service';
+import { EpPageHeroComponent } from '../shared/ep-page-hero.component';
 
 @Component({
   selector: 'app-employee-portal-profile',
   standalone: true,
-  imports: [CommonModule, RouterLink],
+  imports: [EpPageHeroComponent, CommonModule, RouterLink],
   templateUrl: './employee-portal-profile.component.html',
   styleUrl: './employee-portal-profile.component.css',
 })

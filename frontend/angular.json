@@ -65,7 +65,8 @@
               "node_modules/@fortawesome/fontawesome-free/css/all.min.css",
               "node_modules/quill/dist/quill.snow.css",
               "src/styles.css",
-              "src/marketing-tailwind.css"
+              "src/marketing-tailwind.css",
+              "src/app/employee-portal/employee-portal-theme.css"
             ],
             "scripts": [
               "assets/vendor/libs/jquery/jquery.js",

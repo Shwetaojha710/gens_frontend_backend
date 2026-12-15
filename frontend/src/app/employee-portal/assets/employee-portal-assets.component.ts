@@ -1,16 +1,16 @@
 import { Component, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { RouterLink } from '@angular/router';
 import { Notyf } from 'notyf';
 import { AssetService } from '../../services/asset.service';
 import { ackBadge, ackLabel, conditionLabel, fmtMoney } from '../../asset/asset-utils';
+import { EpPageHeroComponent } from '../shared/ep-page-hero.component';
 
 /** Employee portal: company assets I hold — acknowledge receipt, report problems, ask to return. */
 @Component({
   selector: 'app-employee-portal-assets',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink],
+  imports: [EpPageHeroComponent, CommonModule, FormsModule],
   templateUrl: './employee-portal-assets.component.html',
   styleUrl: './employee-portal-assets.component.css',
 })

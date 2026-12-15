@@ -1,8 +1,8 @@
 import { Component, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { RouterLink } from '@angular/router';
 import { Notyf } from 'notyf';
 import { EmployeePortalService } from '../services/employee-portal.service';
+import { EpPageHeroComponent } from '../shared/ep-page-hero.component';
 
 export interface LeaveNotificationRow {
   id: string;
@@ -25,7 +25,7 @@ export interface LeaveNotificationRow {
 @Component({
   selector: 'app-employee-portal-notifications',
   standalone: true,
-  imports: [CommonModule, RouterLink],
+  imports: [EpPageHeroComponent, CommonModule],
   templateUrl: './employee-portal-notifications.component.html',
   styleUrl: './employee-portal-notifications.component.css',
 })

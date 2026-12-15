@@ -1,16 +1,10 @@
 <div class="container-fluid ep-ep-page ep-reim">
-  <a routerLink="/employee-portal/dashboard" class="ep-ep-page__back">
-    <i class="icon-base ri ri-arrow-left-line me-1"></i> Back to dashboard
-  </a>
 
-  <header class="mb-4">
-    <h4 class="ep-page-title mb-1">Reimbursement</h4>
-    <p class="ep-page-sub mb-0">
-      <ng-container *ngIf="isSeniorAccountant">Review and recommend team reimbursement claims.</ng-container>
+  <ep-page-hero title="Reimbursement" icon="ri-wallet-3-line">
+    <span hero-sub><ng-container *ngIf="isSeniorAccountant">Review and recommend team reimbursement claims.</ng-container>
       <ng-container *ngIf="isManagerOrDirector">Review and approve/reject team reimbursement claims.</ng-container>
-      <ng-container *ngIf="!isApprover">Submit claims with bills or receipts. HR will review pending requests.</ng-container>
-    </p>
-  </header>
+      <ng-container *ngIf="!isApprover">Submit claims with bills or receipts. HR will review pending requests.</ng-container></span>
+  </ep-page-hero>
 
   <!-- ── Team Reimbursements: Senior Accountant / Manager / Director ── -->
   <div *ngIf="isApprover" class="card ep-glass-card border-0 mb-4">

@@ -1,0 +1,130 @@
+<div class="ep-fp" role="dialog" aria-modal="true" [attr.aria-label]="mode === 'in' ? 'Face check in' : 'Face check out'">
+  <div class="ep-fp__backdrop" (click)="!submitting && close()"></div>
+
+  <div class="ep-fp__dialog">
+    <!-- Header -->
+    <header class="ep-fp__head">
+      <span class="ep-fp__head-ico" [class.is-out]="mode === 'out'">
+        <i class="ri" [class.ri-login-box-line]="mode === 'in'" [class.ri-logout-box-line]="mode === 'out'"></i>
+      </span>
+      <div class="ep-fp__head-text">
+        <h2>{{ mode === 'in' ? 'Face Check In' : 'Face Check Out' }}</h2>
+        <p>{{ now | date : 'EEE, MMM d' }} · <strong>{{ now | date : 'hh:mm:ss a' }}</strong></p>
+      </div>
+      <button type="button" class="ep-fp__x" (click)="close()" [disabled]="submitting" aria-label="Close">
+        <i class="ri ri-close-line"></i>
+      </button>
+    </header>
+
+    <!-- Camera stage -->
+    <div class="ep-fp__stage" [attr.data-face]="capturedUrl ? 'captured' : faceState" [class.is-ready]="faceReady">
+      <video #video class="ep-fp__video" [hidden]="!!capturedUrl" autoplay muted playsinline></video>
+      <img *ngIf="capturedUrl" class="ep-fp__shot" [src]="capturedUrl" alt="Captured selfie" />
+
+      <div class="ep-fp__guide" *ngIf="cameraState === 'ready' && !capturedUrl" aria-hidden="true">
+        <span class="ep-fp__oval"></span>
+      </div>
+
+      <div class="ep-fp__cam-msg" *ngIf="cameraState !== 'ready'">
+        <ng-container *ngIf="cameraState === 'starting'">
+          <span class="spinner-border spinner-border-sm"></span> Starting camera…
+        </ng-container>
+        <ng-container *ngIf="cameraState === 'error'">
+          <i class="ri ri-camera-off-line"></i>
+          <span>{{ cameraError }}</span>
+          <button type="button" class="ep-fp__btn ep-fp__btn--ghost ep-fp__btn--sm" (click)="startCamera()">
+            <i class="ri ri-refresh-line"></i> Try again
+          </button>
+        </ng-container>
+      </div>
+
+      <div class="ep-fp__chip" *ngIf="cameraState === 'ready'">
+        <ng-container *ngIf="!capturedUrl">
+          <i class="ri" [class.ri-checkbox-circle-fill]="faceReady" [class.ri-focus-3-line]="!faceReady"></i>
+          {{ faceMessage }}
+        </ng-container>
+        <ng-container *ngIf="capturedUrl"><i class="ri ri-checkbox-circle-fill"></i> Photo captured</ng-container>
+      </div>
+    </div>
+
+    <!-- Checklist -->
+    <ul class="ep-fp__checks">
+      <li [attr.data-state]="cameraState === 'ready' ? 'ok' : cameraState === 'error' ? 'bad' : 'wait'">
+        <span class="ep-fp__check-ico"><i class="ri ri-camera-line"></i></span>
+        <div>
+          <strong>Camera</strong>
+          <small>{{ cameraState === 'ready' ? 'Connected' : cameraState === 'error' ? 'Not available' : 'Starting…' }}</small>
+        </div>
+        <span class="ep-fp__state"></span>
+      </li>
+      <li [attr.data-state]="capturedUrl || faceReady ? 'ok' : faceState === 'loading' ? 'wait' : 'warn'">
+        <span class="ep-fp__check-ico"><i class="ri ri-user-line"></i></span>
+        <div>
+          <strong>Face</strong>
+          <small>{{ capturedUrl ? 'Selfie ready' : faceReady ? 'One face detected' : 'Align your face in the circle' }}</small>
+        </div>
+        <span class="ep-fp__state"></span>
+      </li>
+      <li [attr.data-state]="locState === 'ok' ? 'ok' : locState === 'error' ? 'bad' : 'wait'">
+        <span class="ep-fp__check-ico"><i class="ri ri-map-pin-line"></i></span>
+        <div class="min-w-0">
+          <strong>Location</strong>
+          <small *ngIf="locState === 'locating'">Detecting your location…</small>
+          <small *ngIf="locState === 'ok' && coords">
+            <a [href]="mapsUrl" target="_blank" rel="noopener">
+              {{ coords.latitude | number : '1.5-5' }}, {{ coords.longitude | number : '1.5-5' }}
+            </a>
+            · ±{{ coords.accuracy }} m
+          </small>
+          <small *ngIf="locState === 'error'" class="ep-fp__err-txt">{{ locError }}</small>
+        </div>
+        <button
+          type="button"
+          class="ep-fp__retry"
+          *ngIf="locState !== 'locating'"
+          (click)="locate()"
+          title="Detect location again"
+        >
+          <i class="ri ri-refresh-line"></i>
+        </button>
+        <span class="ep-fp__state" *ngIf="locState === 'locating'"></span>
+      </li>
+    </ul>
+
+    <p class="ep-fp__error" *ngIf="submitError">
+      <i class="ri ri-error-warning-line"></i> {{ submitError }}
+    </p>
+
+    <!-- Actions -->
+    <footer class="ep-fp__foot">
+      <ng-container *ngIf="!capturedUrl">
+        <button type="button" class="ep-fp__btn ep-fp__btn--ghost" (click)="close()">Cancel</button>
+        <button type="button" class="ep-fp__btn ep-fp__btn--primary" (click)="capture()" [disabled]="!canCapture">
+          <i class="ri ri-camera-line"></i> Capture photo
+        </button>
+      </ng-container>
+      <ng-container *ngIf="capturedUrl">
+        <button type="button" class="ep-fp__btn ep-fp__btn--ghost" (click)="retake()" [disabled]="submitting">
+          <i class="ri ri-refresh-line"></i> Retake
+        </button>
+        <button
+          type="button"
+          class="ep-fp__btn ep-fp__btn--primary"
+          [class.is-out]="mode === 'out'"
+          (click)="submit()"
+          [disabled]="!canSubmit"
+          [title]="locState !== 'ok' ? 'Location is required to mark attendance' : ''"
+        >
+          <ng-container *ngIf="!submitting">
+            <i class="ri" [class.ri-login-box-line]="mode === 'in'" [class.ri-logout-box-line]="mode === 'out'"></i>
+            {{ mode === 'in' ? 'Confirm Check In' : 'Confirm Check Out' }}
+          </ng-container>
+          <ng-container *ngIf="submitting"><span class="spinner-border spinner-border-sm"></span> Marking…</ng-container>
+        </button>
+      </ng-container>
+    </footer>
+    <p class="ep-fp__note" *ngIf="capturedUrl && locState !== 'ok'">
+      Location is needed to mark attendance. Allow location access and tap ↻.
+    </p>
+  </div>
+</div>

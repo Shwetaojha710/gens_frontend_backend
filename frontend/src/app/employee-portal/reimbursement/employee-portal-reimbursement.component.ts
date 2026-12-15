@@ -1,15 +1,15 @@
 import { Component, ElementRef, OnInit, ViewChild } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormBuilder, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
-import { RouterLink } from '@angular/router';
 import { Notyf } from 'notyf';
 import { EmployeePortalService } from '../services/employee-portal.service';
 import { environment } from '../../../environments/environment';
+import { EpPageHeroComponent } from '../shared/ep-page-hero.component';
 
 @Component({
   selector: 'app-employee-portal-reimbursement',
   standalone: true,
-  imports: [CommonModule, ReactiveFormsModule, RouterLink],
+  imports: [EpPageHeroComponent, CommonModule, ReactiveFormsModule],
   templateUrl: './employee-portal-reimbursement.component.html',
   styleUrl: './employee-portal-reimbursement.component.css',
 })

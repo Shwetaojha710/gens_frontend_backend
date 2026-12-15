@@ -71,3 +71,41 @@
   background: rgba(239, 68, 68, 0.12);
   color: #b91c1c;
 }
+
+/* ═══ AUTO DARK THEME (generated — keep at end of file) ═══ */
+:host-context(.ep-dark) .ep-ep-page__back {
+  color: color-mix(in srgb, #0081c9 45%, #ffffff);
+}
+
+:host-context(.ep-dark) .ep-ep-page__back:hover {
+  color: color-mix(in srgb, #0d4f8a 45%, #ffffff);
+}
+
+:host-context(.ep-dark) .ep-page-title {
+  color: #f1f5f9;
+}
+
+:host-context(.ep-dark) .ep-page-sub {
+  color: #f1f5f9;
+}
+
+:host-context(.ep-dark) .ep-reg__table th {
+  color: #a3b1c6;
+}
+
+:host-context(.ep-dark) .ep-reg__table td {
+  border-color: rgba(148, 163, 184, 0.2);
+}
+
+:host-context(.ep-dark) .ep-reg-status--ok {
+  color: color-mix(in srgb, #15803d 45%, #ffffff);
+}
+
+:host-context(.ep-dark) .ep-reg-status--warn {
+  color: color-mix(in srgb, #b45309 45%, #ffffff);
+}
+
+:host-context(.ep-dark) .ep-reg-status--bad {
+  color: color-mix(in srgb, #b91c1c 45%, #ffffff);
+}
+/* ═══ END AUTO DARK THEME ═══ */

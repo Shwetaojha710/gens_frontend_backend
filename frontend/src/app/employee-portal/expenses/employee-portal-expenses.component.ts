@@ -7,6 +7,7 @@ import Swal from 'sweetalert2';
 import { ExpenseService } from '../../services/expense.service';
 import { ClaimDecision, ExClaimDetailComponent } from '../../expense/claim-detail/ex-claim-detail.component';
 import { claimStatusBadge, claimStatusLabel, fmtMoney, levelLabel } from '../../expense/expense-utils';
+import { EpPageHeroComponent } from '../shared/ep-page-hero.component';
 
 type Tab = 'claims' | 'new' | 'approvals' | 'payables';
 
@@ -31,7 +32,7 @@ interface DraftItem {
 @Component({
   selector: 'app-employee-portal-expenses',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink, ExClaimDetailComponent],
+  imports: [EpPageHeroComponent, CommonModule, FormsModule, RouterLink, ExClaimDetailComponent],
   templateUrl: './employee-portal-expenses.component.html',
   styleUrl: './employee-portal-expenses.component.css',
 })

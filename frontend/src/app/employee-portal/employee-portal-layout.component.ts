@@ -4,6 +4,28 @@ import { Router, RouterLink, RouterLinkActive, RouterOutlet, NavigationEnd } fro
 import { Subscription } from 'rxjs';
 import { EmployeePortalService } from './services/employee-portal.service';
 import { CompanyLogoService, DEFAULT_COMPANY_LOGO } from '../services/company-logo.service';
+import { EpThemeService } from './services/ep-theme.service';
+
+const EP_PAGE_TITLES: Record<string, string> = {
+  dashboard: 'Dashboard',
+  reports: 'Reports',
+  attendance: 'Monthly Attendance',
+  leave: 'Leave',
+  performance: 'Performance',
+  notifications: 'Notifications',
+  salary: 'Salary Slip',
+  holidays: 'Holidays',
+  regularization: 'Regularization',
+  timesheet: 'Timesheet',
+  expenses: 'Expenses',
+  reimbursement: 'Reimbursement',
+  assets: 'My Assets',
+  documents: 'My Documents',
+  'e-insurance-card': 'E-Insurance Card',
+  handbook: 'Employee Handbook',
+  'insurance-policy': 'Insurance Policy',
+  profile: 'My Profile',
+};
 
 interface LeaveNotificationItem {
   id: string;
@@ -69,10 +91,16 @@ export class EmployeePortalLayoutComponent implements OnInit, OnDestroy {
   companyLogo = DEFAULT_COMPANY_LOGO;
   private logoSub?: Subscription;
 
+  /** Current page name shown in the top bar ("Employee Portal | Dashboard"). */
+  pageTitle = 'Dashboard';
+  /** All portal pages now support light/dark; the themed canvas applies everywhere inside the shell. */
+  isThemedRoute = true;
+
   constructor(
     private empApi: EmployeePortalService,
     private router: Router,
     private companyLogoSvc: CompanyLogoService,
+    public themeSvc: EpThemeService,
   ) {
     try {
       const raw = localStorage.getItem('empPortalUser');
@@ -89,11 +117,30 @@ export class EmployeePortalLayoutComponent implements OnInit, OnDestroy {
     this.logoSub = this.companyLogoSvc.logo$('portal', 'dark').subscribe((url) => (this.companyLogo = url));
     this.companyLogoSvc.refresh('portal');
     this.loadNotificationSummary();
+    this.updatePageTitle(this.router.url);
     this.routerSub = this.router.events.subscribe((event) => {
-      if (event instanceof NavigationEnd && window.innerWidth < 992) {
-        this.closeMobileSidebar();
+      if (event instanceof NavigationEnd) {
+        this.updatePageTitle(event.urlAfterRedirects);
+        if (window.innerWidth < 992) this.closeMobileSidebar();
       }
     });
+  }
+
+  private updatePageTitle(url: string): void {
+    const path = (url || '').split(/[?#]/)[0];
+    const seg = path.replace(/^\/?employee-portal\/?/, '').split('/')[0] || 'dashboard';
+    this.pageTitle =
+      EP_PAGE_TITLES[seg] || seg.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+  }
+
+  toggleTheme(): void {
+    this.themeSvc.toggle();
+  }
+
+  /** Top-bar menu button: opens drawer on mobile, collapses sidebar on desktop. */
+  onTopbarMenu(): void {
+    if (window.innerWidth < 992) this.openMobileSidebar();
+    else this.toggleSidebar();
   }
 
   ngOnDestroy(): void {

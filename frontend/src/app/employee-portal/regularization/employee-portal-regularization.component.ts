@@ -1,9 +1,9 @@
 import { Component, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormBuilder, FormGroup, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
-import { RouterLink } from '@angular/router';
 import { Notyf } from 'notyf';
 import { EmployeePortalService } from '../services/employee-portal.service';
+import { EpPageHeroComponent } from '../shared/ep-page-hero.component';
 
 function toIsoDate(d: Date): string {
   const y = d.getFullYear();
@@ -15,7 +15,7 @@ function toIsoDate(d: Date): string {
 @Component({
   selector: 'app-employee-portal-regularization',
   standalone: true,
-  imports: [CommonModule, FormsModule, ReactiveFormsModule, RouterLink],
+  imports: [EpPageHeroComponent, CommonModule, FormsModule, ReactiveFormsModule],
   templateUrl: './employee-portal-regularization.component.html',
   styleUrl: './employee-portal-regularization.component.css',
 })

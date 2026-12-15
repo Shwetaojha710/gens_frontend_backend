@@ -1,12 +1,8 @@
 <div class="container-fluid ep-ep-page">
-  <a routerLink="/employee-portal/dashboard" class="ep-ep-page__back">
-    <i class="icon-base ri ri-arrow-left-line me-1"></i> Back to dashboard
-  </a>
 
-  <header class="mb-4">
-    <h4 class="ep-page-title mb-1">My Assets</h4>
-    <p class="ep-page-sub mb-0">Company equipment issued to you. Confirm what you received, and return everything before your last working day.</p>
-  </header>
+  <ep-page-hero title="My Assets" icon="ri-macbook-line">
+    <span hero-sub>Company equipment issued to you. Confirm what you received, and return everything before your last working day.</span>
+  </ep-page-hero>
 
   <div *ngIf="pendingAcks" class="alert alert-warning">
     Please confirm receipt of {{ pendingAcks }} asset(s) below — or report a problem if something is wrong.

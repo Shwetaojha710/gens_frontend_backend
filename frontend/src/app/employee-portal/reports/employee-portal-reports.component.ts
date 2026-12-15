@@ -21,6 +21,7 @@ import { Notyf } from 'notyf';
 import { forkJoin, of } from 'rxjs';
 import { catchError } from 'rxjs/operators';
 import { EmployeePortalService } from '../services/employee-portal.service';
+import { EpPageHeroComponent } from '../shared/ep-page-hero.component';
 
 type EpLineOptions = Partial<{
   series: ApexAxisChartSeries;
@@ -70,7 +71,7 @@ export interface ReportInsightCard {
 @Component({
   selector: 'app-employee-portal-reports',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink, NgApexchartsModule],
+  imports: [EpPageHeroComponent, CommonModule, FormsModule, RouterLink, NgApexchartsModule],
   templateUrl: './employee-portal-reports.component.html',
   styleUrl: './employee-portal-reports.component.css',
 })

@@ -1,5 +1,5 @@
 import { CommonModule } from '@angular/common';
-import { Component } from '@angular/core';
+import { Component, ElementRef, ViewChild } from '@angular/core';
 import { FormsModule, FormGroup, FormBuilder, Validators } from '@angular/forms';
 import { Router, ActivatedRoute } from '@angular/router';
 import { NgSelectModule } from '@ng-select/ng-select';
@@ -39,6 +39,8 @@ function calcLeaveDays(
   styleUrl: './apply-leave.component.css'
 })
 export class ApplyLeaveComponent {
+  @ViewChild('leaveFormTop') leaveFormTop?: ElementRef<HTMLElement>;
+
   /** Create / edit form only */
   obj: any = {
     duration_type: 'full',
@@ -697,12 +699,29 @@ export class ApplyLeaveComponent {
   createFlag: any = false
   listflag: any = true
   updateFlag: any = false
+  private scrollLeaveFormToTop(): void {
+    // Layout scrolls inside .app-layout-content, not the window.
+    setTimeout(() => {
+      const formEl = this.leaveFormTop?.nativeElement;
+      if (formEl) {
+        formEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        return;
+      }
+      const content =
+        document.querySelector('.app-layout-content') ||
+        document.scrollingElement ||
+        document.documentElement;
+      content.scrollTo({ top: 0, behavior: 'smooth' });
+    }, 0);
+  }
+
   opencreate() {
     this.obj = { duration_type: 'full', to_duration_type: 'full' }
     this.createFlag = true
     this.listflag = false
     this.updateFlag = false
     this.editingId = null
+    this.scrollLeaveFormToTop();
   }
 
   openEdit(item: any) {
@@ -722,7 +741,7 @@ export class ApplyLeaveComponent {
       status: item.status || 'pending',
     };
     this.syncHalfDayWhenSingle();
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    this.scrollLeaveFormToTop();
   }
 
   back() {

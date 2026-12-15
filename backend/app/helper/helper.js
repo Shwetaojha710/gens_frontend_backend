@@ -1227,69 +1227,144 @@ Helper.calculateAttendanceSummary = (
   // Optional (employee-wise week off): (dateStr, shiftRow) => boolean.
   // When omitted, shift.is_week_off is used exactly as before.
   isWeekOffForDate = null,
+  // Optional: (dateStr, dayName) => shift row for that calendar day.
+  getShiftForDate = null,
 ) => {
   let totalWorkingHours = 0;
+  let totalExpectedHours = 0;
   let workingDays = 0;
   let onTimeArrivals = 0;
   let lateDays = 0;
   let earlyOutDays = 0;
   let absentDays = 0;
 
+  const parseHm = (raw) => {
+    if (raw == null || raw === "") return null;
+    const s = String(raw).trim();
+    if (!s || s === "WEEK_OFF" || s === "WO" || /\bnull\b/i.test(s)) return null;
+    const ampm = s.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?\s*([AaPp][Mm])$/);
+    if (ampm) {
+      let h = parseInt(ampm[1], 10);
+      const m = parseInt(ampm[2], 10);
+      if (ampm[4].toUpperCase() === "PM" && h < 12) h += 12;
+      if (ampm[4].toUpperCase() === "AM" && h === 12) h = 0;
+      return { h, m };
+    }
+    const m = s.match(/(\d{1,2}):(\d{2})/);
+    if (!m) return null;
+    return { h: parseInt(m[1], 10), m: parseInt(m[2], 10) };
+  };
+
+  const toMs = (hm, dayOffset = 0) => {
+    if (!hm) return null;
+    return (
+      dayOffset * 24 * 60 * 60 * 1000 +
+      hm.h * 60 * 60 * 1000 +
+      hm.m * 60 * 1000
+    );
+  };
+
+  const formatHoursLabel = (hours) => {
+    if (!Number.isFinite(hours) || hours <= 0) return "0 hr 0 min";
+    const totalMin = Math.round(hours * 60);
+    const h = Math.floor(totalMin / 60);
+    const m = totalMin % 60;
+    return `${h} hr ${m} min`;
+  };
+
   const attendanceData = finalResult?.[0]?.data || [];
 
   attendanceData.forEach((day) => {
-    const shift = shiftArray.find(
-      (s) => s.day_of_week?.toLowerCase() === day.day?.toLowerCase(),
-    );
+    const shift =
+      typeof getShiftForDate === "function"
+        ? getShiftForDate(day.date, day.day)
+        : shiftArray.find(
+            (s) => s.day_of_week?.toLowerCase() === day.day?.toLowerCase(),
+          );
 
-    const hasCheckIn = day.checkIn && day.checkIn !== "00:00";
-    const hasCheckOut = day.checkOut && day.checkOut !== "00:00";
+    // Prefer already-computed workedHours from the day row when present
+    const rowWorked =
+      day.workedHours != null && day.workedHours !== ""
+        ? Number(day.workedHours)
+        : null;
+
+    const inHm = parseHm(day.checkIn);
+    const outHm = parseHm(day.checkOut);
+    const hasCheckIn = !!inHm;
+    // 00:00 is a valid overnight checkout for Afternoon / Night shifts
+    const hasCheckOut = !!outHm;
 
     // ---------- PRESENT ----------
     if (hasCheckIn || hasCheckOut) {
       workingDays++;
 
-      const shiftStart = shift?.startTime
-        ? new Date(`1970-01-01T${shift.startTime}`)
-        : null;
+      const shiftStartHm = parseHm(shift?.startTime);
+      const shiftEndHm = parseHm(shift?.endTime);
+      const overnight =
+        !!(
+          shiftStartHm &&
+          shiftEndHm &&
+          shiftEndHm.h * 60 + shiftEndHm.m <=
+            shiftStartHm.h * 60 + shiftStartHm.m
+        );
 
-      const shiftEnd = shift?.endTime
-        ? new Date(`1970-01-01T${shift.endTime}`)
-        : null;
-
-      const checkIn = day.checkIn
-        ? new Date(`1970-01-01T${day.checkIn}`)
-        : null;
-
-      const checkOut = day.checkOut
-        ? new Date(`1970-01-01T${day.checkOut}`)
-        : null;
-
-      // ---- Calculate worked hours safely ----
-      let workedHours = 0;
-
+      const checkInMs = toMs(inHm, 0);
+      let checkOutMs = toMs(outHm, 0);
       if (
-        checkIn instanceof Date &&
-        !isNaN(checkIn) &&
-        checkOut instanceof Date &&
-        !isNaN(checkOut)
+        checkInMs != null &&
+        checkOutMs != null &&
+        overnight &&
+        checkOutMs <= checkInMs
       ) {
-        workedHours = (checkOut - checkIn) / (1000 * 60 * 60);
-        if (isNaN(workedHours)) workedHours = 0;
+        checkOutMs = toMs(outHm, 1);
+      } else if (
+        checkInMs != null &&
+        checkOutMs != null &&
+        !overnight &&
+        checkOutMs < checkInMs
+      ) {
+        // Same-calendar overnight punch without overnight shift config
+        checkOutMs = toMs(outHm, 1);
       }
+
+      const shiftStartMs = toMs(shiftStartHm, 0);
+      let shiftEndMs = toMs(shiftEndHm, 0);
+      if (shiftStartMs != null && shiftEndMs != null && overnight) {
+        shiftEndMs = toMs(shiftEndHm, 1);
+      }
+
+      let expectedHours = 0;
+      if (shiftStartMs != null && shiftEndMs != null && shiftEndMs > shiftStartMs) {
+        expectedHours = (shiftEndMs - shiftStartMs) / (1000 * 60 * 60);
+      } else if (shift?.workingHours != null && !isNaN(Number(shift.workingHours))) {
+        expectedHours = Number(shift.workingHours);
+      }
+      if (expectedHours > 0) totalExpectedHours += expectedHours;
+
+      // ---- Worked hours: punch-to-punch, overnight-aware ----
+      let workedHours = 0;
+      if (rowWorked != null && Number.isFinite(rowWorked) && rowWorked >= 0) {
+        workedHours = rowWorked;
+      } else if (checkInMs != null && checkOutMs != null) {
+        workedHours = (checkOutMs - checkInMs) / (1000 * 60 * 60);
+        if (isNaN(workedHours) || workedHours < 0) workedHours = 0;
+      }
+      day.workedHours = Number(workedHours.toFixed(2));
+      day.workedHoursLabel = formatHoursLabel(workedHours);
+      day.expectedHours = Number(expectedHours.toFixed(2));
 
       totalWorkingHours += workedHours;
 
       // ----- Late Check-In -----
       const graceMs = (AttendanceSettings?.graceMinutes || 0) * 60 * 1000;
 
-      if (shiftStart && checkIn && !isNaN(shiftStart) && !isNaN(checkIn)) {
-        if (checkIn - shiftStart > graceMs) lateDays++;
+      if (shiftStartMs != null && checkInMs != null) {
+        if (checkInMs - shiftStartMs > graceMs) lateDays++;
       }
 
       // ----- Early Check-Out -----
-      if (shiftEnd && checkOut && !isNaN(shiftEnd) && !isNaN(checkOut)) {
-        if (checkOut < shiftEnd) earlyOutDays++;
+      if (shiftEndMs != null && checkOutMs != null) {
+        if (checkOutMs < shiftEndMs) earlyOutDays++;
       }
 
       if (day.status?.toLowerCase().includes("on time")) {
@@ -1313,7 +1388,8 @@ Helper.calculateAttendanceSummary = (
       ? Number(totalWorkingHours / workingDays).toFixed(2)
       : "0.00";
 
-  const totalHours = Number(totalWorkingHours).toFixed(2);
+  const totalHours = Number(totalWorkingHours.toFixed(2));
+  const expectedHours = Number(totalExpectedHours.toFixed(2));
 
   const onTimePercent =
     workingDays > 0
@@ -1323,8 +1399,11 @@ Helper.calculateAttendanceSummary = (
   return {
     averageWorkingHours,
     totalWorkingHours: totalHours,
+    totalWorkingHoursLabel: formatHoursLabel(totalWorkingHours),
+    expectedShiftHours: expectedHours,
+    expectedShiftHoursLabel: formatHoursLabel(totalExpectedHours),
     onTimePercentage: `${onTimePercent}%`,
-      lateDays:Object.keys(AttendanceSettings || {}).length ? lateDays : 0,
+    lateDays: Object.keys(AttendanceSettings || {}).length ? lateDays : 0,
     earlyOutDays,
     presentDays: workingDays,
     absentDays,

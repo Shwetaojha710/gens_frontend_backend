@@ -45,3 +45,31 @@
 .pm-nb__count { font-size: 1.4rem; font-weight: 700; line-height: 1.1; }
 .pm-nb__label { font-size: 0.72rem; font-weight: 600; }
 .pm-nb__list { max-height: 240px; overflow-y: auto; }
+
+/* ═══ AUTO DARK THEME (generated — keep at end of file) ═══ */
+:host-context(.ep-dark) .pm-nb__rowlabel,
+:host-context(.ep-dark) .pm-nb__collabel {
+  color: #a3b1c6;
+}
+
+:host-context(.ep-dark) .pm-nb__ylabel,
+:host-context(.ep-dark) .pm-nb__xlabel {
+  color: #a3b1c6;
+}
+
+:host-context(.ep-dark) .pm-nb__cell--success {
+  color: color-mix(in srgb, #1b7a45 45%, #ffffff);
+}
+
+:host-context(.ep-dark) .pm-nb__cell--primary {
+  color: color-mix(in srgb, #4146c7 45%, #ffffff);
+}
+
+:host-context(.ep-dark) .pm-nb__cell--warning {
+  color: color-mix(in srgb, #9a6700 45%, #ffffff);
+}
+
+:host-context(.ep-dark) .pm-nb__cell--danger {
+  color: color-mix(in srgb, #b42318 45%, #ffffff);
+}
+/* ═══ END AUTO DARK THEME ═══ */

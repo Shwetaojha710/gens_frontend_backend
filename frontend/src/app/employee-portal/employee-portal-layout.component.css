@@ -760,7 +760,6 @@
   color: #0f2942;
   cursor: pointer;
   font-size: 1.25rem;
-  margin-right: auto;
   flex-shrink: 0;
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
@@ -768,6 +767,167 @@
 .ep-hamburger:hover {
   border-color: rgba(0, 129, 201, 0.3);
   box-shadow: 0 2px 10px rgba(15, 23, 42, 0.06);
+}
+
+/* ─── Top bar title ("☰ Employee Portal | Dashboard") ─── */
+.ep-topbar__title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+  margin-right: auto;
+  min-width: 0;
+  font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+
+.ep-topbar__title-wrap .ep-hamburger {
+  border: none;
+  background: transparent;
+  width: 2.1rem;
+  height: 2.1rem;
+}
+
+.ep-topbar__portal {
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: #0f2942;
+  white-space: nowrap;
+}
+
+.ep-topbar__sep {
+  width: 1px;
+  height: 1.1rem;
+  background: #cbd5e1;
+}
+
+.ep-topbar__page {
+  font-size: 0.95rem;
+  font-weight: 500;
+  color: #334155;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 575.98px) {
+  .ep-topbar__portal,
+  .ep-topbar__sep {
+    display: none;
+  }
+}
+
+/* ─── Light / Dark toggle pill ─── */
+.ep-theme-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  height: 2.25rem;
+  padding: 0 0.8rem 0 0.25rem;
+  margin-right: 0.4rem;
+  border-radius: 999px;
+  border: 1px solid #e2e8f0;
+  background: #fff;
+  color: #0f2942;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05);
+  transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+}
+
+.ep-theme-toggle__knob {
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1rem;
+  background: #fff7e0;
+  color: #f59e0b;
+  box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.25);
+}
+
+.ep-theme-toggle:hover {
+  border-color: rgba(0, 129, 201, 0.35);
+}
+
+/* ═══════════════════ DARK THEME (layout chrome) ═══════════════════ */
+.ep-shell.ep-dark {
+  background: #081229;
+}
+
+.ep-dark .ep-sidebar {
+  --ep-sidebar-bg: linear-gradient(180deg, #0a1733 0%, #0b1e3f 60%, #0a2a4a 100%);
+  border-right-color: rgba(56, 189, 248, 0.12);
+}
+
+.ep-dark .ep-topbar {
+  background: rgba(10, 20, 44, 0.92);
+  border-bottom-color: rgba(148, 163, 184, 0.12);
+}
+
+.ep-dark .ep-topbar__portal {
+  color: #f1f5f9;
+}
+
+.ep-dark .ep-topbar__page {
+  color: #cbd5e1;
+}
+
+.ep-dark .ep-topbar__sep {
+  background: rgba(148, 163, 184, 0.35);
+}
+
+.ep-dark .ep-hamburger {
+  color: #e2e8f0;
+}
+
+.ep-dark .ep-theme-toggle {
+  background: #0f1c3a;
+  border-color: rgba(148, 163, 184, 0.25);
+  color: #e2e8f0;
+}
+
+.ep-dark .ep-theme-toggle__knob {
+  background: #1e3a8a;
+  color: #e0e7ff;
+  box-shadow: 0 0 0 1px rgba(129, 140, 248, 0.45), 0 0 10px rgba(99, 102, 241, 0.45);
+}
+
+.ep-dark .ep-topbar__notif-btn,
+.ep-dark .ep-topbar__trigger {
+  background: transparent;
+  border-color: rgba(148, 163, 184, 0.22);
+  color: #e2e8f0;
+}
+
+.ep-dark .ep-topbar__chev {
+  color: #94a3b8;
+}
+
+.ep-dark .ep-topbar__avatar {
+  background: linear-gradient(135deg, #0d9488 0%, #14b8a6 100%);
+}
+
+/* Themed pages (dashboard, attendance) get a dark canvas; other pages keep their light content. */
+.ep-dark.ep-shell--themed .ep-content {
+  background:
+    radial-gradient(ellipse 60% 40% at 80% 0%, rgba(56, 189, 248, 0.08), transparent 60%),
+    linear-gradient(180deg, #0a1430 0%, #0b1631 50%, #0a132b 100%);
+}
+
+.ep-dark.ep-shell--themed .ep-content::before,
+.ep-dark.ep-shell--themed .ep-content::after {
+  display: none;
+}
+
+.ep-dark.ep-shell--themed .ep-content::-webkit-scrollbar-thumb {
+  background: rgba(56, 189, 248, 0.25);
+}
+
+/* Light canvas for themed pages */
+.ep-shell--themed:not(.ep-dark) .ep-content {
+  background: #eef3f9;
 }
 
 @media (max-width: 991.98px) {

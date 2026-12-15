@@ -1,4 +1,4 @@
-<div class="ep-shell">
+<div class="ep-shell" [class.ep-dark]="themeSvc.isDark" [class.ep-shell--themed]="isThemedRoute">
   <!-- Mobile backdrop -->
   <div class="ep-mobile-backdrop" [class.ep-mobile-backdrop--visible]="sidebarMobileOpen" (click)="closeMobileSidebar()"></div>
 
@@ -105,9 +105,28 @@
   <div class="ep-main">
     <header class="ep-topbar">
       <div class="ep-topbar__inner">
-        <!-- Hamburger — mobile only -->
-        <button type="button" class="ep-hamburger d-lg-none" (click)="openMobileSidebar()" aria-label="Open menu">
-          <i class="icon-base ri ri-menu-line"></i>
+        <!-- Menu + page title -->
+        <div class="ep-topbar__title-wrap">
+          <button type="button" class="ep-hamburger" (click)="onTopbarMenu()" aria-label="Toggle menu">
+            <i class="icon-base ri ri-menu-line"></i>
+          </button>
+          <span class="ep-topbar__portal">Employee Portal</span>
+          <span class="ep-topbar__sep" aria-hidden="true"></span>
+          <span class="ep-topbar__page">{{ pageTitle }}</span>
+        </div>
+
+        <!-- Light / Dark toggle -->
+        <button
+          type="button"
+          class="ep-theme-toggle"
+          (click)="toggleTheme()"
+          [attr.aria-label]="themeSvc.isDark ? 'Switch to light mode' : 'Switch to dark mode'"
+          [title]="themeSvc.isDark ? 'Switch to light mode' : 'Switch to dark mode'"
+        >
+          <span class="ep-theme-toggle__knob">
+            <i class="ri" [class.ri-sun-fill]="!themeSvc.isDark" [class.ri-moon-clear-fill]="themeSvc.isDark"></i>
+          </span>
+          <span class="ep-theme-toggle__label">{{ themeSvc.isDark ? 'Dark' : 'Light' }}</span>
         </button>
         <div #notifMenuRef class="ep-topbar__notif-wrap">
           <button

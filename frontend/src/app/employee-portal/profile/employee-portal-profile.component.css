@@ -591,3 +591,77 @@
     font-size: 2rem;
   }
 }
+
+/* ═══ AUTO DARK THEME (generated — keep at end of file) ═══ */
+:host-context(.ep-dark) .ep-prof {
+  --ep-prof-primary: color-mix(in srgb, #0081c9 45%, #ffffff);
+  --ep-prof-primary-dark: color-mix(in srgb, #0a3d6b 45%, #ffffff);
+  --ep-prof-amber-soft: color-mix(in srgb, #fff7e8 16%, #111d3a);
+  --ep-prof-muted: #a3b1c6;
+  --ep-prof-text: #f1f5f9;
+  --ep-prof-sidebar-tint: color-mix(in srgb, #eef4ff 16%, #111d3a);
+  --ep-prof-soft-purple: color-mix(in srgb, #e8ecff 16%, #111d3a);
+  --ep-prof-green: color-mix(in srgb, #0d9f6e 45%, #ffffff);
+}
+
+:host-context(.ep-dark) .ep-prof__page-head {
+  background: rgba(17, 29, 58, 0.85);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+}
+
+:host-context(.ep-dark) .ep-prof__title {
+  color: #f1f5f9;
+}
+
+:host-context(.ep-dark) .ep-prof__sub {
+  color: #f1f5f9;
+}
+
+:host-context(.ep-dark) .ep-prof__id-card-body {
+  background: rgba(17, 29, 58, 0.85);
+}
+
+:host-context(.ep-dark) .ep-prof__photo-inner {
+  background: rgba(17, 29, 58, 0.85);
+}
+
+:host-context(.ep-dark) .ep-prof__photo--initials {
+  background: color-mix(in srgb, #e8f4fc 16%, #111d3a);
+}
+
+:host-context(.ep-dark) .ep-prof__stat {
+  background: rgba(30, 45, 82, 0.85);
+}
+
+:host-context(.ep-dark) .ep-prof__banner--soft {
+  background: rgba(17, 29, 58, 0.85);
+}
+
+:host-context(.ep-dark) .ep-prof__banner-body--dark {
+  color: #f1f5f9;
+}
+
+:host-context(.ep-dark) .ep-prof__records {
+  background: rgba(30, 45, 82, 0.55);
+}
+
+:host-context(.ep-dark) .ep-prof__mini-icon {
+  background: rgba(17, 29, 58, 0.85);
+}
+
+:host-context(.ep-dark) .ep-prof__dl dd {
+  color: #f1f5f9;
+}
+
+:host-context(.ep-dark) .ep-prof__bank-tile {
+  background: rgba(30, 45, 82, 0.70);
+}
+
+:host-context(.ep-dark) .ep-prof__ql-item {
+  background: rgba(30, 45, 82, 0.50);
+}
+
+:host-context(.ep-dark) .ep-prof__ql-item:hover {
+  background: rgba(17, 29, 58, 0.85);
+}
+/* ═══ END AUTO DARK THEME ═══ */

@@ -150,8 +150,7 @@ export class EmployeePortalLeaveComponent implements OnInit {
     });
 
     this.loadLeaveBalance();
-
-    console.log(this.isDirectorOrManager);
+    this.checkTeamMembers();
 
 
     if (this.isDirectorOrManager) {
@@ -598,12 +597,161 @@ export class EmployeePortalLeaveComponent implements OnInit {
         if (res['status'] === true && Array.isArray(data)) this.leavesAll = data;
         else this.leavesAll = [];
         this.currentPage = 1;
+        if (!this.showTeamTab && this.listTab === 'team') this.listTab = 'my';
       },
       error: () => {
         this.loading = false;
         this.leavesAll = [];
       },
     });
+  }
+
+  /** Clears the apply-leave form (also used after a successful submit). */
+  resetForm(): void {
+    this.selectedCompOffIds = [];
+    this.compOffList = [];
+    this.form.reset({
+      leaveTypeId: '',
+      fromDate: '',
+      toDate: '',
+      duration_type: 'full',
+      to_duration_type: 'full',
+      reason: '',
+    });
+  }
+
+  // ── Team tab visibility ──────────────────────────────────────────────
+
+  /** Set from the team-attendance API: true when the user has reportees. */
+  private hasReportees = false;
+
+  /** Leads / managers / directors / project managers can have a team. */
+  private get canHaveTeam(): boolean {
+    return this.isTeamLead || this.isApprover || this.isProjectManager;
+  }
+
+  /** Looks up whether this user has any team members (only for roles that can have one). */
+  private checkTeamMembers(): void {
+    if (!this.canHaveTeam) return;
+    this.api.getTeamsAttendance(this.isDirectorOrManager ? 'All' : undefined).subscribe({
+      next: (rows) => (this.hasReportees = Array.isArray(rows) && rows.length > 0),
+      error: () => (this.hasReportees = false),
+    });
+  }
+
+  /** "Team Leaves" tab only when the user actually has team members. */
+  get showTeamTab(): boolean {
+    if (this.hasReportees) return true;
+    if (!this.empId) return false;
+    return this.leavesAll.some(
+      (r) => String((r as Record<string, unknown>)['employeeId']) !== this.empId,
+    );
+  }
+
+  /** My own leave counts for the selected period (hero stats). */
+  get myStatusSummary(): { pending: number; approved: number; rejected: number; days: number } {
+    const acc = { pending: 0, approved: 0, rejected: 0, days: 0 };
+    for (const r of this.leavesAll) {
+      const row = r as Record<string, unknown>;
+      if (String(row['employeeId']) !== this.empId) continue;
+      const s = String(row['status'] ?? '').toLowerCase().trim().replace(/\s+/g, '_');
+      if (s === 'pending' || s === 'recommended') acc.pending++;
+      else if (s === 'approved') {
+        acc.approved++;
+        acc.days += Number(row['days']) || 0;
+      } else if (s === 'rejected' || s === 'self_declined') acc.rejected++;
+    }
+    return acc;
+  }
+
+  /** Remaining share of the quota, for the ring on each balance card. */
+  balanceLeftPct(b: { available_leave: number; total_leave: number }): number {
+    const total = Number(b.total_leave) || 0;
+    if (total <= 0) return Number(b.available_leave) > 0 ? 100 : 0;
+    return Math.min(100, Math.max(0, ((Number(b.available_leave) || 0) / total) * 100));
+  }
+
+  // ── UI helpers (balance cards ↔ form, summaries) ─────────────────────
+
+  /** Leave type (form option) that matches a balance card, by code or name. */
+  typeForBalance(b: { name: string; code: string }): { value: string; label: string } | undefined {
+    const code = String(b.code ?? '').toLowerCase().trim();
+    const name = String(b.name ?? '').toLowerCase().trim();
+    return (
+      this.types.find((t) => code && String(t.leaveCode ?? '').toLowerCase().trim() === code) ||
+      this.types.find((t) => String(t.label ?? '').toLowerCase().trim() === name)
+    );
+  }
+
+  /** Balance card for the leave type chosen in the form. */
+  get selectedBalance(): { name: string; available_leave: number; total_leave: number; used_leave?: number } | null {
+    const id = String(this.form.get('leaveTypeId')?.value || '');
+    if (!id) return null;
+    return this.leaveBalances.find((b) => String(this.typeForBalance(b)?.value ?? '') === id) ?? null;
+  }
+
+  isBalanceSelected(b: { name: string; code: string }): boolean {
+    const id = String(this.form.get('leaveTypeId')?.value || '');
+    return !!id && String(this.typeForBalance(b)?.value ?? '') === id;
+  }
+
+  /** Clicking a balance card picks that leave type in the form. */
+  pickBalance(b: { name: string; code: string }): void {
+    const t = this.typeForBalance(b);
+    if (!t) return;
+    this.form.get('leaveTypeId')?.setValue(String(t.value));
+    this.form.get('leaveTypeId')?.markAsTouched();
+  }
+
+  balanceUsedPct(b: { total_leave: number; used_leave?: number }): number {
+    const total = Number(b.total_leave) || 0;
+    if (total <= 0) return 0;
+    return Math.min(100, Math.max(0, ((Number(b.used_leave) || 0) / total) * 100));
+  }
+
+  /** True when requested days are more than the selected type's balance (non comp-off). */
+  get exceedsBalance(): boolean {
+    const b = this.selectedBalance;
+    if (!b || this.isCompOffSelected) return false;
+    const d = this.computedLeaveDays;
+    return d > 0 && d > (Number(b.available_leave) || 0);
+  }
+
+  /** "Mon, Dec 21 → Tue, Dec 22" once both dates are picked. */
+  get dateRangeSummary(): string {
+    const from = String(this.form.get('fromDate')?.value || '');
+    const to = String(this.form.get('toDate')?.value || '');
+    if (!from || !to) return '';
+    const fmt = (iso: string) => {
+      const [y, m, d] = iso.split('-').map(Number);
+      return new Date(y, (m || 1) - 1, d || 1).toLocaleDateString('en-US', {
+        weekday: 'short',
+        month: 'short',
+        day: 'numeric',
+      });
+    };
+    return from === to ? fmt(from) : `${fmt(from)} → ${fmt(to)}`;
+  }
+
+  get reasonLength(): number {
+    return String(this.form.get('reason')?.value || '').length;
+  }
+
+  /** Status counts for the rows currently in the table (tab + filters). */
+  get statusSummary(): { pending: number; approved: number; rejected: number } {
+    const acc = { pending: 0, approved: 0, rejected: 0 };
+    for (const r of this.displayLeaves) {
+      const s = String((r as Record<string, unknown>)['status'] ?? '').toLowerCase().trim().replace(/\s+/g, '_');
+      if (s === 'pending' || s === 'recommended') acc.pending++;
+      else if (s === 'approved') acc.approved++;
+      else if (s === 'rejected' || s === 'self_declined') acc.rejected++;
+    }
+    return acc;
+  }
+
+  /** Accent colour per leave-balance card (cycles). */
+  balanceTone(i: number): string {
+    return ['green', 'blue', 'amber', 'violet', 'teal', 'rose'][i % 6];
   }
 
   submit(): void {
@@ -647,16 +795,7 @@ export class EmployeePortalLeaveComponent implements OnInit {
         next: () => {
           this.submitting = false;
           this.notyf.success('Leave submitted.');
-          this.selectedCompOffIds = [];
-          this.compOffList = [];
-          this.form.reset({
-            leaveTypeId: '',
-            fromDate: '',
-            toDate: '',
-            duration_type: 'full',
-            to_duration_type: 'full',
-            reason: '',
-          });
+          this.resetForm();
           this.loadList();
         },
         error: (e: Error) => {

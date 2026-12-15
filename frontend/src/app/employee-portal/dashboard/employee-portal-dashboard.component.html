@@ -1,123 +1,5 @@
-<div class="container-fluid ep-dash ep-dash--home">
-  <!-- Page hero -->
-  <header class="ep-dash-hero mb-4">
-    <div class="ep-dash-hero__main">
-      <p class="ep-dash-hero__eyebrow mb-1">Employee portal</p>
-      <h4 class="ep-dash-hero__title mb-1">Dashboard</h4>
-      <p class="ep-dash-hero__sub mb-0">Attendance, leave, holidays, and pay in one glance.</p>
-    </div>
-    <button type="button" class="btn btn-sm ep-dash-hero__refresh" (click)="refresh()" [disabled]="loading">
-      <i class="icon-base ri ri-refresh-line" [class.ep-dash-hero__spin]="loading"></i>
-      <span>Refresh</span>
-    </button>
-  </header>
-  <!-- <section class="ep-day" aria-label="Today">
-    <div class="ep-day__banner">
-      <div class="ep-day__grid">
-        <div>
-          <div class="ep-day__hello">
-            <div class="ep-day__avatar" [attr.aria-label]="displayName">{{ displayInitials }}</div>
-            <div class="min-w-0">
-              <h1 class="ep-day__greet">{{ greeting }}, {{ displayName }}</h1>
-              <p class="ep-day__meta">
-                <span *ngIf="profileLine('designation') !== '—'"><i class="ri ri-briefcase-line"></i>{{ profileLine('designation') }}</span>
-                <span *ngIf="profileLine('empCode') !== '—'"><i class="ri ri-id-card-line"></i>{{ profileLine('empCode') }}</span>
-                <span><i class="ri ri-calendar-line"></i>{{ todayLong }}</span>
-              </p>
-            </div>
-          </div>
-          <div class="ep-day__tools">
-            <button type="button" class="ep-day__chip-btn" (click)="refresh()" [disabled]="loading">
-              <i class="ri ri-refresh-line" [class.ep-dash-hero__spin]="loading"></i> Refresh
-            </button>
-            <button *ngIf="latePolicyVisible && !chartsLoading" type="button" class="ep-day__chip-btn" (click)="openLatePolicyModal()">
-              <i class="ri ri-scales-3-line"></i> Payroll preview
-            </button>
-          </div>
-        </div>
-        <div class="ep-day__punch">
-          <div *ngIf="loading" class="text-center py-3">
-            <div class="spinner-border spinner-border-sm text-light" role="status"></div>
-            <p class="small mb-0 mt-2" style="color: rgba(244,251,253,0.7)">Loading…</p>
-          </div>
-          <ng-container *ngIf="!loading && daily">
-            <div class="ep-day__punch-top">
-              <div>
-                <p class="ep-day__punch-label">Today’s attendance</p>
-                <p class="ep-day__punch-status">{{ daily['status'] || 'Not marked' }}</p>
-                <p class="ep-day__punch-date">{{ daily['date'] || todayLong }}</p>
-              </div>
-            </div>
-            <div class="ep-day__clocks">
-              <div class="ep-day__clock">
-                <span class="ep-day__clock-label">Check in</span>
-                <div class="ep-day__clock-val">{{ daily['check_in_time'] || '—' }}</div>
-              </div>
-              <div class="ep-day__clock">
-                <span class="ep-day__clock-label">Check out</span>
-                <div class="ep-day__clock-val">{{ daily['check_out_time'] || '—' }}</div>
-              </div>
-            </div>
-            <div class="ep-day__actions">
-              <ng-container *ngIf="canMarkWebAttendance(); else webAttOffDay">
-                <button *ngIf="canCheckIn()" type="button" class="ep-day__cta" (click)="mark()" [disabled]="marking">
-                  {{ marking ? 'Please wait…' : 'Check in' }}
-                </button>
-                <button *ngIf="canCheckOut()" type="button" class="ep-day__cta ep-day__cta--out" (click)="mark()" [disabled]="marking">
-                  {{ marking ? 'Please wait…' : 'Check out' }}
-                </button>
-                <span *ngIf="!canCheckIn() && !canCheckOut() && daily['check_in_time']" class="ep-day__done">
-                  <i class="ri ri-check-line"></i> Day complete
-                </span>
-              </ng-container>
-              <ng-template #webAttOffDay>
-                <p class="ep-day__off mb-0">Web attendance is not enabled for your account. Contact HR.</p>
-              </ng-template>
-            </div>
-          </ng-container>
-        </div>
-      </div>
-    </div>
-    <div class="ep-day__stats">
-      <div class="ep-day__stat ep-day__stat--amber">
-        <p class="ep-day__stat-label">Pending leave</p>
-        <p class="ep-day__stat-value">{{ leavePendingCount }}</p>
-      </div>
-      <div class="ep-day__stat ep-day__stat--green">
-        <p class="ep-day__stat-label">Approved (month)</p>
-        <p class="ep-day__stat-value">{{ leaveApprovedCount }}</p>
-      </div>
-      <div class="ep-day__stat ep-day__stat--blue">
-        <p class="ep-day__stat-label">Leave days taken</p>
-        <p class="ep-day__stat-value">{{ leaveDaysApprovedThisMonth }}</p>
-      </div>
-      <div class="ep-day__stat ep-day__stat--teal">
-        <p class="ep-day__stat-label">Next holiday</p>
-        <p class="ep-day__stat-value ep-day__stat-value--sm" *ngIf="nextHolidaySummary as nh">{{ nh.name }}</p>
-        <p class="ep-day__stat-value" *ngIf="!nextHolidaySummary">—</p>
-      </div>
-    </div>
-    <nav class="ep-day__links" aria-label="Quick links">
-      <a routerLink="/employee-portal/attendance" class="ep-day__link"><i class="ri ri-calendar-line"></i> Attendance</a>
-      <a routerLink="/employee-portal/leave" class="ep-day__link"><i class="ri ri-calendar-event-line"></i> Leave</a>
-      <a routerLink="/employee-portal/regularization" class="ep-day__link"><i class="ri ri-time-line"></i> Regularize</a>
-      <a routerLink="/employee-portal/salary" class="ep-day__link"><i class="ri ri-file-text-line"></i> Salary</a>
-      <a routerLink="/employee-portal/expenses" class="ep-day__link"><i class="ri ri-refund-2-line"></i> Expenses</a>
-      <a routerLink="/employee-portal/holidays" class="ep-day__link"><i class="ri ri-government-line"></i> Holidays</a>
-      <a routerLink="/employee-portal/reports" class="ep-day__link"><i class="ri ri-bar-chart-box-line"></i> Reports</a>
-    </nav>
-  </section> -->
-  <!-- Payroll preview trigger button -->
-  <div class="mb-4" *ngIf="latePolicyVisible && !chartsLoading">
-    <button type="button" class="btn btn-sm ep-dash-late-policy__cta rounded-pill d-inline-flex align-items-center gap-2"
-      (click)="openLatePolicyModal()">
-      <i class="icon-base ri ri-scales-3-line"></i>
-      Payroll preview · Late allowance &amp; shift rules
-      <i class="icon-base ri ri-arrow-right-line ms-1"></i>
-    </button>
-  </div>
-
-  <!-- Late Policy Modal -->
+<div class="container-fluid ep-dash ep-dash--home ep-home">
+  <!-- Late Policy Modal (preserved) -->
   <div class="modal fade" id="latePolicyModal" tabindex="-1" aria-labelledby="latePolicyModalLabel" aria-hidden="true">
     <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
       <div class="modal-content">
@@ -135,7 +17,6 @@
         </div>
         <div class="modal-body">
           <p class="small mb-3 ep-dash-late-policy__headline">{{ latePayrollPreview?.['headline'] }}</p>
-
           <h6 class="fw-bold mb-2">This month's summary</h6>
           <ul class="small ps-3 mb-3 ep-dash-late-policy__stats">
             <li class="mb-1">
@@ -147,8 +28,7 @@
             <li class="mb-1">
               Allowance used:
               <strong>{{ latePayrollPreview?.['allowanceUsed'] }} / {{ latePayrollPreview?.['allowanceLimit'] }}</strong>
-              &nbsp;·&nbsp; Remaining:
-              <strong>{{ latePayrollPreview?.['allowanceRemaining'] }}</strong>
+              &nbsp;·&nbsp; Remaining: <strong>{{ latePayrollPreview?.['allowanceRemaining'] }}</strong>
             </li>
             <li class="mb-1" *ngIf="latePolicyCounts()['moderateLateBeyondAllowanceHalf'] > 0">
               Late beyond allowance (payroll may count as half-day):
@@ -167,15 +47,13 @@
               <strong>{{ latePolicyCounts()['estimatedPayrollHalfDays'] }}</strong>
             </li>
           </ul>
-
           <h6 class="fw-bold mb-2">Policy rules</h6>
           <ul class="small ps-3 mb-0 ep-dash-late-policy__rules text-muted">
             <li *ngFor="let line of latePolicyDetailLines()">{{ line }}</li>
           </ul>
         </div>
         <div class="modal-footer">
-          <a routerLink="/employee-portal/attendance" class="btn btn-sm rounded-pill ep-dash-late-policy__cta"
-            (click)="closeLatePolicyModal()">
+          <a routerLink="/employee-portal/attendance" class="btn btn-sm rounded-pill ep-dash-late-policy__cta" (click)="closeLatePolicyModal()">
             <i class="ri ri-calendar-line me-1"></i>View monthly attendance
           </a>
           <button type="button" class="btn btn-sm btn-secondary rounded-pill" (click)="closeLatePolicyModal()">Close</button>
@@ -184,1028 +62,533 @@
     </div>
   </div>
 
-  <!-- Profile + today -->
-  <div class="row g-4 mb-4 align-items-lg-stretch align-items-start">
-    <div class="col-lg-8 align-self-lg-start d-flex flex-column min-h-0">
-      <!--
-        Bootstrap .card-body uses flex: 1 1 auto — in a tall card it steals height and pushes KPI down.
-        ep-dash-left-stack resets that so profile + KPI stay stacked with no gap.
-      -->
-      <div class="card ep-glass-card border-0 ep-dash-left-stack d-flex flex-column w-100">
-        <div class="card-body ep-dash-profile__body ep-dash-left-stack__section ep-dash-left-stack__section--profile">
-          <div class="row g-3 align-items-lg-start ep-dash-profile__grid">
-            <!-- Col 1: identity -->
-            <div class="col-12 col-lg-4 pe-lg-3">
-              <div class="d-flex gap-3 align-items-center ep-dash-profile__identity">
-                <div class="ep-dash-profile__avatar ep-dash-profile__avatar--initials" [attr.aria-label]="displayName">
-                  {{ displayInitials }}
-                </div>
-                <div class="min-w-0 flex-grow-1">
-                  <p class="ep-dash-profile__greet mb-1">{{ greeting }}, {{ displayName }}</p>
-                  <p class="ep-dash-profile__role mb-0">
-                    <span *ngIf="displayDesignation !== '—'">{{ displayDesignation }}</span>
-                    <span *ngIf="profileLine('department') !== '—'" class="ep-dash__muted">
-                      <span *ngIf="displayDesignation !== '—'"> · </span>{{ profileLine('department') }}
-                    </span>
-                  </p>
-                </div>
-              </div>
-            </div>
-            <!-- Col 2: code & contact -->
-            <div class="col-12 col-md-6 col-lg-4 ep-dash-profile__col ep-dash-profile__col--mid">
-              <div class="ep-dash-profile__stack">
-                <div class="ep-dash-profile__item" *ngIf="displayDesignation !== '—'">
-                  <span class="ep-dash-profile__item-icon" aria-hidden="true"><i class="icon-base ri ri-briefcase-line"></i></span>
-                  <div class="min-w-0">
-                    <span class="ep-dash-profile__item-label">Designation</span>
-                    <span class="ep-dash-profile__item-value">{{ displayDesignation }}</span>
-                  </div>
-                </div>
-                <div class="ep-dash-profile__item" *ngIf="profileLine('empCode') !== '—'">
-                  <span class="ep-dash-profile__item-icon" aria-hidden="true"><i class="icon-base ri ri-id-card-line"></i></span>
-                  <div class="min-w-0">
-                    <span class="ep-dash-profile__item-label">Code</span>
-                    <span class="ep-dash-profile__item-value">{{ profileLine('empCode') }}</span>
-                  </div>
-                </div>
-                <div class="ep-dash-profile__item" *ngIf="profileLine('email') !== '—'">
-                  <span class="ep-dash-profile__item-icon" aria-hidden="true"><i class="icon-base ri ri-mail-line"></i></span>
-                  <div class="min-w-0">
-                    <span class="ep-dash-profile__item-label">Email</span>
-                    <span class="ep-dash-profile__item-value text-break">{{ profileLine('email') }}</span>
-                  </div>
-                </div>
-                <div class="ep-dash-profile__item" *ngIf="profileLine('mobile') !== '—'">
-                  <span class="ep-dash-profile__item-icon" aria-hidden="true"><i class="icon-base ri ri-phone-line"></i></span>
-                  <div class="min-w-0">
-                    <span class="ep-dash-profile__item-label">Phone</span>
-                    <span class="ep-dash-profile__item-value">{{ profileLine('mobile') }}</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-            <!-- Col 3: reporting & tenure -->
-            <div class="col-12 col-md-6 col-lg-4 ep-dash-profile__col ep-dash-profile__col--last">
-              <div class="ep-dash-profile__stack">
-                <div class="ep-dash-profile__item" *ngIf="profileLine('reportingPersonName') !== '—'">
-                  <span class="ep-dash-profile__item-icon" aria-hidden="true"><i class="icon-base ri ri-user-follow-line"></i></span>
-                  <div class="min-w-0">
-                    <span class="ep-dash-profile__item-label">Reports to</span>
-                    <span class="ep-dash-profile__item-value">{{ profileLine('reportingPersonName').trim() }}</span>
-                  </div>
-                </div>
-                <div class="ep-dash-profile__item" *ngIf="profile?.['joiningDate']">
-                  <span class="ep-dash-profile__item-icon" aria-hidden="true"><i class="icon-base ri ri-calendar-check-line"></i></span>
-                  <div class="min-w-0">
-                    <span class="ep-dash-profile__item-label">Joined</span>
-                    <span class="ep-dash-profile__item-value">{{ $any(profile?.['joiningDate']) | date : 'mediumDate' }}</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <p class="small ep-dash__muted mb-0 mt-3 pt-2 ep-dash-profile__loading d-flex align-items-center gap-2" *ngIf="profileLoading">
-            <span class="spinner-border spinner-border-sm text-primary" role="status"></span>
-            Loading profile…
+  <!-- 1. Profile hero -->
+  <section class="ep-home__hero">
+    <div class="ep-home__hero-wave" aria-hidden="true"></div>
+    <div class="ep-home__hero-body">
+      <a routerLink="/employee-portal/profile" class="ep-home__hero-id">
+        <div class="ep-home__avatar-wrap">
+          <img *ngIf="showPhoto" class="ep-home__avatar-img" [src]="photoSrc!" [alt]="displayName" (error)="onPhotoError()" />
+          <span *ngIf="!showPhoto" class="ep-home__avatar-init" [attr.aria-label]="displayName">{{ displayInitials }}</span>
+        </div>
+        <div class="ep-home__hero-text min-w-0">
+          <h1 class="ep-home__greeting">
+            {{ greeting }}, {{ displayName }}
+            <span aria-hidden="true">👋</span>
+          </h1>
+          <p class="ep-home__hero-sub mb-0">
+            <ng-container *ngIf="profileLine('empCode') !== '—'">{{ profileLine('empCode') }}</ng-container>
+            <ng-container *ngIf="profileLine('empCode') !== '—' && displayDesignation !== '—'"><span class="ep-home__hero-bar">|</span></ng-container>
+            <ng-container *ngIf="displayDesignation !== '—'">{{ displayDesignation }}</ng-container>
+          </p>
+          <p class="small ep-home__profile-loading mb-0 mt-1" *ngIf="profileLoading">
+            <span class="spinner-border spinner-border-sm text-primary me-1" role="status"></span>Loading…
           </p>
         </div>
+      </a>
 
-        <div class="ep-dash-left-stack__section ep-dash-left-stack__section--kpi px-3 px-lg-4 pt-2 pb-3 border-top">
-          <div class="row g-3 ep-dash-inline-kpi">
-            <div class="col-12 col-md-6">
-              <div class="ep-dash-kpi ep-dash-kpi--amber">
-                <div class="ep-dash-kpi__icon" aria-hidden="true"><i class="icon-base ri ri-timer-flash-line"></i></div>
-                <div class="ep-dash-kpi__text">
-                  <p class="ep-dash-kpi__label">Pending leave</p>
-                  <p class="ep-dash-kpi__value">{{ leavePendingCount }}</p>
-                  <p class="ep-dash-kpi__hint">Awaiting approval</p>
-                </div>
-              </div>
-            </div>
-            <div class="col-12 col-md-6">
-              <div class="ep-dash-kpi ep-dash-kpi--green">
-                <div class="ep-dash-kpi__icon" aria-hidden="true"><i class="icon-base ri ri-checkbox-circle-line"></i></div>
-                <div class="ep-dash-kpi__text">
-                  <p class="ep-dash-kpi__label">Approved (month)</p>
-                  <p class="ep-dash-kpi__value">{{ leaveApprovedCount }}</p>
-                  <p class="ep-dash-kpi__hint">Applications</p>
-                </div>
-              </div>
-            </div>
-            <div class="col-12 col-md-6">
-              <div class="ep-dash-kpi ep-dash-kpi--blue">
-                <div class="ep-dash-kpi__icon" aria-hidden="true"><i class="icon-base ri ri-suitcase-line"></i></div>
-                <div class="ep-dash-kpi__text">
-                  <p class="ep-dash-kpi__label">Leave days taken</p>
-                  <p class="ep-dash-kpi__value">{{ leaveDaysApprovedThisMonth }}</p>
-                  <p class="ep-dash-kpi__hint">Approved only</p>
-                </div>
-              </div>
-            </div>
-            <div class="col-12 col-md-6">
-              <div class="ep-dash-kpi ep-dash-kpi--violet">
-                <div class="ep-dash-kpi__icon" aria-hidden="true"><i class="icon-base ri ri-flag-line"></i></div>
-                <div class="ep-dash-kpi__text">
-                  <p class="ep-dash-kpi__label">Next holiday</p>
-                  <ng-container *ngIf="nextHolidaySummary as nh">
-                    <p class="ep-dash-kpi__value ep-dash-kpi__value--sm">{{ nh.name }}</p>
-                    <p class="ep-dash-kpi__hint">{{ nh.date | date : 'mediumDate' }}</p>
-                  </ng-container>
-                  <ng-container *ngIf="!nextHolidaySummary">
-                    <p class="ep-dash-kpi__value">—</p>
-                    <p class="ep-dash-kpi__hint">None scheduled</p>
-                  </ng-container>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div class="ep-dash-left-stack__section ep-dash-left-stack__section--quotes px-3 px-lg-4 py-3 border-top">
-          <div class="row g-3">
-            <div class="col-12 col-md-6">
-              <div class="card ep-glass-card border-0 ep-dash-quote-card h-100 mb-0">
-                <div class="card-body">
-                  <p class="ep-dash-quote-card__eyebrow mb-2">
-                    <i class="icon-base ri ri-chat-quote-line me-1" aria-hidden="true"></i> Quote of the day
-                  </p>
-                  <blockquote class="ep-dash-quote-card__quote mb-0">
-                    <p class="ep-dash-quote-card__quote-text mb-2">“{{ dailyQuote.text }}”</p>
-                    <footer class="ep-dash-quote-card__quote-by">— {{ dailyQuote.author }}</footer>
-                  </blockquote>
-                </div>
-              </div>
-            </div>
-            <div class="col-12 col-md-6">
-              <div class="card ep-glass-card border-0 ep-dash-quote-card h-100 mb-0">
-                <div class="card-body">
-                  <p class="ep-dash-quote-card__eyebrow mb-2">
-                    <i class="icon-base ri ri-sparkling-line me-1" aria-hidden="true"></i> Motivation
-                  </p>
-                  <p class="ep-dash-quote-card__body mb-0">{{ dailyMotivation }}</p>
-                </div>
-              </div>
-            </div>
-            <div class="col-12 col-md-6">
-              <div class="card ep-glass-card border-0 ep-dash-quote-card h-100 mb-0">
-                <div class="card-body">
-                  <p class="ep-dash-quote-card__eyebrow mb-2">
-                    <i class="icon-base ri ri-lightbulb-line me-1" aria-hidden="true"></i> Today’s tip
-                  </p>
-                  <p class="ep-dash-quote-card__body mb-0">{{ dailyTip }}</p>
-                </div>
-              </div>
-            </div>
-            <div class="col-12 col-md-6">
-              <div class="card ep-glass-card border-0 ep-dash-quote-card h-100 mb-0">
-                <div class="card-body">
-                  <p class="ep-dash-quote-card__eyebrow mb-2">
-                    <i class="icon-base ri ri-calendar-event-line me-1" aria-hidden="true"></i> Heads-up
-                  </p>
-                  <p class="ep-dash-quote-card__body mb-0">{{ nextHolidayHeadsUp }}</p>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-    <div class="col-lg-4 d-flex flex-column gap-4 align-self-lg-start ep-dash-top-right">
-      <div class="card ep-glass-card border-0 ep-dash-today-card">
-        <div class="card-body d-flex flex-column ep-dash-today-card__body">
-          <div class="d-flex align-items-start justify-content-between gap-2 mb-2">
-            <div>
-              <p class="ep-dash-today-card__eyebrow mb-1">Today</p>
-              <p class="ep-dash-today-card__date mb-0">{{ todayLong }}</p>
-            </div>
-            <div class="ep-dash-today-card__icon-wrap" aria-hidden="true">
-              <i class="icon-base ri ri-calendar-todo-line"></i>
-            </div>
-          </div>
-          <div class="mt-auto d-flex flex-column gap-2 pt-2">
-            <a routerLink="/employee-portal/attendance" class="btn btn-sm ep-dash-today-card__btn ep-dash-today-card__btn--outline">
-              <i class="icon-base ri ri-calendar-line me-2"></i>Monthly Attendance
+      <div class="ep-home__hero-right">
+        <div class="ep-home__hero-panel">
+          <div class="ep-home__hero-col ep-home__hero-col--contact">
+            <a *ngIf="profileLine('email') !== '—'" class="ep-home__panel-line" [href]="'mailto:' + profileLine('email')">
+              <i class="ri ri-mail-line" aria-hidden="true"></i>
+              <span>{{ profileLine('email') }}</span>
             </a>
-            <a routerLink="/employee-portal/leave" class="btn btn-sm ep-dash-today-card__btn ep-dash-today-card__btn--primary">
-              <i class="icon-base ri ri-add-line me-2"></i> Apply leave
+            <a *ngIf="profileLine('mobile') !== '—'" class="ep-home__panel-line" [href]="'tel:' + profileLine('mobile')">
+              <i class="ri ri-phone-line" aria-hidden="true"></i>
+              <span>{{ profileLine('mobile') }}</span>
             </a>
           </div>
-        </div>
-      </div>
 
-      <!-- Leave balance by category (stacked under Today on large screens) -->
-      <div class="card ep-glass-card border-0 ep-dash-balance-card ep-dash-balance-card--sidebar d-flex flex-column min-w-0">
-        <div class="card-header border-0 pb-0">
-          <div class="d-flex flex-wrap align-items-start justify-content-between gap-2">
-            <div class="min-w-0">
-              <p class="ep-dash-section__eyebrow mb-1">Leave</p>
-              <h5 class="mb-0 ep-dash-balance-card__title">Balance by category</h5>
-              <p class="ep-dash__muted small mb-0">
-                Available vs assigned days per type.
-                <span class="d-block mt-1">Restricted unused balance expires year-end.</span>
-              </p>
-            </div>
-            <a routerLink="/employee-portal/leave" class="btn btn-sm btn-outline-primary rounded-pill flex-shrink-0"> Manage </a>
-          </div>
-        </div>
-        <div class="card-body pt-3 d-flex flex-column min-h-0">
-          <div *ngIf="leaveBalancesLoading" class="ep-dash-panel-loading py-4 text-center">
-            <div class="spinner-border text-primary" role="status"><span class="visually-hidden">Loading</span></div>
-            <p class="small ep-dash__muted mt-2 mb-0">Loading leave balances…</p>
-          </div>
-          <div *ngIf="!leaveBalancesLoading && leaveBalances.length === 0" class="ep-dash-balance-card__empty text-center py-4">
-            <i class="icon-base ri ri-calendar-close-line d-block mb-2" aria-hidden="true"></i>
-            <p class="small ep-dash__muted mb-0">No leave balance yet. <a routerLink="/employee-portal/leave">Leave</a></p>
-          </div>
-          <div class="ep-dash-balance-card__scroll" *ngIf="!leaveBalancesLoading && leaveBalances.length > 0">
-            <div class="d-flex flex-column gap-2">
-              <div class="ep-dash-balance-pill" *ngFor="let row of leaveBalances; trackBy: trackBalanceRow">
-                <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
-                  <span class="ep-dash-balance-pill__name text-break">{{ leaveBalanceName(row) }}</span>
-                  <span class="ep-dash-balance-pill__nums" *ngIf="leaveBalanceTotal(row) > 0">
-                    <strong>{{ leaveBalanceAvailable(row) | number : '1.0-2' }}</strong>
-                    <span class="ep-dash__muted"> / {{ leaveBalanceTotal(row) | number : '1.0-2' }} d</span>
-                  </span>
-                  <span class="ep-dash-balance-pill__nums" *ngIf="leaveBalanceTotal(row) <= 0">
-                    <strong>{{ leaveBalanceAvailable(row) | number : '1.0-2' }}</strong>
-                    <span class="ep-dash__muted"> d left</span>
-                  </span>
-                </div>
-                <div class="ep-dash-balance-pill__bar" *ngIf="leaveBalanceTotal(row) > 0" role="progressbar" [attr.aria-valuenow]="leaveBalanceBarPct(row)" aria-valuemin="0" aria-valuemax="100">
-                  <div class="ep-dash-balance-pill__fill" [style.width.%]="leaveBalanceBarPct(row)"></div>
-                </div>
-                <p class="ep-dash-balance-pill__restricted mb-0 mt-2" *ngIf="leaveBalanceIsRestrictedCategory(row)">
-                  <i class="icon-base ri ri-calendar-event-line me-1" aria-hidden="true"></i>
-                  Expires at year-end — unused days do not carry forward.
-                </p>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </div>
+          <div class="ep-home__hero-divider" aria-hidden="true"></div>
 
-  <!-- Upcoming leave (self + team) -->
-  <div class="row g-4 mb-4">
-    <div class="col-12">
-      <div class="card ep-glass-card border-0 ep-dash-upcoming-card h-100">
-        <div class="card-header border-0 pb-0">
-          <div class="d-flex flex-wrap align-items-start justify-content-between gap-2">
-            <div>
-              <p class="ep-dash-section__eyebrow mb-1">Leave</p>
-              <h5 class="mb-0 ep-dash-upcoming-card__title">Upcoming leave</h5>
-              <p class="ep-dash__muted small mb-0">Scheduled from today · you and your team (if applicable)</p>
-            </div>
-            <a routerLink="/employee-portal/leave" class="btn btn-sm btn-outline-primary rounded-pill"> Open leave </a>
-          </div>
-        </div>
-        <div class="card-body pt-3">
-          <div *ngIf="upcomingLeavesLoading" class="ep-dash-panel-loading py-4 text-center">
-            <div class="spinner-border text-primary" role="status"><span class="visually-hidden">Loading</span></div>
-            <p class="small ep-dash__muted mt-2 mb-0">Loading upcoming leave…</p>
-          </div>
-          <div *ngIf="!upcomingLeavesLoading" class="row g-4 ep-dash-upcoming-card__cols">
-            <div class="col-md-6">
-              <h6 class="ep-dash-upcoming-card__col-title">
-                <i class="icon-base ri ri-user-line me-1" aria-hidden="true"></i> My upcoming
-              </h6>
-              <ul class="list-unstyled mb-0 ep-dash-upcoming-card__list">
-                <li *ngFor="let row of upcomingMyLeaves; trackBy: trackLeaveRow" class="ep-dash-upcoming-card__item">
-                  <div class="d-flex justify-content-between gap-2 align-items-start">
-                    <div class="min-w-0">
-                      <strong class="ep-dash-upcoming-card__type d-block">{{ upcomingLeaveTypeLabel(row) }}</strong>
-                      <span class="ep-dash__muted small d-block">
-                        {{ $any(row).fromDate | date : 'mediumDate' }} – {{ $any(row).toDate | date : 'mediumDate' }}
-                        <span *ngIf="$any(row).days != null && $any(row).days !== ''" class="ms-1">· {{ $any(row).days }} d</span>
-                      </span>
-                    </div>
-                    <span [class]="leaveStatusPillClass($any(row).status)">{{ $any(row).status }}</span>
-                  </div>
-                </li>
-                <li *ngIf="upcomingMyLeaves.length === 0" class="ep-dash-upcoming-card__empty">No upcoming leave</li>
-              </ul>
-            </div>
-            <div class="col-md-6">
-              <h6 class="ep-dash-upcoming-card__col-title">
-                <i class="icon-base ri ri-team-line me-1" aria-hidden="true"></i> Team upcoming
-              </h6>
-              <ul class="list-unstyled mb-0 ep-dash-upcoming-card__list">
-                <li *ngFor="let row of upcomingTeamLeaves; trackBy: trackLeaveRow" class="ep-dash-leave-req">
-                  <div class="ep-dash-leave-req__row">
-
-                    <!-- LEFT: avatar + name + dates -->
-                    <div class="ep-dash-leave-req__left">
-                      <span class="ep-dash-upcoming-card__mini-avatar flex-shrink-0" aria-hidden="true">
-                        {{ upcomingTeamApplicantInitials(row) }}
-                      </span>
-                      <div class="ep-dash-leave-req__info min-w-0">
-                        <span class="ep-dash-leave-req__name text-truncate d-block">{{ upcomingTeamApplicantLabel(row) }}</span>
-                        <span class="ep-dash__muted small">
-                          <strong class="text-body">{{ upcomingLeaveTypeLabel(row) }}</strong>
-                          &nbsp;·&nbsp;{{ $any(row).fromDate | date:'dd MMM' }} – {{ $any(row).toDate | date:'dd MMM yyyy' }}
-                          <span *ngIf="$any(row).days != null && $any(row).days !== ''"> · {{ $any(row).days }}d</span>
-                        </span>
-                      </div>
-                    </div>
-
-                    <!-- CENTRE: status badge -->
-                    <div class="ep-dash-leave-req__centre">
-                      <span [class]="leaveStatusPillClass($any(row).status)">{{ $any(row).status }}</span>
-                    </div>
-
-                    <!-- RIGHT: icon action buttons -->
-                    <div class="ep-dash-leave-req__right">
-                      <ng-container *ngIf="showManagerActions && isLeaveActionable(row)">
-                        <button type="button" class="ep-dash-icon-btn ep-dash-icon-btn--approve"
-                          [disabled]="isLeaveActionLoading(row)" title="Approve"
-                          (click)="approveTeamLeave(row)">
-                          <i class="ri ri-check-line"></i>
-                        </button>
-                        <button type="button" class="ep-dash-icon-btn ep-dash-icon-btn--reject"
-                          [disabled]="isLeaveActionLoading(row)" title="Reject"
-                          (click)="rejectTeamLeave(row)">
-                          <i class="ri ri-close-line"></i>
-                        </button>
-                      </ng-container>
-                    </div>
-
-                  </div>
-                </li>
-                <li *ngIf="upcomingTeamLeaves.length === 0" class="ep-dash-upcoming-card__empty">
-                  No team leave scheduled
-                </li>
-              </ul>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- Team Reimbursements — visible for manager / director -->
-  <div class="row g-4 mb-4" *ngIf="showManagerActions">
-    <div class="col-12">
-      <div class="card ep-glass-card border-0 ep-dash-upcoming-card h-100">
-        <div class="card-header border-0 pb-0">
-          <div class="d-flex flex-wrap align-items-start justify-content-between gap-2">
-            <div>
-              <p class="ep-dash-section__eyebrow mb-1">Finance</p>
-              <h5 class="mb-0 ep-dash-upcoming-card__title">Team reimbursements</h5>
-              <p class="ep-dash__muted small mb-0">All branch reimbursement requests · approve or reject</p>
-            </div>
-            <a routerLink="/employee-portal/reimbursement" class="btn btn-sm btn-outline-primary rounded-pill">Open reimbursements</a>
-          </div>
-        </div>
-        <div class="card-body pt-3">
-
-          <!-- Loading -->
-          <div *ngIf="teamReimbLoading" class="ep-dash-panel-loading py-4 text-center">
-            <div class="spinner-border text-primary" role="status"><span class="visually-hidden">Loading</span></div>
-            <p class="small ep-dash__muted mt-2 mb-0">Loading reimbursements…</p>
-          </div>
-
-          <ng-container *ngIf="!teamReimbLoading">
-            <ul class="list-unstyled mb-0 ep-dash-upcoming-card__list">
-              <li *ngFor="let row of teamReimbursements" class="ep-dash-leave-req">
-                <div class="ep-dash-leave-req__row">
-
-                  <!-- LEFT: avatar + name + amount + dates -->
-                  <div class="ep-dash-leave-req__left">
-                    <span class="ep-dash-upcoming-card__mini-avatar flex-shrink-0"
-                      style="background:linear-gradient(145deg,#0284c7,#7c3aed);" aria-hidden="true">
-                      {{ teamMemberInitials($any(row).employee_name || '') }}
-                    </span>
-                    <div class="ep-dash-leave-req__info min-w-0">
-                      <span class="ep-dash-leave-req__name text-truncate d-block">{{ $any(row).employee_name || '—' }}</span>
-                      <span class="ep-dash__muted small">
-                        <strong class="text-body">₹{{ $any(row).amount }}</strong>
-                        &nbsp;·&nbsp;{{ $any(row).fromDate | date:'dd MMM' }} – {{ $any(row).toDate | date:'dd MMM yyyy' }}
-                        <span *ngIf="$any(row).remark" class="ms-1 text-truncate" style="max-width:120px; display:inline-block; vertical-align:bottom;" [title]="$any(row).remark">· {{ $any(row).remark }}</span>
-                      </span>
-                    </div>
-                  </div>
-
-                  <!-- CENTRE: status badge -->
-                  <div class="ep-dash-leave-req__centre">
-                    <span [class]="reimbStatusPillClass($any(row).status)">{{ $any(row).status }}</span>
-                  </div>
-
-                  <!-- RIGHT: icon action buttons -->
-                  <div class="ep-dash-leave-req__right">
-                    <ng-container *ngIf="isReimbActionable(row)">
-                      <button type="button" class="ep-dash-icon-btn ep-dash-icon-btn--approve"
-                        [disabled]="isReimbActionLoading(row)" title="Approve"
-                        (click)="approveTeamReimb(row)">
-                        <i class="ri ri-check-line"></i>
-                      </button>
-                      <button type="button" class="ep-dash-icon-btn ep-dash-icon-btn--reject"
-                        [disabled]="isReimbActionLoading(row)" title="Reject"
-                        (click)="rejectTeamReimb(row)">
-                        <i class="ri ri-close-line"></i>
-                      </button>
-                    </ng-container>
-                  </div>
-
-                </div>
-              </li>
-              <li *ngIf="teamReimbursements.length === 0" class="ep-dash-upcoming-card__empty">
-                No reimbursement requests found
-              </li>
-            </ul>
-          </ng-container>
-
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- Team Attendance — visible for manager / director / teamLeader -->
-  <div class="row g-4 mb-4" *ngIf="showTeamAttendance">
-    <div class="col-12">
-      <div class="card ep-glass-card border-0 ep-dash-upcoming-card h-100">
-
-        <!-- Header — same structure as upcoming leave card -->
-        <div class="card-header border-0 pb-0">
-          <div class="d-flex flex-wrap align-items-start justify-content-between gap-2">
-            <div>
-              <p class="ep-dash-section__eyebrow mb-1">Attendance</p>
-              <h5 class="mb-0 ep-dash-upcoming-card__title">
-                <ng-container *ngIf="isBranchView">Team attendance · Branch-wise</ng-container>
-                <ng-container *ngIf="!isBranchView">Team attendance</ng-container>
-              </h5>
-              <p class="ep-dash__muted small mb-0">Today's check-in status · your team members</p>
-            </div>
-            <!-- Branch filter pills (manager / director only) -->
-            <div *ngIf="isBranchView" class="d-flex align-items-center gap-1 flex-wrap">
-              <button *ngFor="let bn of teamBranchNames" type="button"
-                class="btn btn-sm rounded-pill"
-                [class.btn-primary]="teamBranchFilter === bn"
-                [class.btn-outline-secondary]="teamBranchFilter !== bn"
-                style="font-size:.72rem; padding:3px 12px;"
-                (click)="onTeamBranchFilterChange(bn)">
-                {{ bn }}
-              </button>
-            </div>
-          </div>
-        </div>
-
-        <!-- Body -->
-        <div class="card-body pt-3">
-
-          <!-- Loading -->
-          <div *ngIf="teamAttendanceLoading" class="ep-dash-panel-loading py-4 text-center">
-            <div class="spinner-border text-primary" role="status"><span class="visually-hidden">Loading</span></div>
-            <p class="small ep-dash__muted mt-2 mb-0">Loading team attendance…</p>
-          </div>
-
-          <ng-container *ngIf="!teamAttendanceLoading">
-
-            <!-- ── Manager / Director: branch-wise accordion ── -->
-            <ng-container *ngIf="isBranchView">
-
-              <!-- No data -->
-              <div *ngIf="teamBranchGroups.length === 0"
-                class="ep-dash-upcoming-card__empty">No team attendance data found.</div>
-
-              <!-- One block per branch -->
-              <div *ngFor="let bg of teamBranchGroups; let last = last"
-                [class.mb-3]="!last">
-
-                <!-- Branch row: click to expand / collapse -->
-                <div class="ep-dash-upcoming-card__item d-flex align-items-center justify-content-between"
-                  style="cursor:pointer;"
-                  (click)="toggleTeamBranch(bg.branchName)">
-                  <div class="d-flex align-items-center gap-2 min-w-0">
-                    <span class="ep-dash-upcoming-card__mini-avatar"
-                      style="background:linear-gradient(145deg,#0ea5e9,#3b82f6);" aria-hidden="true">
-                      <i class="icon-base ri ri-building-line" style="font-size:.75rem;"></i>
-                    </span>
-                    <div class="min-w-0">
-                      <span class="ep-dash-upcoming-card__name d-block text-truncate">{{ bg.branchName }}</span>
-                      <span class="ep-dash__muted small">
-                        {{ bg.total }} members &nbsp;·&nbsp;
-                        <span class="text-success fw-medium"
-                          style="cursor:pointer; text-decoration:underline dotted;"
-                          (click)="showPresentDetail(bg, $event)"
-                          title="Click to see who is present">{{ bg.presentCount }} present</span>
-                        <ng-container *ngIf="bg.lateCount > 0"> &nbsp;·&nbsp;
-                          <span style="color:#b45309; cursor:pointer; text-decoration:underline dotted;" class="fw-medium"
-                            (click)="showLateDetail(bg, $event)" title="Click to see who is late">
-                            {{ bg.lateCount }} late
-                          </span>
-                        </ng-container>
-                        <ng-container *ngIf="bg.leaveCount > 0"> &nbsp;·&nbsp;
-                          <span style="color:#6d28d9; cursor:pointer; text-decoration:underline dotted;" class="fw-medium"
-                            (click)="showLeaveDetail(bg, $event)" title="Click to see who is on leave">
-                            {{ bg.leaveCount }} on leave
-                          </span>
-                        </ng-container>
-                        <ng-container *ngIf="bg.absentCount > 0"> &nbsp;·&nbsp;
-                          <span class="text-danger fw-medium" style="cursor:pointer; text-decoration:underline dotted;"
-                            (click)="showAbsentDetail(bg, $event)" title="Click to see who is absent">
-                            {{ bg.absentCount }} absent
-                          </span>
-                        </ng-container>
-                      </span>
-                    </div>
-                  </div>
-                  <i class="icon-base ri ms-2 flex-shrink-0"
-                    [class.ri-arrow-up-s-line]="isTeamBranchExpanded(bg.branchName)"
-                    [class.ri-arrow-down-s-line]="!isTeamBranchExpanded(bg.branchName)"></i>
-                </div>
-
-                <!-- Expanded departments -->
-                <div *ngIf="isTeamBranchExpanded(bg.branchName)" class="mt-2">
-                  <div *ngFor="let dept of bg.departments" class="mb-3">
-
-                    <!-- Department column-title -->
-                    <h6 class="ep-dash-upcoming-card__col-title mb-2 ps-1">
-                      <i class="icon-base ri ri-group-line me-1" aria-hidden="true"></i>
-                      {{ dept.departmentName }}
-                      <span class="ep-dash__muted fw-normal ms-1">({{ dept.members.length }})</span>
-                    </h6>
-
-                    <!-- Member list -->
-                    <ul class="list-unstyled mb-0 ep-dash-upcoming-card__list">
-                      <li *ngFor="let m of dept.members" class="ep-dash-upcoming-card__item">
-                        <div class="d-flex gap-2 align-items-start">
-                          <span class="ep-dash-upcoming-card__mini-avatar" aria-hidden="true">
-                            {{ teamMemberInitials(m.employee_name) }}
-                          </span>
-                          <div class="flex-grow-1 min-w-0">
-                            <span class="ep-dash-upcoming-card__name d-block text-truncate">{{ m.employee_name }}</span>
-                            <strong class="ep-dash-upcoming-card__type d-block">{{ m.designation || m.department || '—' }}</strong>
-                            <span class="ep-dash__muted small d-block">
-                              <ng-container *ngIf="m.checkIn">In {{ m.checkIn }}</ng-container>
-                              <ng-container *ngIf="m.checkIn && m.checkOut"> &nbsp;·&nbsp; </ng-container>
-                              <ng-container *ngIf="m.checkOut">Out {{ m.checkOut }}</ng-container>
-                              <ng-container *ngIf="!m.checkIn && !m.checkOut">No check-in</ng-container>
-                            </span>
-                          </div>
-                          <span [class]="teamMemberStatusClass(m.status)">{{ m.status }}</span>
-                        </div>
-                      </li>
-                    </ul>
-
-                  </div><!-- /dept -->
-                </div><!-- /expanded -->
-
-              </div><!-- /branch -->
-            </ng-container>
-
-            <!-- Detail panel: on-leave / absent list -->
-            <div *ngIf="teamDetailPanel" class="mt-3 p-3 rounded border" style="background:#f8fafc;">
-              <div class="d-flex align-items-center justify-content-between mb-3">
-                <h6 class="mb-0 fw-bold">{{ teamDetailPanel.title }}</h6>
-                <button type="button" class="btn btn-sm btn-outline-secondary rounded-circle d-flex align-items-center justify-content-center"
-                  style="width:28px;height:28px;padding:0;line-height:1;"
-                  (click)="closeTeamDetail()" aria-label="Close">
-                  <i class="ri ri-close-line" style="font-size:1rem;"></i>
-                </button>
-              </div>
-              <ul class="list-unstyled mb-0 ep-dash-upcoming-card__list">
-                <li *ngFor="let m of teamDetailPanel.members" class="ep-dash-upcoming-card__item">
-                  <div class="d-flex gap-2 align-items-center">
-                    <span class="ep-dash-upcoming-card__mini-avatar"
-                      [style.background]="m.status === 'Absent' ? 'linear-gradient(145deg,#f87171,#dc2626)' : m.status.toLowerCase().startsWith('late') ? 'linear-gradient(145deg,#fbbf24,#b45309)' : 'linear-gradient(145deg,#a78bfa,#7c3aed)'"
-                      aria-hidden="true">
-                      {{ teamMemberInitials(m.employee_name) }}
-                    </span>
-                    <div class="flex-grow-1 min-w-0">
-                      <span class="ep-dash-upcoming-card__name d-block text-truncate fw-medium">{{ m.employee_name }}</span>
-                      <span class="ep-dash__muted small">{{ m.designation || m.department || '—' }}</span>
-                    </div>
-                    <span [class]="teamMemberStatusClass(m.status)">{{ m.status }}</span>
-                  </div>
-                </li>
-                <li *ngIf="teamDetailPanel.members.length === 0" class="ep-dash-upcoming-card__empty">
-                  No employees in this category.
-                </li>
-              </ul>
-            </div>
-
-            <!-- ── Team Leader: two-column split (present | absent+leave) ── -->
-            <ng-container *ngIf="!isBranchView">
-
-              <div *ngIf="teamBranchGroups.length === 0"
-                class="ep-dash-upcoming-card__empty">No team members found for today.</div>
-
-              <div *ngIf="teamBranchGroups.length > 0" class="row g-4 ep-dash-upcoming-card__cols">
-
-                <!-- Left: present / on time / late -->
-                <div class="col-md-6">
-                  <h6 class="ep-dash-upcoming-card__col-title">
-                    <i class="icon-base ri ri-checkbox-circle-line me-1" aria-hidden="true"></i> Present
-                  </h6>
-                  <ul class="list-unstyled mb-0 ep-dash-upcoming-card__list">
-                    <li *ngFor="let m of teamPresentMembers" class="ep-dash-upcoming-card__item">
-                      <div class="d-flex gap-2 align-items-start">
-                        <span class="ep-dash-upcoming-card__mini-avatar" aria-hidden="true">
-                          {{ teamMemberInitials(m.employee_name) }}
-                        </span>
-                        <div class="flex-grow-1 min-w-0">
-                          <span class="ep-dash-upcoming-card__name d-block text-truncate">{{ m.employee_name }}</span>
-                          <strong class="ep-dash-upcoming-card__type d-block">{{ m.designation || m.department || '—' }}</strong>
-                          <span class="ep-dash__muted small d-block">
-                            <ng-container *ngIf="m.checkIn">In {{ m.checkIn }}</ng-container>
-                            <ng-container *ngIf="m.checkIn && m.checkOut"> · Out {{ m.checkOut }}</ng-container>
-                            <ng-container *ngIf="!m.checkIn">No check-in recorded</ng-container>
-                          </span>
-                        </div>
-                        <span [class]="teamMemberStatusClass(m.status)">{{ m.status }}</span>
-                      </div>
-                    </li>
-                    <li *ngIf="teamPresentMembers.length === 0" class="ep-dash-upcoming-card__empty">
-                      No one checked in yet
-                    </li>
-                  </ul>
-                </div>
-
-                <!-- Right: absent / leave -->
-                <div class="col-md-6">
-                  <h6 class="ep-dash-upcoming-card__col-title">
-                    <i class="icon-base ri ri-user-unfollow-line me-1" aria-hidden="true"></i> Absent / Leave
-                  </h6>
-                  <ul class="list-unstyled mb-0 ep-dash-upcoming-card__list">
-                    <li *ngFor="let m of teamAbsentLeaveMembers" class="ep-dash-upcoming-card__item">
-                      <div class="d-flex gap-2 align-items-start">
-                        <span class="ep-dash-upcoming-card__mini-avatar"
-                          style="background:linear-gradient(145deg,#94a3b8,#64748b);" aria-hidden="true">
-                          {{ teamMemberInitials(m.employee_name) }}
-                        </span>
-                        <div class="flex-grow-1 min-w-0">
-                          <span class="ep-dash-upcoming-card__name d-block text-truncate">{{ m.employee_name }}</span>
-                          <strong class="ep-dash-upcoming-card__type d-block">{{ m.designation || m.department || '—' }}</strong>
-                        </div>
-                        <span [class]="teamMemberStatusClass(m.status)">{{ m.status }}</span>
-                      </div>
-                    </li>
-                    <li *ngIf="teamAbsentLeaveMembers.length === 0" class="ep-dash-upcoming-card__empty">
-                      Everyone is in today
-                    </li>
-                  </ul>
-                </div>
-
-              </div>
-            </ng-container>
-
-          </ng-container><!-- /!loading -->
-        </div><!-- /card-body -->
-      </div>
-    </div>
-  </div>
-
-  <!-- Attendance, shortcuts, holidays -->
-  <div class="row g-4 mb-4">
-    <div class="col-lg-6">
-      <div class="card h-100 ep-glass-card border-0 ep-dash-attendance-card">
-        <div class="card-header border-0 ep-dash-attendance-card__head">
-          <div class="d-flex align-items-center gap-2">
-            <span class="ep-dash-attendance-card__head-icon" aria-hidden="true"><i class="icon-base ri ri-time-line"></i></span>
-            <div>
-              <h5 class="mb-0 ep-dash-attendance-card__title">Today&apos;s attendance</h5>
-              <p class="ep-dash__muted small mb-0">Check in &amp; out</p>
-            </div>
-          </div>
-        </div>
-        <div class="card-body pt-0">
-          <div *ngIf="loading" class="ep-dash-panel-loading py-5 text-center">
-            <div class="spinner-border text-primary" role="status"><span class="visually-hidden">Loading</span></div>
-            <p class="small ep-dash__muted mt-2 mb-0">Loading attendance…</p>
-          </div>
-          <ng-container *ngIf="!loading && daily">
-            <div class="d-flex align-items-center gap-3 mb-3 ep-dash-attendance-card__status-row">
-              <div class="ep-dash-attendance-card__badge-wrap">
-                <span class="ep-dash-attendance-card__time-icon"><i class="icon-base ri ri-time-line"></i></span>
-              </div>
-              <div class="min-w-0">
-                <p class="mb-0 ep-dash-attendance-card__status">{{ daily['status'] || '—' }}</p>
-                <p class="ep-dash__muted small mb-0 text-truncate">{{ daily['date'] || '' }}</p>
-              </div>
-            </div>
-            <dl class="row small mb-3 ep-dash__dl ep-dash-attendance-card__dl">
-              <dt class="col-5">Check in</dt>
-              <dd class="col-7 mb-1">{{ daily['check_in_time'] || '—' }}</dd>
-              <dt class="col-5">Check out</dt>
-              <dd class="col-7 mb-1">{{ daily['check_out_time'] || '—' }}</dd>
-            </dl>
-            <div class="d-flex flex-wrap gap-2">
-              <ng-container *ngIf="canMarkWebAttendance(); else webAttOff">
-                <button *ngIf="canCheckIn()" type="button" class="btn btn-primary ep-dash-mark-btn" (click)="mark()" [disabled]="marking">
-                  {{ marking ? 'Please wait…' : 'Check in' }}
-                </button>
-                <button *ngIf="canCheckOut()" type="button" class="btn btn-outline-primary ep-dash-mark-btn" (click)="mark()" [disabled]="marking">
-                  {{ marking ? 'Please wait…' : 'Check out' }}
-                </button>
-                <span *ngIf="!canCheckIn() && !canCheckOut() && daily['check_in_time']" class="ep-dash-done-pill">
-                  <i class="icon-base ri ri-check-line me-1"></i> Day complete
+          <div class="ep-home__hero-col">
+            <div class="ep-home__panel-block">
+              <i class="ri ri-user-line" aria-hidden="true"></i>
+              <div>
+                <span class="ep-home__panel-label">Reports To</span>
+                <span class="ep-home__panel-value">
+                  {{ profileLine('reportingPersonName') !== '—' ? profileLine('reportingPersonName').trim() : '—' }}
                 </span>
-              </ng-container>
-
-              <ng-template #webAttOff>
-                <span class="text-muted small">Web attendance not enabled for your account.</span>
-              </ng-template>
+              </div>
             </div>
-            <!-- <div class="d-flex flex-wrap gap-2">
-              <button *ngIf="canCheckIn()" type="button" class="btn btn-primary ep-dash-mark-btn" (click)="mark()" [disabled]="marking">
-                {{ marking ? 'Please wait…' : 'Check in' }}
-              </button>
-              <button *ngIf="canCheckOut()" type="button" class="btn btn-outline-primary ep-dash-mark-btn" (click)="mark()" [disabled]="marking">
-                {{ marking ? 'Please wait…' : 'Check out' }}
-              </button>
-              <span *ngIf="!canCheckIn() && !canCheckOut() && daily['check_in_time']" class="ep-dash-done-pill">
-                <i class="icon-base ri ri-check-line me-1"></i> Day complete
-              </span>
-            </div> -->
+          </div>
 
-            <!-- <div *ngIf="!canMarkWebAttendance()" class="ep-dash-attendance-card__alert">
-              <i class="icon-base ri ri-alert-line me-1"></i>
-              <span>Web attendance is not enabled for your account. Contact HR.</span>
-            </div> -->
+          <div class="ep-home__hero-divider" aria-hidden="true"></div>
 
-          </ng-container>
-        </div>
-      </div>
-    </div>
-
-    <div class="col-lg-3 col-md-6">
-      <div class="card h-100 ep-glass-card border-0 ep-dash-shortcuts-card">
-        <div class="card-body d-flex flex-column">
-          <p class="ep-dash-shortcuts-card__eyebrow mb-2">Navigate</p>
-          <h6 class="mb-3 ep-dash-shortcuts-card__title">Shortcuts</h6>
-          <div class="ep-dash-shortcuts-grid">
-            <a routerLink="/employee-portal/attendance" class="ep-dash-shortcut-tile">
-              <i class="icon-base ri ri-calendar-line"></i>
-              <span>Month view</span>
-            </a>
-            <a routerLink="/employee-portal/leave" class="ep-dash-shortcut-tile">
-              <i class="icon-base ri ri-calendar-event-line"></i>
-              <span>Apply leave</span>
-            </a>
-            <a routerLink="/employee-portal/salary" class="ep-dash-shortcut-tile">
-              <i class="icon-base ri ri-file-text-line"></i>
-              <span>Salary slip</span>
-            </a>
-            <a routerLink="/employee-portal/holidays" class="ep-dash-shortcut-tile">
-              <i class="icon-base ri ri-government-line"></i>
-              <span>Holidays</span>
-            </a>
-            <a routerLink="/employee-portal/regularization" class="ep-dash-shortcut-tile">
-              <i class="icon-base ri ri-time-line"></i>
-              <span>Regularization</span>
-            </a>
-            <a routerLink="/employee-portal/expenses" class="ep-dash-shortcut-tile">
-              <i class="icon-base ri ri-refund-2-line"></i>
-              <span>Expenses</span>
-            </a>
-            <a routerLink="/employee-portal/reports" class="ep-dash-shortcut-tile">
-              <i class="icon-base ri ri-bar-chart-box-line"></i>
-              <span>Reports</span>
-            </a>
+          <div class="ep-home__hero-col">
+            <div class="ep-home__panel-block">
+              <i class="ri ri-calendar-line" aria-hidden="true"></i>
+              <div>
+                <span class="ep-home__panel-label">Joined</span>
+                <span class="ep-home__panel-value" *ngIf="profile?.['joiningDate']; else noJoin">
+                  {{ $any(profile?.['joiningDate']) | date : 'MMM d, y' }}
+                </span>
+                <ng-template #noJoin><span class="ep-home__panel-value">—</span></ng-template>
+              </div>
+            </div>
           </div>
         </div>
-      </div>
-    </div>
 
-    <div class="col-lg-3 col-md-6">
-      <div class="card h-100 ep-glass-card border-0 ep-dash-holidays-card">
-        <div class="ep-dash-holidays-card__head">
-          <p class="ep-dash-holidays-card__eyebrow mb-1">Plan ahead</p>
-          <h6 class="mb-0 ep-dash-holidays-card__title">Upcoming holidays</h6>
-        </div>
-        <div class="ep-dash-holidays-card__filters" *ngIf="holidaysRaw.length > 0">
-          <button
-            type="button"
-            class="ep-dash-holidays-chip"
-            [class.ep-dash-holidays-chip--active]="holidayTypeFilter === null"
-            (click)="selectHolidayFilter(null)"
-          >
-            All
+        <div class="ep-home__hero-actions">
+          <button type="button" class="ep-home__refresh-btn" (click)="refresh()" [disabled]="loading" title="Refresh">
+            <i class="ri ri-refresh-line" [class.ep-dash-hero__spin]="loading"></i>
           </button>
           <button
+            *ngIf="latePolicyVisible && !chartsLoading"
             type="button"
-            class="ep-dash-holidays-chip"
-            *ngFor="let typ of uniqueHolidayTypes"
-            [class.ep-dash-holidays-chip--active]="holidayTypeFilter === typ"
-            (click)="selectHolidayFilter(typ)"
+            class="ep-home__policy-btn"
+            (click)="openLatePolicyModal()"
+            title="Payroll preview"
           >
-            {{ typ }}
+            <i class="ri ri-scales-3-line"></i>
           </button>
         </div>
-        <ul class="list-unstyled ep-dash-holidays-card__list mb-0">
-          <li *ngFor="let h of filteredDashboardHolidays" class="ep-dash-holidays-card__item">
-            <strong class="ep-dash__holiday-name">{{ h['holiday_name'] }}</strong>
-            <span class="ep-dash__muted d-block ep-dash-holidays-card__date">{{ $any(h['date']) | date : 'mediumDate' }}</span>
-            <span [ngClass]="holidayBadgeClass(holidayTypeLabel(h))">{{ holidayTypeLabel(h) }}</span>
-          </li>
-          <li *ngIf="holidaysRaw.length === 0" class="ep-dash-holidays-card__empty">No holidays listed</li>
-          <li *ngIf="holidaysRaw.length > 0 && filteredDashboardHolidays.length === 0" class="ep-dash-holidays-card__empty">
-            No holidays for this type.
-          </li>
-        </ul>
       </div>
-    </div>
-  </div>
-
-  <!-- Charts section -->
-  <section class="ep-dash-section mb-3">
-    <div class="d-flex flex-wrap align-items-end justify-content-between gap-2 mb-3">
-      <div>
-        <p class="ep-dash-section__eyebrow mb-1">Analytics</p>
-        <h5 class="ep-dash-section__title mb-0">This month</h5>
-      </div>
-    </div>
-
-    <div class="ep-dash-stat-grid mb-4" *ngIf="!chartsLoading && attendanceSummary">
-      <span class="ep-dash-stat-chip">
-        <strong>{{ attendanceSummary['workingDays'] ?? '—' }}</strong>
-        <span>Working days</span>
-      </span>
-      <span class="ep-dash-stat-chip">
-        <strong>{{ attendanceSummary['presentDays'] ?? '—' }}</strong>
-        <span>Present</span>
-      </span>
-      <span class="ep-dash-stat-chip">
-        <strong>{{ attendanceSummary['absentDays'] ?? '—' }}</strong>
-        <span>Absent</span>
-      </span>
-      <span class="ep-dash-stat-chip">
-        <strong>{{ attendanceSummary['lateDays'] ?? '—' }}</strong>
-        <span>Late</span>
-      </span>
-      <span class="ep-dash-stat-chip">
-        <strong>{{ attendanceSummary['onTimePercentage'] ?? '—' }}</strong>
-        <span>On time</span>
-      </span>
-      <span class="ep-dash-stat-chip">
-        <strong>{{ attendanceSummary['averageWorkingHours'] ?? '—' }}</strong>
-        <span>Avg hrs / day</span>
-      </span>
-      <span class="ep-dash-stat-chip ep-dash-stat-chip--wide">
-        <strong>{{ attendanceSummary['totalWorkingHours'] ?? '—' }}</strong>
-        <span>Total hours</span>
-      </span>
-    </div>
-    <div *ngIf="chartsLoading" class="ep-dash-panel-loading text-muted small py-4 d-flex align-items-center justify-content-center gap-2">
-      <span class="spinner-border spinner-border-sm" role="status"></span>
-      Loading charts…
     </div>
   </section>
 
-  <div class="row g-4 mb-3">
-    <div class="col-lg-6">
-      <div class="card h-100 ep-glass-card border-0 ep-dash__chart-card">
-        <div class="card-header border-0 pb-0">
-          <h6 class="mb-1 ep-dash__chart-card-title">Attendance mix</h6>
-          <p class="ep-dash__muted small mb-0">Day status for the current month</p>
-        </div>
-        <div class="card-body pt-2 ep-dash__chart-body">
-          <apx-chart
-            *ngIf="!chartsLoading && donutOptions.series?.length"
-            [series]="donutOptions.series!"
-            [chart]="donutOptions.chart!"
-            [labels]="donutOptions.labels!"
-            [colors]="donutOptions.colors!"
-            [dataLabels]="donutOptions.dataLabels!"
-            [legend]="donutOptions.legend!"
-            [plotOptions]="donutOptions.plotOptions!"
-            [responsive]="donutOptions.responsive!"
-          ></apx-chart>
-          <div *ngIf="!chartsLoading && !donutOptions.series?.length" class="ep-dash-chart-empty">
-            <i class="icon-base ri ri-pie-chart-line"></i>
-            <p class="mb-0">No attendance rows for this month yet.</p>
-          </div>
-        </div>
-      </div>
-    </div>
+  <!-- 2. KPI row -->
+  <section class="ep-home__kpi-row" aria-label="This month attendance">
+    <a routerLink="/employee-portal/attendance" class="ep-home__kpi ep-home__kpi--present">
+      <span class="ep-home__kpi-icon"><i class="ri ri-user-follow-line"></i></span>
+      <span class="ep-home__kpi-text">
+        <span class="ep-home__kpi-value">{{ monthAttStats.onTime }}</span>
+        <span class="ep-home__kpi-label">Present Days</span>
+      </span>
+    </a>
+    <a routerLink="/employee-portal/attendance" class="ep-home__kpi ep-home__kpi--absent">
+      <span class="ep-home__kpi-icon"><i class="ri ri-user-unfollow-line"></i></span>
+      <span class="ep-home__kpi-text">
+        <span class="ep-home__kpi-value">{{ monthAttStats.absent }}</span>
+        <span class="ep-home__kpi-label">Absent Days</span>
+      </span>
+    </a>
+    <a routerLink="/employee-portal/attendance" class="ep-home__kpi ep-home__kpi--late">
+      <span class="ep-home__kpi-icon"><i class="ri ri-time-line"></i></span>
+      <span class="ep-home__kpi-text">
+        <span class="ep-home__kpi-value">{{ monthAttStats.late }}</span>
+        <span class="ep-home__kpi-label">Late Days</span>
+      </span>
+    </a>
+    <a routerLink="/employee-portal/attendance" class="ep-home__kpi ep-home__kpi--leave">
+      <span class="ep-home__kpi-icon"><i class="ri ri-calendar-2-line"></i></span>
+      <span class="ep-home__kpi-text">
+        <span class="ep-home__kpi-value">{{ monthAttStats.leave }}</span>
+        <span class="ep-home__kpi-label">Leave Days</span>
+      </span>
+    </a>
+    <a routerLink="/employee-portal/attendance" class="ep-home__kpi ep-home__kpi--weekoff">
+      <span class="ep-home__kpi-icon"><i class="ri ri-cup-line"></i></span>
+      <span class="ep-home__kpi-text">
+        <span class="ep-home__kpi-value">{{ monthAttStats.weekOff }}</span>
+        <span class="ep-home__kpi-label">Weekly Off</span>
+      </span>
+    </a>
+  </section>
 
-    <div class="col-lg-6">
-      <div class="card h-100 ep-glass-card border-0 ep-dash__chart-card">
-        <div class="card-header border-0 pb-0">
-          <h6 class="mb-1 ep-dash__chart-card-title">Hours per day</h6>
-          <p class="ep-dash__muted small mb-0">From check-in to check-out</p>
-        </div>
-        <div class="card-body pt-2 ep-dash__chart-body">
-          <apx-chart
-            *ngIf="!chartsLoading && hoursChartOptions.series?.length"
-            [series]="hoursChartOptions.series!"
-            [chart]="hoursChartOptions.chart!"
-            [xaxis]="hoursChartOptions.xaxis!"
-            [dataLabels]="hoursChartOptions.dataLabels!"
-            [plotOptions]="hoursChartOptions.plotOptions!"
-            [yaxis]="hoursChartOptions.yaxis!"
-            [colors]="hoursChartOptions.colors!"
-            [grid]="hoursChartOptions.grid!"
-          ></apx-chart>
-          <div *ngIf="!chartsLoading && !hoursChartOptions.series?.length" class="ep-dash-chart-empty">
-            <i class="icon-base ri ri-bar-chart-horizontal-line"></i>
-            <p class="mb-0">No daily data to chart yet.</p>
-          </div>
-        </div>
+  <!-- 3. Overview + Hours + Quick Actions -->
+  <section class="ep-home__grid ep-home__grid--charts">
+    <div class="ep-home__card ep-home__card--overview">
+      <div class="ep-home__card-head">
+        <h2 class="ep-home__card-title mb-0">
+          <span class="ep-home__title-ico"><i class="ri ri-file-chart-line" aria-hidden="true"></i></span>
+          Attendance Overview <span class="ep-home__card-title-muted">({{ calendarMonthLabel }})</span>
+        </h2>
       </div>
-    </div>
-  </div>
-
-  <!-- Leave + sidebar -->
-  <div class="row g-4">
-    <div class="col-lg-8">
-      <div class="card ep-glass-card border-0 h-100 ep-dash-leave-card">
-        <div class="card-header border-0 ep-dash-leave-card__head">
-          <div>
-            <p class="ep-dash-leave-card__eyebrow mb-1">Leave</p>
-            <h5 class="mb-0 ep-dash-leave-card__title">Recent applications</h5>
-            <p class="ep-dash__muted small mb-0">This month · rejected: {{ leaveRejectedCount }}</p>
-          </div>
-          <a routerLink="/employee-portal/leave" class="btn btn-sm btn-primary rounded-pill px-3 ep-dash__apply"> Apply / view all </a>
-        </div>
-        <div class="table-responsive ep-dash-leave-table-wrap">
-          <table class="table table-sm table-hover align-middle mb-0 ep-dash-leave-table">
-            <thead>
-              <tr>
-                <th scope="col">Applicant</th>
-                <th scope="col">Type</th>
-                <th scope="col">From</th>
-                <th scope="col">To</th>
-                <th scope="col" class="text-end">Days</th>
-                <th scope="col">Status</th>
-                <th scope="col" *ngIf="showManagerActions">Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr *ngFor="let row of leavesTableRows; trackBy: trackLeaveRow">
-                <td>
-                  <div class="ep-dash-leave-applicant">
-                    <span class="ep-dash-leave-avatar">{{ leaveApplicantInitials(row) }}</span>
-                    <span class="ep-dash-leave-name">{{ leaveApplicantLabel(row) }}</span>
-                  </div>
-                </td>
-                <td class="fw-semibold">{{ $any(row).leaveName || $any(row).leaveType || '—' }}</td>
-                <td class="text-nowrap ep-dash__muted">{{ $any(row).fromDate | date : 'mediumDate' }}</td>
-                <td class="text-nowrap ep-dash__muted">{{ $any(row).toDate | date : 'mediumDate' }}</td>
-                <td class="text-end fw-semibold">{{ $any(row).days ?? '—' }}</td>
-                <td>
-                  <span [class]="leaveStatusPillClass($any(row).status)">{{ $any(row).status }}</span>
-                </td>
-                <td *ngIf="showManagerActions">
-                  <div class="d-flex gap-1" *ngIf="isLeaveActionable(row); else noAction">
-                    <button type="button" class="btn btn-xs rounded-pill"
-                      style="font-size:.68rem;padding:2px 9px;background:#dcfce7;color:#15803d;border:1px solid #86efac;"
-                      [disabled]="isLeaveActionLoading(row)"
-                      (click)="approveTeamLeave(row)">
-                      <i class="ri ri-check-line"></i>
-                    </button>
-                    <button type="button" class="btn btn-xs rounded-pill"
-                      style="font-size:.68rem;padding:2px 9px;background:#fee2e2;color:#dc2626;border:1px solid #fca5a5;"
-                      [disabled]="isLeaveActionLoading(row)"
-                      (click)="rejectTeamLeave(row)">
-                      <i class="ri ri-close-line"></i>
-                    </button>
-                  </div>
-                  <ng-template #noAction><span class="ep-dash__muted small">—</span></ng-template>
-                </td>
-              </tr>
-              <tr *ngIf="leavesAll.length === 0">
-                <td [attr.colspan]="showManagerActions ? 7 : 6" class="ep-dash-leave-empty text-center py-5">
-                  <i class="icon-base ri ri-inbox-line d-block mb-2"></i>
-                  No leave rows this month
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </div>
-    <div class="col-lg-4">
-      <div class="d-flex flex-column gap-3">
-        <div class="card ep-glass-card border-0 ep-dash-side-card">
-          <div class="card-body">
-            <div class="d-flex align-items-start gap-3">
-              <span class="ep-dash-side-card__icon"><i class="icon-base ri ri-wallet-3-line"></i></span>
-              <div class="min-w-0">
-                <h6 class="fw-bold mb-1">Salary slip</h6>
-                <p class="small ep-dash__muted mb-3">Current month payslip availability.</p>
-                <p class="small mb-2" *ngIf="!payslipChecked">Checking…</p>
-                <p class="small text-success mb-2 d-flex align-items-center gap-1" *ngIf="payslipChecked && payslipHasData">
-                  <i class="icon-base ri ri-checkbox-circle-line"></i> Slip available
-                </p>
-                <p class="small ep-dash__muted mb-3" *ngIf="payslipChecked && !payslipHasData">Not generated yet for this month.</p>
-                <a routerLink="/employee-portal/salary" class="btn btn-sm btn-outline-primary rounded-pill w-100"> Open salary </a>
-              </div>
+      <div class="ep-home__overview" *ngIf="!chartsLoading && monthAttendanceRows.length; else overviewEmpty">
+        <div class="ep-home__overview-chart">
+          <div class="ep-home__donut-wrap">
+            <apx-chart
+              [series]="donutOptions.series!"
+              [chart]="donutOptions.chart!"
+              [labels]="donutOptions.labels!"
+              [colors]="donutOptions.colors!"
+              [dataLabels]="donutOptions.dataLabels!"
+              [legend]="donutOptions.legend!"
+              [plotOptions]="donutOptions.plotOptions!"
+              [responsive]="donutOptions.responsive!"
+            ></apx-chart>
+            <div class="ep-home__donut-center" aria-hidden="true">
+              <strong>{{ monthAttStats.total }}</strong>
+              <span>Days</span>
             </div>
           </div>
         </div>
-        <div class="card ep-glass-card border-0 ep-dash-side-card ep-dash-side-card--tips">
-          <div class="card-body">
-            <div class="d-flex align-items-start gap-3">
-              <span class="ep-dash-side-card__icon ep-dash-side-card__icon--soft"><i class="icon-base ri ri-lightbulb-line"></i></span>
-              <div class="min-w-0">
-                <h6 class="fw-bold mb-2">Quick tips</h6>
-                <ul class="small ep-dash__muted ps-3 mb-0 ep-dash-tips-list">
-                  <li>Mark attendance from <strong>Today&apos;s attendance</strong>.</li>
-                  <li>Use <strong>Monthly Attendance</strong> for a full review.</li>
-                  <li>Public holidays are listed under <a routerLink="/employee-portal/holidays">Holidays</a>.</li>
+        <ul class="ep-home__legend">
+          <li *ngFor="let item of overviewLegend" [class.is-zero]="item.count === 0">
+            <span class="ep-home__legend-dot" [style.background]="item.color"></span>
+            <span class="ep-home__legend-label">{{ item.label }}</span>
+            <span class="ep-home__legend-count">{{ item.count }} ({{ item.pct }})</span>
+          </li>
+        </ul>
+      </div>
+      <ng-template #overviewEmpty>
+        <div class="ep-home__chart-body">
+          <div *ngIf="chartsLoading" class="ep-home__chart-loading">
+            <span class="spinner-border spinner-border-sm" role="status"></span> Loading…
+          </div>
+          <div *ngIf="!chartsLoading" class="ep-home__chart-empty">
+            <i class="ri ri-pie-chart-2-line"></i>
+            <p class="mb-0">No attendance data yet.</p>
+          </div>
+        </div>
+      </ng-template>
+    </div>
+
+    <div class="ep-home__card">
+      <div class="ep-home__card-head ep-home__card-head--split">
+        <h2 class="ep-home__card-title mb-0">
+          <span class="ep-home__title-ico"><i class="ri ri-equalizer-line" aria-hidden="true"></i></span>
+          Working Hours Trend
+        </h2>
+        <span class="ep-home__chip">This Month</span>
+      </div>
+      <div class="ep-home__chart-body">
+        <div *ngIf="chartsLoading" class="ep-home__chart-loading">
+          <span class="spinner-border spinner-border-sm" role="status"></span> Loading…
+        </div>
+        <apx-chart
+          *ngIf="!chartsLoading && hoursChartOptions.series?.length"
+          [series]="hoursChartOptions.series!"
+          [chart]="hoursChartOptions.chart!"
+          [xaxis]="hoursChartOptions.xaxis!"
+          [dataLabels]="hoursChartOptions.dataLabels!"
+          [plotOptions]="hoursChartOptions.plotOptions!"
+          [yaxis]="hoursChartOptions.yaxis!"
+          [colors]="hoursChartOptions.colors!"
+          [fill]="hoursChartOptions.fill!"
+          [grid]="hoursChartOptions.grid!"
+          [tooltip]="hoursChartOptions.tooltip!"
+        ></apx-chart>
+        <div *ngIf="!chartsLoading && !hoursChartOptions.series?.length" class="ep-home__chart-empty">
+          <i class="ri ri-bar-chart-grouped-line"></i>
+          <p class="mb-0">No worked hours this month yet.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="ep-home__card">
+      <div class="ep-home__card-head">
+        <h2 class="ep-home__card-title mb-0">
+          <span class="ep-home__title-ico ep-home__title-ico--violet"><i class="ri ri-flashlight-fill" aria-hidden="true"></i></span>
+          Quick Actions
+        </h2>
+      </div>
+      <div class="ep-home__actions">
+        <a routerLink="/employee-portal/leave" class="ep-home__action ep-home__action--leave">
+          <span class="ep-home__action-icon"><i class="ri ri-calendar-event-line"></i></span>
+          <span>Apply Leave</span>
+        </a>
+        <a routerLink="/employee-portal/salary" class="ep-home__action ep-home__action--salary">
+          <span class="ep-home__action-icon"><i class="ri ri-file-list-3-line"></i></span>
+          <span>View Payslip</span>
+        </a>
+        <a routerLink="/employee-portal/attendance" class="ep-home__action ep-home__action--attendance">
+          <span class="ep-home__action-icon"><i class="ri ri-bar-chart-fill"></i></span>
+          <span>My Attendance</span>
+        </a>
+        <a routerLink="/employee-portal/documents" class="ep-home__action ep-home__action--docs">
+          <span class="ep-home__action-icon"><i class="ri ri-folder-3-line"></i></span>
+          <span>My Documents</span>
+        </a>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4. Calendar + Today + Key insights -->
+  <section class="ep-home__grid ep-home__grid--mid">
+    <div class="ep-home__card">
+      <div class="ep-home__card-head ep-home__card-head--split">
+        <h2 class="ep-home__card-title mb-0">
+          <span class="ep-home__title-ico"><i class="ri ri-calendar-2-line" aria-hidden="true"></i></span>
+          Monthly Attendance Calendar
+        </h2>
+        <a routerLink="/employee-portal/attendance" class="ep-home__link-sm">View All</a>
+      </div>
+      <div class="ep-home__cal">
+        <div class="ep-home__cal-month">
+          <span>{{ calendarMonthLabel }}</span>
+        </div>
+        <div class="ep-home__cal-weekdays">
+          <span *ngFor="let wd of calendarWeekdays">{{ wd }}</span>
+        </div>
+        <div class="ep-home__cal-grid">
+          <span
+            *ngFor="let cell of calendarCells"
+            class="ep-home__cal-day"
+            [class.ep-home__cal-day--empty]="cell.day === null"
+            [class.ep-home__cal-day--today]="cell.isToday"
+            [class.ep-home__cal-day--present]="cell.category === 'present'"
+            [class.ep-home__cal-day--absent]="cell.category === 'absent'"
+            [class.ep-home__cal-day--late]="cell.category === 'late'"
+            [class.ep-home__cal-day--leave]="cell.category === 'leave'"
+            [class.ep-home__cal-day--weekoff]="cell.category === 'weekOff'"
+          >{{ cell.day }}</span>
+        </div>
+        <div class="ep-home__cal-legend">
+          <span><i class="ep-home__dot ep-home__dot--present"></i> Present</span>
+          <span><i class="ep-home__dot ep-home__dot--absent"></i> Absent</span>
+          <span><i class="ep-home__dot ep-home__dot--late"></i> Late</span>
+          <span><i class="ep-home__dot ep-home__dot--leave"></i> Leave</span>
+          <span><i class="ep-home__dot ep-home__dot--weekoff"></i> Weekly Off</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="ep-home__card ep-home__today">
+      <div class="ep-home__card-head">
+        <h2 class="ep-home__card-title mb-0">
+          <span class="ep-home__title-ico"><i class="ri ri-fingerprint-line" aria-hidden="true"></i></span>
+          Today's Attendance
+        </h2>
+      </div>
+      <div *ngIf="loading" class="ep-home__panel-loading py-4 text-center">
+        <div class="spinner-border text-primary spinner-border-sm" role="status"></div>
+      </div>
+      <ng-container *ngIf="!loading && daily">
+        <div class="ep-home__today-status" [attr.data-status]="todayStatusCategory">
+          <span class="ep-home__today-status-ico">
+            <i class="ri" [class.ri-calendar-event-line]="isTodayOffDay" [class.ri-time-line]="!isTodayOffDay"></i>
+          </span>
+          <div class="min-w-0">
+            <strong>{{ daily['status'] || 'Not marked' }}</strong>
+            <span>{{ todayDate | date : 'EEE, MMM d, y' }}</span>
+          </div>
+        </div>
+        <div class="ep-home__today-times">
+          <div>
+            <span class="ep-home__today-k">Check In</span>
+            <span class="ep-home__today-v">{{ daily['check_in_time'] || '--' }}</span>
+          </div>
+          <div>
+            <span class="ep-home__today-k">Check Out</span>
+            <span class="ep-home__today-v">{{ daily['check_out_time'] || '--' }}</span>
+          </div>
+        </div>
+        <div class="ep-home__today-hours">
+          <span class="ep-home__today-k">Working Hours</span>
+          <span class="ep-home__today-v">{{ todayWorkingHoursLabel === '—' ? '--' : todayWorkingHoursLabel }}</span>
+        </div>
+        <div class="ep-home__today-actions">
+          <ng-container>
+            <p class="ep-home__offday-note" *ngIf="isTodayOffDay && canMarkWebAttendance() && (canCheckIn() || canCheckOut())">
+              <i class="ri ri-information-line"></i>
+              Today is {{ daily['status'] || 'an off day' }}. Mark attendance only if you are working today.
+            </p>
+            <ng-container *ngIf="canMarkWebAttendance(); else webAttOffDay">
+              <button *ngIf="canCheckIn()" type="button" class="ep-home__btn ep-home__btn--in ep-home__btn--punch" (click)="openFacePunch('in')">
+                <i class="ri ri-camera-line"></i> Mark Check In
+              </button>
+              <button *ngIf="canCheckOut()" type="button" class="ep-home__btn ep-home__btn--punch-out" (click)="openFacePunch('out')">
+                <i class="ri ri-camera-line"></i> Mark Check Out
+              </button>
+              <span *ngIf="canCheckIn() || canCheckOut()" class="ep-home__punch-hint">
+                <i class="ri ri-user-line"></i> Face + <i class="ri ri-map-pin-line"></i> Location verified
+              </span>
+              <span *ngIf="!canCheckIn() && !canCheckOut() && daily['check_in_time']" class="ep-home__done">
+                <i class="ri ri-check-line"></i> Day complete
+              </span>
+            </ng-container>
+            <ng-template #webAttOffDay>
+              <p class="ep-home__muted small mb-0">Web attendance is not enabled for your account. Contact HR.</p>
+            </ng-template>
+          </ng-container>
+        </div>
+      </ng-container>
+    </div>
+
+    <div class="ep-home__card">
+      <div class="ep-home__card-head">
+        <h2 class="ep-home__card-title mb-0">
+          <span class="ep-home__title-ico"><i class="ri ri-line-chart-line" aria-hidden="true"></i></span>
+          This Month - Key Insights
+        </h2>
+      </div>
+      <div class="ep-home__insights">
+        <div class="ep-home__insight ep-home__insight--blue">
+          <span class="ep-home__insight-ico"><i class="ri ri-calendar-line"></i></span>
+          <span class="ep-home__insight-txt"><strong>{{ insightsTotalDays }}</strong><small>Total Days</small></span>
+        </div>
+        <div class="ep-home__insight ep-home__insight--green">
+          <span class="ep-home__insight-ico"><i class="ri ri-briefcase-4-line"></i></span>
+          <span class="ep-home__insight-txt"><strong>{{ monthAttStats.onTime }}</strong><small>Present</small></span>
+        </div>
+        <div class="ep-home__insight ep-home__insight--red">
+          <span class="ep-home__insight-ico"><i class="ri ri-user-unfollow-line"></i></span>
+          <span class="ep-home__insight-txt"><strong>{{ monthAttStats.absent }}</strong><small>Absent</small></span>
+        </div>
+        <div class="ep-home__insight ep-home__insight--amber">
+          <span class="ep-home__insight-ico"><i class="ri ri-time-line"></i></span>
+          <span class="ep-home__insight-txt"><strong>{{ monthAttStats.late }}</strong><small>Late</small></span>
+        </div>
+      </div>
+      <div class="ep-home__insights ep-home__insights--3">
+        <div class="ep-home__insight ep-home__insight--violet">
+          <span class="ep-home__insight-ico"><i class="ri ri-line-chart-line"></i></span>
+          <span class="ep-home__insight-txt"><strong>{{ attendanceRateLabel }}</strong><small>Attendance Rate</small></span>
+        </div>
+        <div class="ep-home__insight ep-home__insight--blue">
+          <span class="ep-home__insight-ico"><i class="ri ri-time-line"></i></span>
+          <span class="ep-home__insight-txt"><strong>{{ avgWorkingHoursLabel }}</strong><small>Avg. Working Hours</small></span>
+        </div>
+        <div class="ep-home__insight ep-home__insight--violet">
+          <span class="ep-home__insight-ico"><i class="ri ri-stack-line"></i></span>
+          <span class="ep-home__insight-txt"><strong>{{ totalWorkingHoursLabel }}</strong><small>Total Working Hours</small></span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 5. Upcoming leave + holidays + salary slip -->
+  <section class="ep-home__grid ep-home__grid--bottom">
+    <div class="ep-home__card">
+      <div class="ep-home__card-head ep-home__card-head--split">
+        <h2 class="ep-home__card-title mb-0">
+          <span class="ep-home__title-ico"><i class="ri ri-calendar-check-line" aria-hidden="true"></i></span>
+          Upcoming Leave
+        </h2>
+        <a routerLink="/employee-portal/leave" class="ep-home__link-sm">View All</a>
+      </div>
+      <div *ngIf="!upcomingLeavesLoading">
+        <ul class="ep-home__rows list-unstyled mb-0" *ngIf="upcomingMyLeaves.length > 0">
+          <li *ngFor="let row of upcomingMyLeaves | slice : 0 : 3; trackBy: trackLeaveRow" class="ep-home__row">
+            <span class="ep-home__row-ico"><i class="ri ri-calendar-event-line"></i></span>
+            <span class="ep-home__row-txt">
+              <strong>{{ upcomingLeaveTypeLabel(row) }}</strong>
+              <small>{{ $any(row).fromDate | date : 'MMM d' }} – {{ $any(row).toDate | date : 'MMM d, y' }}</small>
+            </span>
+            <span [class]="leaveStatusPillClass($any(row).status)">{{ $any(row).status }}</span>
+          </li>
+        </ul>
+        <div *ngIf="upcomingMyLeaves.length === 0" class="ep-home__empty">
+          <span class="ep-home__empty-ico"><i class="ri ri-calendar-todo-line"></i></span>
+          <strong>No upcoming leave</strong>
+          <p class="mb-2">You don't have any scheduled leave.</p>
+          <a routerLink="/employee-portal/leave" class="ep-home__btn ep-home__btn--in ep-home__btn--sm">Apply Leave</a>
+        </div>
+      </div>
+      <div *ngIf="upcomingLeavesLoading" class="ep-home__panel-loading py-4 text-center">
+        <span class="spinner-border spinner-border-sm" role="status"></span>
+      </div>
+    </div>
+
+    <div class="ep-home__card">
+      <div class="ep-home__card-head ep-home__card-head--split">
+        <h2 class="ep-home__card-title mb-0">
+          <span class="ep-home__title-ico"><i class="ri ri-calendar-event-line" aria-hidden="true"></i></span>
+          Upcoming Holidays
+        </h2>
+        <a routerLink="/employee-portal/holidays" class="ep-home__link-sm">View All</a>
+      </div>
+      <ul class="ep-home__rows list-unstyled mb-0">
+        <li *ngFor="let h of upcomingHolidaysOnly | slice : 0 : 3" class="ep-home__row">
+          <span class="ep-home__row-ico"><i class="ri ri-calendar-2-line"></i></span>
+          <span class="ep-home__row-txt">
+            <strong>{{ h['holiday_name'] }}</strong>
+            <small>{{ $any(h['date']) | date : 'MMM d, y' }}</small>
+          </span>
+          <span [ngClass]="holidayBadgeClass(holidayTypeLabel(h))">{{ holidayTypeLabel(h) }}</span>
+        </li>
+        <li *ngIf="upcomingHolidaysOnly.length === 0" class="ep-home__empty py-3">No upcoming holidays</li>
+      </ul>
+    </div>
+
+    <div class="ep-home__card ep-home__payslip">
+      <div class="ep-home__card-head">
+        <h2 class="ep-home__card-title mb-0">
+          <span class="ep-home__title-ico"><i class="ri ri-file-text-line" aria-hidden="true"></i></span>
+          Salary Slip
+        </h2>
+      </div>
+      <div class="ep-home__payslip-body">
+        <div class="ep-home__payslip-main">
+          <p class="ep-home__payslip-msg">{{ payslipStatusMessage }}</p>
+          <a routerLink="/employee-portal/salary" class="ep-home__btn ep-home__btn--ghost">
+            <i class="ri ri-download-2-line me-1"></i>Open Salary Slip
+          </a>
+        </div>
+        <div class="ep-home__payslip-art" aria-hidden="true">
+          <i class="ri ri-file-list-3-fill ep-home__payslip-doc"></i>
+          <i class="ri ri-coins-fill ep-home__payslip-coins"></i>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Team (manager features preserved) -->
+  <section class="ep-home__team" *ngIf="showManagerActions || showTeamAttendance || upcomingTeamLeaves.length > 0">
+    <header class="ep-home__team-head">
+      <h2 class="ep-home__team-title">Team</h2>
+      <p class="ep-home__team-sub mb-0">Approvals, reimbursements, and team visibility</p>
+    </header>
+
+    <div class="row g-4 mb-4">
+      <div class="col-12">
+        <div class="card ep-glass-card border-0 ep-dash-upcoming-card h-100">
+          <div class="card-header border-0 pb-0">
+            <div class="d-flex flex-wrap align-items-start justify-content-between gap-2">
+              <div>
+                <p class="ep-dash-section__eyebrow mb-1">Leave</p>
+                <h5 class="mb-0 ep-dash-upcoming-card__title">Upcoming leave</h5>
+                <p class="ep-dash__muted small mb-0">Scheduled from today · you and your team</p>
+              </div>
+              <a routerLink="/employee-portal/leave" class="btn btn-sm btn-outline-primary rounded-pill"> Open leave </a>
+            </div>
+          </div>
+          <div class="card-body pt-3">
+            <div class="ep-dash-panel-loading py-4 text-center" *ngIf="upcomingLeavesLoading">
+              <div class="spinner-border text-primary" role="status"><span class="visually-hidden">Loading</span></div>
+            </div>
+            <div *ngIf="!upcomingLeavesLoading" class="row g-4 ep-dash-upcoming-card__cols">
+              <div class="col-md-6">
+                <h6 class="ep-dash-upcoming-card__col-title"><i class="ri ri-user-line me-1"></i> My upcoming</h6>
+                <ul class="list-unstyled mb-0 ep-dash-upcoming-card__list">
+                  <li *ngFor="let row of upcomingMyLeaves; trackBy: trackLeaveRow" class="ep-dash-upcoming-card__item">
+                    <div class="d-flex justify-content-between gap-2 align-items-start">
+                      <div class="min-w-0">
+                        <strong class="ep-dash-upcoming-card__type d-block">{{ upcomingLeaveTypeLabel(row) }}</strong>
+                        <span class="ep-dash__muted small d-block">
+                          {{ $any(row).fromDate | date : 'mediumDate' }} – {{ $any(row).toDate | date : 'mediumDate' }}
+                        </span>
+                      </div>
+                      <span [class]="leaveStatusPillClass($any(row).status)">{{ $any(row).status }}</span>
+                    </div>
+                  </li>
+                  <li *ngIf="upcomingMyLeaves.length === 0" class="ep-dash-upcoming-card__empty">No upcoming leave</li>
+                </ul>
+              </div>
+              <div class="col-md-6">
+                <h6 class="ep-dash-upcoming-card__col-title"><i class="ri ri-team-line me-1"></i> Team upcoming</h6>
+                <ul class="list-unstyled mb-0 ep-dash-upcoming-card__list">
+                  <li *ngFor="let row of upcomingTeamLeaves; trackBy: trackLeaveRow" class="ep-dash-leave-req">
+                    <div class="ep-dash-leave-req__row">
+                      <div class="ep-dash-leave-req__left">
+                        <span class="ep-dash-upcoming-card__mini-avatar flex-shrink-0">{{ upcomingTeamApplicantInitials(row) }}</span>
+                        <div class="ep-dash-leave-req__info min-w-0">
+                          <span class="ep-dash-leave-req__name text-truncate d-block">{{ upcomingTeamApplicantLabel(row) }}</span>
+                          <span class="ep-dash__muted small">
+                            <strong class="text-body">{{ upcomingLeaveTypeLabel(row) }}</strong>
+                            · {{ $any(row).fromDate | date:'dd MMM' }} – {{ $any(row).toDate | date:'dd MMM yyyy' }}
+                          </span>
+                        </div>
+                      </div>
+                      <div class="ep-dash-leave-req__centre">
+                        <span [class]="leaveStatusPillClass($any(row).status)">{{ $any(row).status }}</span>
+                      </div>
+                      <div class="ep-dash-leave-req__right">
+                        <ng-container *ngIf="showManagerActions && isLeaveActionable(row)">
+                          <button type="button" class="ep-dash-icon-btn ep-dash-icon-btn--approve" [disabled]="isLeaveActionLoading(row)" title="Approve" (click)="approveTeamLeave(row)">
+                            <i class="ri ri-check-line"></i>
+                          </button>
+                          <button type="button" class="ep-dash-icon-btn ep-dash-icon-btn--reject" [disabled]="isLeaveActionLoading(row)" title="Reject" (click)="rejectTeamLeave(row)">
+                            <i class="ri ri-close-line"></i>
+                          </button>
+                        </ng-container>
+                      </div>
+                    </div>
+                  </li>
+                  <li *ngIf="upcomingTeamLeaves.length === 0" class="ep-dash-upcoming-card__empty">No team leave scheduled</li>
                 </ul>
               </div>
             </div>
@@ -1213,13 +596,209 @@
         </div>
       </div>
     </div>
-  </div>
+
+    <div class="row g-4 mb-4" *ngIf="showManagerActions">
+      <div class="col-12">
+        <div class="card ep-glass-card border-0 ep-dash-upcoming-card h-100">
+          <div class="card-header border-0 pb-0">
+            <div class="d-flex flex-wrap align-items-start justify-content-between gap-2">
+              <div>
+                <p class="ep-dash-section__eyebrow mb-1">Finance</p>
+                <h5 class="mb-0 ep-dash-upcoming-card__title">Team reimbursements</h5>
+              </div>
+              <a routerLink="/employee-portal/reimbursement" class="btn btn-sm btn-outline-primary rounded-pill">Open reimbursements</a>
+            </div>
+          </div>
+          <div class="card-body pt-3">
+            <div *ngIf="teamReimbLoading" class="ep-dash-panel-loading py-4 text-center">
+              <div class="spinner-border text-primary" role="status"></div>
+            </div>
+            <ng-container *ngIf="!teamReimbLoading">
+              <ul class="list-unstyled mb-0 ep-dash-upcoming-card__list">
+                <li *ngFor="let row of teamReimbursements" class="ep-dash-leave-req">
+                  <div class="ep-dash-leave-req__row">
+                    <div class="ep-dash-leave-req__left">
+                      <span class="ep-dash-upcoming-card__mini-avatar flex-shrink-0" style="background:linear-gradient(145deg,#0284c7,#7c3aed);">{{ teamMemberInitials($any(row).employee_name || '') }}</span>
+                      <div class="ep-dash-leave-req__info min-w-0">
+                        <span class="ep-dash-leave-req__name text-truncate d-block">{{ $any(row).employee_name || '—' }}</span>
+                        <span class="ep-dash__muted small"><strong class="text-body">₹{{ $any(row).amount }}</strong></span>
+                      </div>
+                    </div>
+                    <div class="ep-dash-leave-req__centre">
+                      <span [class]="reimbStatusPillClass($any(row).status)">{{ $any(row).status }}</span>
+                    </div>
+                    <div class="ep-dash-leave-req__right">
+                      <ng-container *ngIf="isReimbActionable(row)">
+                        <button type="button" class="ep-dash-icon-btn ep-dash-icon-btn--approve" [disabled]="isReimbActionLoading(row)" (click)="approveTeamReimb(row)"><i class="ri ri-check-line"></i></button>
+                        <button type="button" class="ep-dash-icon-btn ep-dash-icon-btn--reject" [disabled]="isReimbActionLoading(row)" (click)="rejectTeamReimb(row)"><i class="ri ri-close-line"></i></button>
+                      </ng-container>
+                    </div>
+                  </div>
+                </li>
+                <li *ngIf="teamReimbursements.length === 0" class="ep-dash-upcoming-card__empty">No reimbursement requests found</li>
+              </ul>
+            </ng-container>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="row g-4 mb-4" *ngIf="showTeamAttendance">
+      <div class="col-12">
+        <div class="card ep-glass-card border-0 ep-dash-upcoming-card h-100">
+          <div class="card-header border-0 pb-0">
+            <div class="d-flex flex-wrap align-items-start justify-content-between gap-2">
+              <div>
+                <p class="ep-dash-section__eyebrow mb-1">Attendance</p>
+                <h5 class="mb-0 ep-dash-upcoming-card__title">
+                  <ng-container *ngIf="isBranchView">Team attendance · Branch-wise</ng-container>
+                  <ng-container *ngIf="!isBranchView">Team attendance</ng-container>
+                </h5>
+              </div>
+              <div *ngIf="isBranchView" class="d-flex align-items-center gap-1 flex-wrap">
+                <button *ngFor="let bn of teamBranchNames" type="button" class="btn btn-sm rounded-pill" [class.btn-primary]="teamBranchFilter === bn" [class.btn-outline-secondary]="teamBranchFilter !== bn" (click)="onTeamBranchFilterChange(bn)">{{ bn }}</button>
+              </div>
+            </div>
+          </div>
+          <div class="card-body pt-3">
+            <div *ngIf="teamAttendanceLoading" class="ep-dash-panel-loading py-4 text-center"><div class="spinner-border text-primary" role="status"></div></div>
+            <ng-container *ngIf="!teamAttendanceLoading">
+              <ng-container *ngIf="isBranchView">
+                <div *ngIf="teamBranchGroups.length === 0" class="ep-dash-upcoming-card__empty">No team attendance data found.</div>
+                <div *ngFor="let bg of teamBranchGroups; let last = last" [class.mb-3]="!last">
+                  <div class="ep-dash-upcoming-card__item d-flex align-items-center justify-content-between" style="cursor:pointer;" (click)="toggleTeamBranch(bg.branchName)">
+                    <div class="d-flex align-items-center gap-2 min-w-0">
+                      <span class="ep-dash-upcoming-card__mini-avatar" style="background:linear-gradient(145deg,#0ea5e9,#3b82f6);"><i class="ri ri-building-line"></i></span>
+                      <div class="min-w-0">
+                        <span class="ep-dash-upcoming-card__name d-block text-truncate">{{ bg.branchName }}</span>
+                        <span class="ep-dash__muted small">{{ bg.total }} members · {{ bg.presentCount }} present</span>
+                      </div>
+                    </div>
+                    <i class="ri ms-2" [class.ri-arrow-up-s-line]="isTeamBranchExpanded(bg.branchName)" [class.ri-arrow-down-s-line]="!isTeamBranchExpanded(bg.branchName)"></i>
+                  </div>
+                  <div *ngIf="isTeamBranchExpanded(bg.branchName)" class="mt-2">
+                    <div *ngFor="let dept of bg.departments" class="mb-3">
+                      <h6 class="ep-dash-upcoming-card__col-title mb-2">{{ dept.departmentName }}</h6>
+                      <ul class="list-unstyled mb-0 ep-dash-upcoming-card__list">
+                        <li *ngFor="let m of dept.members" class="ep-dash-upcoming-card__item">
+                          <div class="d-flex gap-2 align-items-start">
+                            <span class="ep-dash-upcoming-card__mini-avatar">{{ teamMemberInitials(m.employee_name) }}</span>
+                            <div class="flex-grow-1 min-w-0">
+                              <span class="ep-dash-upcoming-card__name d-block">{{ m.employee_name }}</span>
+                              <span class="ep-dash__muted small">In {{ m.checkIn || '—' }}</span>
+                            </div>
+                            <span [class]="teamMemberStatusClass(m.status)">{{ m.status }}</span>
+                          </div>
+                        </li>
+                      </ul>
+                    </div>
+                  </div>
+                </div>
+              </ng-container>
+              <div *ngIf="teamDetailPanel" class="mt-3 p-3 rounded border" style="background:#f8fafc;">
+                <div class="d-flex align-items-center justify-content-between mb-3">
+                  <h6 class="mb-0 fw-bold">{{ teamDetailPanel.title }}</h6>
+                  <button type="button" class="btn btn-sm btn-outline-secondary" (click)="closeTeamDetail()"><i class="ri ri-close-line"></i></button>
+                </div>
+                <ul class="list-unstyled mb-0 ep-dash-upcoming-card__list">
+                  <li *ngFor="let m of teamDetailPanel.members" class="ep-dash-upcoming-card__item">
+                    <span class="ep-dash-upcoming-card__name">{{ m.employee_name }}</span>
+                    <span [class]="teamMemberStatusClass(m.status)">{{ m.status }}</span>
+                  </li>
+                </ul>
+              </div>
+              <ng-container *ngIf="!isBranchView">
+                <div *ngIf="teamBranchGroups.length === 0" class="ep-dash-upcoming-card__empty">No team members found for today.</div>
+                <div *ngIf="teamBranchGroups.length > 0" class="row g-4 ep-dash-upcoming-card__cols">
+                  <div class="col-md-6">
+                    <h6 class="ep-dash-upcoming-card__col-title">Present</h6>
+                    <ul class="list-unstyled mb-0 ep-dash-upcoming-card__list">
+                      <li *ngFor="let m of teamPresentMembers" class="ep-dash-upcoming-card__item">
+                        <span class="ep-dash-upcoming-card__name">{{ m.employee_name }}</span>
+                        <span [class]="teamMemberStatusClass(m.status)">{{ m.status }}</span>
+                      </li>
+                    </ul>
+                  </div>
+                  <div class="col-md-6">
+                    <h6 class="ep-dash-upcoming-card__col-title">Absent / Leave</h6>
+                    <ul class="list-unstyled mb-0 ep-dash-upcoming-card__list">
+                      <li *ngFor="let m of teamAbsentLeaveMembers" class="ep-dash-upcoming-card__item">
+                        <span class="ep-dash-upcoming-card__name">{{ m.employee_name }}</span>
+                        <span [class]="teamMemberStatusClass(m.status)">{{ m.status }}</span>
+                      </li>
+                    </ul>
+                  </div>
+                </div>
+              </ng-container>
+            </ng-container>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="row g-4" *ngIf="showManagerActions">
+      <div class="col-12">
+        <div class="card ep-glass-card border-0 h-100 ep-dash-leave-card">
+          <div class="card-header border-0 ep-dash-leave-card__head">
+            <div>
+              <p class="ep-dash-leave-card__eyebrow mb-1">Leave</p>
+              <h5 class="mb-0 ep-dash-leave-card__title">Recent applications</h5>
+              <p class="ep-dash__muted small mb-0">This month · rejected: {{ leaveRejectedCount }}</p>
+            </div>
+            <a routerLink="/employee-portal/leave" class="btn btn-sm btn-primary rounded-pill px-3 ep-dash__apply"> Apply / view all </a>
+          </div>
+          <div class="table-responsive ep-dash-leave-table-wrap">
+            <table class="table table-sm table-hover align-middle mb-0 ep-dash-leave-table">
+              <thead>
+                <tr>
+                  <th>Applicant</th>
+                  <th>Type</th>
+                  <th>From</th>
+                  <th>To</th>
+                  <th class="text-end">Days</th>
+                  <th>Status</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr *ngFor="let row of leavesTableRows; trackBy: trackLeaveRow">
+                  <td><span class="ep-dash-leave-name">{{ leaveApplicantLabel(row) }}</span></td>
+                  <td class="fw-semibold">{{ $any(row).leaveName || $any(row).leaveType || '—' }}</td>
+                  <td class="text-nowrap ep-dash__muted">{{ $any(row).fromDate | date : 'mediumDate' }}</td>
+                  <td class="text-nowrap ep-dash__muted">{{ $any(row).toDate | date : 'mediumDate' }}</td>
+                  <td class="text-end fw-semibold">{{ $any(row).days ?? '—' }}</td>
+                  <td><span [class]="leaveStatusPillClass($any(row).status)">{{ $any(row).status }}</span></td>
+                  <td>
+                    <div class="d-flex gap-1" *ngIf="isLeaveActionable(row); else noAction">
+                      <button type="button" class="btn btn-xs rounded-pill" style="font-size:.68rem;padding:2px 9px;background:#dcfce7;color:#15803d;border:1px solid #86efac;" [disabled]="isLeaveActionLoading(row)" (click)="approveTeamLeave(row)"><i class="ri ri-check-line"></i></button>
+                      <button type="button" class="btn btn-xs rounded-pill" style="font-size:.68rem;padding:2px 9px;background:#fee2e2;color:#dc2626;border:1px solid #fca5a5;" [disabled]="isLeaveActionLoading(row)" (click)="rejectTeamLeave(row)"><i class="ri ri-close-line"></i></button>
+                    </div>
+                    <ng-template #noAction><span class="ep-dash__muted small">—</span></ng-template>
+                  </td>
+                </tr>
+                <tr *ngIf="leavesAll.length === 0">
+                  <td colspan="7" class="ep-dash-leave-empty text-center py-5">No leave rows this month</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
 </div>
 
-<!-- ── Chatbot Widget ── -->
+<!-- Face + location attendance (moves itself to <body>) -->
+<ep-face-punch
+  *ngIf="punchMode"
+  [mode]="punchMode"
+  (closed)="punchMode = null"
+  (done)="onFacePunchDone($event)"
+></ep-face-punch>
+
+<!-- Chatbot Widget (unchanged) -->
 <div class="ep-chat-widget">
-  <!-- Chat Panel -->
-  <div class="ep-chat-panel " [class.ep-chat-panel--open]="isChatOpen">
+  <div class="ep-chat-panel" [class.ep-chat-panel--open]="isChatOpen">
     <div class="ep-chat-panel__header">
       <div class="d-flex align-items-center gap-2">
         <span class="ep-chat-avatar"><i class="ri ri-robot-2-line"></i></span>
@@ -1228,76 +807,27 @@
           <div class="ep-chat-panel__subtitle">{{ micLang === 'hi-IN' ? 'मुझसे कुछ भी पूछें' : 'Ask me anything' }}</div>
         </div>
       </div>
-      <button class="ep-chat-close-btn" (click)="toggleChat()" title="Close">
-        <i class="ri ri-close-line"></i>
-      </button>
+      <button class="ep-chat-close-btn" (click)="toggleChat()" title="Close"><i class="ri ri-close-line"></i></button>
     </div>
-
-    <!-- <div class="ep-chat-panel__body" #chatBody>
-      <div *ngFor="let msg of chatMessages" class="ep-chat-msg" [class.ep-chat-msg--user]="msg.role === 'user'" [class.ep-chat-msg--bot]="msg.role === 'bot'">
-        <span class="ep-chat-bubble">{{ msg.text }}</span>
-      </div>
-      <div *ngIf="chatLoading" class="ep-chat-msg ep-chat-msg--bot">
-        <span class="ep-chat-bubble ep-chat-bubble--typing">
-          <span></span><span></span><span></span>
-        </span>
-      </div>
-    </div> -->
-
-
-
     <div class="ep-chat-panel__body" #chatBody>
       <div *ngFor="let msg of chatMessages" class="ep-chat-msg" [class.ep-chat-msg--user]="msg.role == 'user'" [class.ep-chat-msg--bot]="msg.role == 'bot'">
         <span class="ep-chat-bubble" [innerHTML]="formatText(msg.text)"></span>
       </div>
       <div *ngIf="chatLoading" class="ep-chat-msg ep-chat-msg--bot">
-        <span class="ep-chat-bubble ep-chat-bubble--typing">
-          <span></span><span></span><span></span>
-        </span>
+        <span class="ep-chat-bubble ep-chat-bubble--typing"><span></span><span></span><span></span></span>
       </div>
     </div>
-
     <div *ngIf="isListening" class="ep-chat-recording-bar">
-      <span class="ep-chat-recording-bar__waves">
-        <span></span><span></span><span></span><span></span><span></span>
-      </span>
+      <span class="ep-chat-recording-bar__waves"><span></span><span></span><span></span><span></span><span></span></span>
       <span class="ep-chat-recording-bar__text">{{ recordingLabel }}</span>
-      <span class="ep-chat-recording-bar__hint">Mic band karo → text aayega</span>
     </div>
-
     <div class="ep-chat-panel__footer">
-      <button
-        class="ep-chat-mic-btn"
-        [class.ep-chat-mic-btn--active]="isListening"
-        (click)="toggleMic()"
-        [title]="isListening ? 'Stop & transcribe' : 'Speak a message'"
-        [disabled]="chatLoading"
-      >
-        <i class="ri" [class.ri-mic-fill]="!isListening" [class.ri-mic-off-line]="isListening"></i>
-      </button>
-      <button
-        class="ep-chat-lang-btn"
-        (click)="switchLang()"
-        [title]="'Switch to ' + (micLang === 'hi-IN' ? 'English' : 'Hindi')"
-        [disabled]="isListening"
-      >{{ micLang === 'hi-IN' ? 'EN' : 'HI' }}</button>
-      <input
-        #chatInputEl
-        type="text"
-        class="ep-chat-input"
-        [placeholder]="isListening ? (micLang === 'hi-IN' ? 'सुन रहा हूँ…' : 'Listening…') : (micLang === 'hi-IN' ? 'संदेश लिखें…' : 'Type a message…')"
-        [(ngModel)]="chatInput"
-        (input)="preserveCaret(chatInputEl)"
-        (keydown)="onChatKeydown($event)"
-        [disabled]="chatLoading"
-      />
-      <button class="ep-chat-send-btn" (click)="sendChatMessage()" [disabled]="chatLoading || !chatInput.trim()">
-        <i class="ri ri-send-plane-fill"></i>
-      </button>
+      <button class="ep-chat-mic-btn" [class.ep-chat-mic-btn--active]="isListening" (click)="toggleMic()" [disabled]="chatLoading"><i class="ri" [class.ri-mic-fill]="!isListening" [class.ri-mic-off-line]="isListening"></i></button>
+      <button class="ep-chat-lang-btn" (click)="switchLang()" [disabled]="isListening">{{ micLang === 'hi-IN' ? 'EN' : 'HI' }}</button>
+      <input #chatInputEl type="text" class="ep-chat-input" [placeholder]="isListening ? 'Listening…' : 'Type a message…'" [(ngModel)]="chatInput" (input)="preserveCaret(chatInputEl)" (keydown)="onChatKeydown($event)" [disabled]="chatLoading" />
+      <button class="ep-chat-send-btn" (click)="sendChatMessage()" [disabled]="chatLoading || !chatInput.trim()"><i class="ri ri-send-plane-fill"></i></button>
     </div>
   </div>
-
-  <!-- Floating Toggle Button -->
   <button class="ep-chat-fab" (click)="toggleChat()" [title]="isChatOpen ? 'Close chat' : 'Open chat'">
     <i class="ri" [class.ri-message-3-fill]="!isChatOpen" [class.ri-close-line]="isChatOpen"></i>
   </button>

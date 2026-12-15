@@ -244,3 +244,99 @@
     flex-direction: column;
   }
 }
+
+/* ═══ AUTO DARK THEME (generated — keep at end of file) ═══ */
+:host-context(.ep-dark) .ep-notif-page__back {
+  color: color-mix(in srgb, #0081c9 45%, #ffffff);
+}
+
+:host-context(.ep-dark) .ep-notif-page__back:hover {
+  color: color-mix(in srgb, #024a82 45%, #ffffff);
+}
+
+:host-context(.ep-dark) .ep-notif-page__title {
+  color: #f1f5f9;
+}
+
+:host-context(.ep-dark) .ep-notif-page__sub {
+  color: #a3b1c6;
+}
+
+:host-context(.ep-dark) .ep-notif-page__refresh,
+:host-context(.ep-dark) .ep-notif-page__mark {
+  background: rgba(17, 29, 58, 0.85);
+  color: color-mix(in srgb, #0081c9 45%, #ffffff);
+}
+
+:host-context(.ep-dark) .ep-notif-row--unread {
+  background: rgba(30, 45, 82, 0.55);
+}
+
+:host-context(.ep-dark) .ep-notif-card {
+  background: rgba(17, 29, 58, 0.85);
+}
+
+:host-context(.ep-dark) .ep-notif-card__filters {
+  background: rgba(30, 45, 82, 0.55);
+}
+
+:host-context(.ep-dark) .ep-notif-chip {
+  background: rgba(17, 29, 58, 0.85);
+  color: color-mix(in srgb, #4e6b8a 45%, #ffffff);
+}
+
+:host-context(.ep-dark) .ep-notif-chip--active .ep-notif-chip__count {
+  background: rgba(30, 45, 82, 0.35);
+}
+
+:host-context(.ep-dark) .ep-notif-card__loading {
+  color: #a3b1c6;
+}
+
+:host-context(.ep-dark) .ep-notif-table th,
+:host-context(.ep-dark) .ep-notif-table td {
+  color: #f1f5f9;
+}
+
+:host-context(.ep-dark) .ep-notif-table th {
+  color: #a3b1c6;
+  background: rgba(17, 29, 58, 0.85);
+}
+
+:host-context(.ep-dark) .ep-notif-table tbody tr:hover {
+  background: rgba(17, 29, 58, 0.85);
+}
+
+:host-context(.ep-dark) .ep-notif-emp {
+  color: #f1f5f9;
+}
+
+:host-context(.ep-dark) .ep-notif-meta {
+  color: #a3b1c6;
+}
+
+:host-context(.ep-dark) .ep-notif-status {
+  background: rgba(30, 45, 82, 0.55);
+  color: #f1f5f9;
+}
+
+:host-context(.ep-dark) .ep-notif-status[data-tone='ok'] {
+  color: color-mix(in srgb, #15803d 45%, #ffffff);
+}
+
+:host-context(.ep-dark) .ep-notif-status[data-tone='warn'] {
+  color: color-mix(in srgb, #b45309 45%, #ffffff);
+}
+
+:host-context(.ep-dark) .ep-notif-status[data-tone='bad'] {
+  color: color-mix(in srgb, #b91c1c 45%, #ffffff);
+}
+
+:host-context(.ep-dark) .ep-notif-reason {
+  color: #cbd5e1;
+}
+
+:host-context(.ep-dark) .ep-notif-empty-state {
+  color: #a3b1c6;
+}
+/* ═══ END AUTO DARK THEME ═══ */

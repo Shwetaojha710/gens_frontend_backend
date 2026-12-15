@@ -4152,18 +4152,41 @@ exports.getWeekendAttendance = async (req, res) => {
       const shiftMap = shiftMapByShiftId[emp.shift_id] || [];
 
       for (const rec of empRecords) {
-        const checkInTime = moment(rec.check_in_time);
-        const checkOutTime = moment(rec.check_out_time);
-        const dayName = checkInTime.format("dddd");
+        const parsePunch = (raw) => {
+          if (raw == null) return null;
+          const s = String(raw).trim();
+          if (!s || s === "WEEK_OFF" || s === "WO" || /\bnull\b/i.test(s)) return null;
+          const m = moment(
+            s,
+            ["YYYY-MM-DD HH:mm:ss", "YYYY-MM-DD HH:mm", "YYYY-MM-DDTHH:mm:ss", moment.ISO_8601],
+            true,
+          );
+          if (m.isValid()) return m;
+          const loose = moment(s);
+          return loose.isValid() ? loose : null;
+        };
 
+        const checkInTime = parsePunch(rec.check_in_time);
+        if (!checkInTime) continue;
+
+        let checkOutTime = parsePunch(rec.check_out_time);
+        // Overnight punch saved on the same date (e.g. 14:00 in, 00:00 out).
+        if (checkOutTime && !checkOutTime.isAfter(checkInTime)) {
+          checkOutTime = checkOutTime.clone().add(1, "day");
+        }
+
+        const dayName = checkInTime.format("dddd");
         const empShift = shiftMap.find((s) => s.day_of_week == dayName);
 
-        const durationMinutes = checkOutTime.diff(checkInTime, "minutes");
-
-        const hours = Math.floor(durationMinutes / 60);
-        const minutes = durationMinutes % 60;
-
-        const duration = `${hours} hr ${minutes} min`;
+        let duration = "--";
+        if (checkOutTime) {
+          const durationMinutes = checkOutTime.diff(checkInTime, "minutes");
+          if (Number.isFinite(durationMinutes) && durationMinutes >= 0) {
+            const hours = Math.floor(durationMinutes / 60);
+            const minutes = durationMinutes % 60;
+            duration = `${hours} hr ${minutes} min`;
+          }
+        }
 
         // Employee-wise week off (fixed days / roster) overrides shift week off
         const isEmpWeekOff = WeekOff.hasOverride({
@@ -4179,11 +4202,9 @@ exports.getWeekendAttendance = async (req, res) => {
             })
           : !!(empShift && empShift.is_week_off);
 
-        // console.log(duration);
         if (!empShift && !isEmpWeekOff) continue;
 
-        // 🎯 MAIN CONDITION:
-        // If week off BUT employee present
+        // Week off BUT employee present
         if (isEmpWeekOff) {
           weekendAttendance.push({
             id: rec.id,
@@ -4193,10 +4214,10 @@ exports.getWeekendAttendance = async (req, res) => {
             date: checkInTime.format("YYYY-MM-DD"),
             day: dayName,
             checkIn: checkInTime.format("HH:mm:ss"),
-            checkOut: checkOutTime.format("HH:mm:ss"),
+            checkOut: checkOutTime ? checkOutTime.format("HH:mm:ss") : "--",
             status: "Present on Week Off",
             is_comp_off_approve: rec?.is_comp_off_approve,
-            duration: duration,
+            duration,
           });
         }
       }

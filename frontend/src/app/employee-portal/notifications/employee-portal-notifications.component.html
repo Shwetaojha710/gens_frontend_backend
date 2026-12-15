@@ -1,16 +1,9 @@
 <div class="container-fluid ep-notif-page">
-  <a routerLink="/employee-portal/dashboard" class="ep-notif-page__back">
-    <i class="icon-base ri ri-arrow-left-line me-1"></i> Back to dashboard
-  </a>
 
-  <header class="ep-notif-page__header">
-    <div>
-      <h4 class="ep-notif-page__title">Leave notifications</h4>
-      <p class="ep-notif-page__sub">
-        Unread stay in Unread; after mark as read they move to Read.
-      </p>
-    </div>
-    <div class="ep-notif-page__actions">
+  <ep-page-hero title="Leave notifications" icon="ri-notification-3-line">
+    <span hero-sub>Unread stay in Unread; after mark as read they move to Read.</span>
+    <div hero-actions>
+      <div class="ep-notif-page__actions">
       <button
         type="button"
         class="ep-notif-page__mark"
@@ -24,8 +17,9 @@
         <i class="icon-base ri ri-refresh-line me-1"></i>
         Refresh
       </button>
+      </div>
     </div>
-  </header>
+  </ep-page-hero>
 
   <div class="ep-notif-card">
     <!-- Unread / Read tabs -->

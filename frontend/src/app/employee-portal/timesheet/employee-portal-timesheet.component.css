@@ -42,3 +42,21 @@
   border-radius: 8px;
   padding: 12px;
 }
+
+/* ═══ AUTO DARK THEME (generated — keep at end of file) ═══ */
+:host-context(.ep-dark) .ep-ep-page__back {
+  color: color-mix(in srgb, #0081c9 45%, #ffffff);
+}
+
+:host-context(.ep-dark) .ep-page-title {
+  color: #f1f5f9;
+}
+
+:host-context(.ep-dark) .ep-page-sub {
+  color: #f1f5f9;
+}
+
+:host-context(.ep-dark) .ep-ts-clock {
+  color: #f1f5f9;
+}
+/* ═══ END AUTO DARK THEME ═══ */

@@ -1,4 +1,5 @@
-import { AfterViewChecked, Component, ElementRef, OnInit, ViewChild } from '@angular/core';
+import { AfterViewChecked, Component, ElementRef, OnDestroy, OnInit, ViewChild } from '@angular/core';
+import { Subscription } from 'rxjs';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
@@ -8,17 +9,21 @@ import {
   ApexAxisChartSeries,
   ApexChart,
   ApexDataLabels,
+  ApexFill,
   ApexGrid,
   ApexLegend,
   ApexNonAxisChartSeries,
   ApexPlotOptions,
   ApexResponsive,
+  ApexTooltip,
   ApexXAxis,
   ApexYAxis,
 } from 'ng-apexcharts';
 import { Notyf } from 'notyf';
 import { EmployeePortalService } from '../services/employee-portal.service';
 import { LocationsService } from '../../services/locations.service';
+import { EpThemeService } from '../services/ep-theme.service';
+import { EpFacePunchComponent } from '../shared/ep-face-punch.component';
 import { environment } from '../../../environments/environment';
 import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
 type EpDonutOptions = Partial<{
@@ -40,7 +45,9 @@ type EpBarOptions = Partial<{
   xaxis: ApexXAxis;
   yaxis: ApexYAxis;
   colors: string[];
+  fill: ApexFill;
   grid: ApexGrid;
+  tooltip: ApexTooltip;
 }>;
 
 interface TeamMember {
@@ -72,17 +79,6 @@ interface TeamBranchGroup {
   leaveCount: number;
   lateCount: number;
 }
-
-const STATUS_BUCKET_COLORS: Record<string, string> = {
-  'On time': '#16a34a',
-  Late: '#ca8a04',
-  'Half day': '#ea580c',
-  'On leave': '#7c3aed',
-  Absent: '#dc2626',
-  Holiday: '#2563eb',
-  'Week off': '#94a3b8',
-  Other: '#64748b',
-};
 
 /** Calendar day index (1–366); stable per day for quote rotation. */
 function epDashDayOfYear(): number {
@@ -176,11 +172,15 @@ const EP_DASH_TIPS: readonly string[] = [
 @Component({
   selector: 'app-employee-portal-dashboard',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink, NgApexchartsModule],
+  imports: [CommonModule, FormsModule, RouterLink, NgApexchartsModule, EpFacePunchComponent],
   templateUrl: './employee-portal-dashboard.component.html',
   styleUrls: ['./employee-portal-dashboard.component.css'],
 })
-export class EmployeePortalDashboardComponent implements OnInit, AfterViewChecked {
+export class EmployeePortalDashboardComponent implements OnInit, OnDestroy, AfterViewChecked {
+  /** Light / dark theme (top-bar toggle) — charts re-render with matching colours. */
+  isDark = false;
+  private themeSub?: Subscription;
+
   loading = true;
   chartsLoading = true;
   profileLoading = true;
@@ -196,6 +196,9 @@ export class EmployeePortalDashboardComponent implements OnInit, AfterViewChecke
   /** `null` = all holiday types */
   holidayTypeFilter: string | null = null;
   attendanceSummary: Record<string, unknown> | null = null;
+  /** Current month attendance rows (dashboard calendar, KPIs, charts). */
+  monthAttendanceRows: Record<string, unknown>[] = [];
+  photoFailed = false;
   /** Payroll-aligned late / allowance preview from `get-monthly-attendance` (master attendance settings). */
   latePayrollPreview: Record<string, unknown> | null = null;
   donutOptions: EpDonutOptions = {};
@@ -440,7 +443,12 @@ export class EmployeePortalDashboardComponent implements OnInit, AfterViewChecke
     private http: HttpClient,
     private sanitizer: DomSanitizer,
     private location: LocationsService,
+    private themeSvc: EpThemeService,
   ) {}
+
+  ngOnDestroy(): void {
+    this.themeSub?.unsubscribe();
+  }
 
   /** Branch IDs this user may see (director multi-branch / primary). */
   private accessibleBranchIds: string[] = [];
@@ -448,6 +456,13 @@ export class EmployeePortalDashboardComponent implements OnInit, AfterViewChecke
   private hasExplicitBranchIds = false;
 
   ngOnInit(): void {
+    this.isDark = this.themeSvc.isDark;
+    this.themeSub = this.themeSvc.theme$.subscribe((t) => {
+      const dark = t === 'dark';
+      if (dark === this.isDark) return;
+      this.isDark = dark;
+      if (!this.chartsLoading) this.buildCharts(this.monthAttendanceRows);
+    });
     try {
       const u = JSON.parse(localStorage.getItem('empPortalUser') || '{}') as {
         id?: string;
@@ -475,7 +490,6 @@ export class EmployeePortalDashboardComponent implements OnInit, AfterViewChecke
     if (this.showManagerActions) {
       this.loadTeamReimbursements();
     }
-    console.log(this.chartsLoading, this.latePolicyVisible, '>>>>>');
   }
 
   private normalizeAccessibleBranchIds(
@@ -877,6 +891,256 @@ export class EmployeePortalDashboardComponent implements OnInit, AfterViewChecke
     return name.slice(0, 2).toUpperCase();
   }
 
+  get showPhoto(): boolean {
+    return !!this.photoSrc && !this.photoFailed;
+  }
+
+  get photoSrc(): string | null {
+    const raw = this.profile?.['profileImage'];
+    const path = raw != null && String(raw).trim() !== '' ? String(raw).trim() : '';
+    if (!path || path === 'null' || path === 'undefined' || path.endsWith('/')) return null;
+    if (/^https?:\/\//i.test(path)) return path;
+    const base = this.fileBase();
+    const p = path.startsWith('/') ? path : `/${path}`;
+    return `${base}${p}`;
+  }
+
+  onPhotoError(): void {
+    this.photoFailed = true;
+  }
+
+  private fileBase(): string {
+    const fromLs = localStorage.getItem('empPortalBaseUrl');
+    if (fromLs?.trim()) return fromLs.replace(/\/$/, '');
+    return environment.apiUrl.replace(/\/?api\/?$/i, '').replace(/\/$/, '');
+  }
+
+  get monthAttStats(): {
+    total: number;
+    onTime: number;
+    late: number;
+    absent: number;
+    weekOff: number;
+    leave: number;
+  } {
+    const acc = {
+      onTime: 0,
+      late: 0,
+      absent: 0,
+      weekOff: 0,
+      holiday: 0,
+      leave: 0,
+      halfDay: 0,
+      other: 0,
+    };
+    for (const r of this.monthAttendanceRows) {
+      const cat = this.statusCategory(String(r['status'] ?? ''));
+      switch (cat) {
+        case 'onTime':
+          acc.onTime++;
+          break;
+        case 'late':
+          acc.late++;
+          break;
+        case 'absent':
+          acc.absent++;
+          break;
+        case 'weekOff':
+          acc.weekOff++;
+          break;
+        case 'holiday':
+          acc.holiday++;
+          break;
+        case 'leave':
+          acc.leave++;
+          break;
+        case 'halfDay':
+          acc.halfDay++;
+          break;
+        default:
+          acc.other++;
+      }
+    }
+    return {
+      total: this.monthAttendanceRows.length,
+      onTime: acc.onTime + acc.halfDay,
+      late: acc.late,
+      absent: acc.absent,
+      weekOff: acc.weekOff + acc.holiday,
+      leave: acc.leave,
+    };
+  }
+
+  get calendarMonthLabel(): string {
+    return new Date().toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+  }
+
+  get overviewLegend(): { label: string; count: number; pct: string; color: string }[] {
+    const st = this.monthAttStats;
+    const total = st.total || 1;
+    const rows = [
+      { label: 'Present', count: st.onTime, color: '#22c55e' },
+      { label: 'Absent', count: st.absent, color: '#ef4444' },
+      { label: 'Late', count: st.late, color: '#f59e0b' },
+      { label: 'Leave', count: st.leave, color: '#a855f7' },
+      { label: 'Weekly Off', count: st.weekOff, color: this.isDark ? '#cbd5e1' : '#c7ced9' },
+    ];
+    return rows.map((r) => ({
+      ...r,
+      pct: ((r.count / total) * 100).toFixed(1) + '%',
+    }));
+  }
+
+  readonly calendarWeekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
+
+  /** Today's date (for the Today's Attendance card). */
+  readonly todayDate = new Date();
+
+  get calendarCells(): {
+    day: number | null;
+    iso?: string;
+    category: string;
+    isToday: boolean;
+  }[] {
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = now.getMonth();
+    const first = new Date(y, m, 1);
+    const lastDay = new Date(y, m + 1, 0).getDate();
+    const startPad = first.getDay();
+    const byDate = new Map<string, string>();
+    for (const r of this.monthAttendanceRows) {
+      const iso = this.rowDateIso(r);
+      if (iso) byDate.set(iso, this.calendarCategoryFromStatus(String(r['status'] ?? '')));
+    }
+    const cells: {
+      day: number | null;
+      iso?: string;
+      category: string;
+      isToday: boolean;
+    }[] = [];
+    for (let i = 0; i < startPad; i++) {
+      cells.push({ day: null, category: 'empty', isToday: false });
+    }
+    for (let day = 1; day <= lastDay; day++) {
+      const iso = `${y}-${String(m + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+      const isToday =
+        day === now.getDate() && m === now.getMonth() && y === now.getFullYear();
+      const category = byDate.get(iso) ?? (isToday ? 'today' : 'none');
+      cells.push({ day, iso, category, isToday });
+    }
+    return cells;
+  }
+
+  get totalWorkingHoursLabel(): string {
+    const fromApi = this.attendanceSummary?.['totalWorkingHours'];
+    if (fromApi != null && String(fromApi).trim()) return String(fromApi);
+    const fromApiLabel = this.attendanceSummary?.['totalWorkingHoursLabel'];
+    if (fromApiLabel != null && String(fromApiLabel).trim()) return String(fromApiLabel);
+    let total = 0;
+    for (const r of this.monthAttendanceRows) {
+      const h = this.parseDayHours(r);
+      if (h != null && h > 0) total += h;
+    }
+    if (total <= 0) return '0 hr 0 min';
+    const totalMin = Math.round(total * 60);
+    return `${Math.floor(totalMin / 60)} hr ${totalMin % 60} min`;
+  }
+
+  get avgWorkingHoursLabel(): string {
+    const fromApi = this.attendanceSummary?.['averageWorkingHours'];
+    if (fromApi != null && String(fromApi).trim()) return String(fromApi);
+    let total = 0;
+    let count = 0;
+    for (const r of this.monthAttendanceRows) {
+      const h = this.parseDayHours(r);
+      if (h != null && h > 0) {
+        total += h;
+        count++;
+      }
+    }
+    if (count <= 0) return '—';
+    const avg = total / count;
+    const totalMin = Math.round(avg * 60);
+    return `${Math.floor(totalMin / 60)} hr ${totalMin % 60} min`;
+  }
+
+  get attendanceRateLabel(): string {
+    const v = this.attendanceSummary?.['onTimePercentage'];
+    if (v != null && String(v).trim()) {
+      const s = String(v).trim();
+      return s.includes('%') ? s : `${s}%`;
+    }
+    const wd = Number(this.attendanceSummary?.['workingDays']);
+    const pd = Number(this.attendanceSummary?.['presentDays']);
+    if (Number.isFinite(wd) && wd > 0 && Number.isFinite(pd)) {
+      return `${((pd / wd) * 100).toFixed(1)}%`;
+    }
+    const st = this.monthAttStats;
+    if (!st.total) return '—';
+    const present = st.onTime + st.late;
+    return `${((present / st.total) * 100).toFixed(1)}%`;
+  }
+
+  get todayStatusCategory(): string {
+    return this.statusCategory(String(this.daily?.['status'] ?? ''));
+  }
+
+  get isTodayOffDay(): boolean {
+    const cat = this.todayStatusCategory;
+    return cat === 'weekOff' || cat === 'holiday';
+  }
+
+  get todayWorkingHoursLabel(): string {
+    if (!this.daily) return '—';
+    for (const key of ['workedHoursLabel', 'working_hours_label', 'total_hours_label']) {
+      const v = this.daily[key];
+      if (v != null && String(v).trim() && String(v).trim() !== '0 hr 0 min') {
+        return String(v).trim();
+      }
+    }
+    for (const key of ['workedHours', 'working_hours', 'total_hours']) {
+      const h = Number(this.daily[key]);
+      if (Number.isFinite(h) && h > 0) {
+        const totalMin = Math.round(h * 60);
+        return `${Math.floor(totalMin / 60)} hr ${totalMin % 60} min`;
+      }
+    }
+    const parsed = this.parseDayHours({
+      checkIn: this.daily['check_in_time'],
+      checkOut: this.daily['check_out_time'],
+      workedHours: this.daily['workedHours'],
+    });
+    if (parsed != null && parsed > 0) {
+      const totalMin = Math.round(parsed * 60);
+      return `${Math.floor(totalMin / 60)} hr ${totalMin % 60} min`;
+    }
+    return '—';
+  }
+
+  get upcomingHolidaysOnly(): Record<string, unknown>[] {
+    const start = new Date();
+    start.setHours(0, 0, 0, 0);
+    return [...this.holidaysRaw]
+      .filter((h) => {
+        const d = new Date(String(h['date']));
+        return !Number.isNaN(+d) && d >= start;
+      })
+      .sort((a, b) => new Date(String(a['date'])).getTime() - new Date(String(b['date'])).getTime())
+      .slice(0, 6);
+  }
+
+  get payslipStatusMessage(): string {
+    if (!this.payslipChecked) return 'Checking payslip availability…';
+    if (this.payslipHasData) return 'Your salary slip for this month is ready to view.';
+    return 'Salary slip is not generated yet for this month.';
+  }
+
+  get insightsTotalDays(): string {
+    const v = this.attendanceSummary?.['workingDays'] ?? this.monthAttStats.total;
+    return v != null && String(v) !== '' ? String(v) : '—';
+  }
+
   /** Rotates by calendar day. */
   get dailyQuote(): { text: string; author: string } {
     const day = epDashDayOfYear();
@@ -1154,6 +1418,12 @@ export class EmployeePortalDashboardComponent implements OnInit, AfterViewChecke
 
   holidayBadgeClass(type: string): string {
     const t = type.toLowerCase();
+    if (t.includes('gazetted')) {
+      return 'ep-dash-holiday-badge ep-dash-holiday-badge--gazetted';
+    }
+    if (t.includes('restricted')) {
+      return 'ep-dash-holiday-badge ep-dash-holiday-badge--restricted';
+    }
     if (t.includes('public')) {
       return 'ep-dash-holiday-badge ep-dash-holiday-badge--public';
     }
@@ -1175,6 +1445,7 @@ export class EmployeePortalDashboardComponent implements OnInit, AfterViewChecke
     this.api.getEmpDetails().subscribe({
       next: (data) => {
         this.profile = data as Record<string, unknown>;
+        this.photoFailed = false;
         this.profileLoading = false;
       },
       error: () => {
@@ -1297,15 +1568,15 @@ export class EmployeePortalDashboardComponent implements OnInit, AfterViewChecke
           summary?: Record<string, unknown>;
           latePayrollPreview?: Record<string, unknown> | null;
         };
-        const rows = r?.AttendanceList?.[0]?.data || [];
+        const rows = (r?.AttendanceList?.[0]?.data || []) as Record<string, unknown>[];
+        this.monthAttendanceRows = rows;
         this.attendanceSummary = r?.summary ?? null;
         this.latePayrollPreview = r?.latePayrollPreview ?? null;
-        console.log('API Response - latePayrollPreview:', this.latePayrollPreview);
-        console.log('latePolicyVisible:', this.latePolicyVisible, 'chartsLoading:', this.chartsLoading);
         this.buildCharts(rows);
         this.chartsLoading = false;
       },
       error: () => {
+        this.monthAttendanceRows = [];
         this.attendanceSummary = null;
         this.latePayrollPreview = null;
         this.donutOptions = {};
@@ -1315,19 +1586,51 @@ export class EmployeePortalDashboardComponent implements OnInit, AfterViewChecke
     });
   }
 
-  private statusBucket(status: string): string {
-    const s = status.toLowerCase();
-    if (s.includes('holiday')) return 'Holiday';
-    if (s.includes('week off')) return 'Week off';
-    if (s.includes('on leave') || s.includes('first half') || s.includes('second half')) return 'On leave';
-    if (s.includes('absent')) return 'Absent';
-    if (s.includes('half day')) return 'Half day';
-    if (s.includes('late')) return 'Late';
-    if (s.includes('on time')) return 'On time';
-    return 'Other';
+  statusCategory(status: string): string {
+    const s = (status || '').toLowerCase();
+    if (s.includes('week off')) return 'weekOff';
+    if (s.includes('gazetted') || s.includes('holiday')) return 'holiday';
+    if (
+      s.includes('leave - first half') ||
+      s.includes('leave - second half') ||
+      s.includes('leave - full day') ||
+      s.includes('on leave') ||
+      s.startsWith('leave') ||
+      s.includes('first half') ||
+      s.includes('second half')
+    ) {
+      return 'leave';
+    }
+    if (s.includes('absent')) return 'absent';
+    if (s.includes('half day')) return 'halfDay';
+    if (s.includes('late')) return 'late';
+    if (s.includes('on time') || s === 'present') return 'onTime';
+    return 'other';
+  }
+
+  private calendarCategoryFromStatus(status: string): string {
+    const cat = this.statusCategory(status);
+    if (cat === 'onTime' || cat === 'halfDay') return 'present';
+    if (cat === 'holiday') return 'weekOff';
+    return cat;
+  }
+
+  private rowDateIso(row: Record<string, unknown>): string | null {
+    const raw = row['date'];
+    if (raw == null) return null;
+    const s = String(raw);
+    if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+    const d = new Date(s);
+    if (Number.isNaN(d.getTime())) return null;
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
   }
 
   private parseDayHours(row: Record<string, unknown>): number | null {
+    const wh = Number(row['workedHours']);
+    if (Number.isFinite(wh) && wh > 0) return Math.round(wh * 100) / 100;
     const checkIn = row['checkIn'];
     const checkOut = row['checkOut'];
     if (checkIn == null || checkOut == null || checkIn === '' || checkOut === '') return null;
@@ -1348,112 +1651,164 @@ export class EmployeePortalDashboardComponent implements OnInit, AfterViewChecke
     return Math.round(hours * 10) / 10;
   }
 
-  private buildCharts(rows: Record<string, unknown>[]): void {
-    const buckets: Record<string, number> = {};
-    for (const row of rows) {
-      const key = this.statusBucket(String(row['status'] ?? ''));
-      buckets[key] = (buckets[key] || 0) + 1;
-    }
-    const labels = Object.keys(buckets).filter((k) => buckets[k] > 0);
-    const series = labels.map((k) => buckets[k]);
-    const colors = labels.map((k) => STATUS_BUCKET_COLORS[k] || STATUS_BUCKET_COLORS['Other']);
+  private hoursLabelShort(hours: number): string {
+    if (!hours || hours <= 0) return '';
+    const totalMin = Math.round(hours * 60);
+    const hh = Math.floor(totalMin / 60);
+    const mm = totalMin % 60;
+    return `${hh}h ${String(mm).padStart(2, '0')}m`;
+  }
 
-    if (labels.length === 0) {
+  private buildCharts(rows: Record<string, unknown>[]): void {
+    const stats = this.monthAttStats;
+    const donutLabels = ['Present', 'Absent', 'Late', 'Leave', 'Weekly Off'];
+    const donutSeries = [stats.onTime, stats.absent, stats.late, stats.leave, stats.weekOff];
+    const donutColors = ['#22c55e', '#ef4444', '#f59e0b', '#a855f7', this.isDark ? '#cbd5e1' : '#c7ced9'];
+    const axisColor = this.isDark ? '#94a3b8' : '#64748b';
+    const gridColor = this.isDark ? 'rgba(148, 163, 184, 0.16)' : '#e2e8f0';
+
+    if (stats.total === 0 && rows.length === 0) {
       this.donutOptions = {};
     } else {
       this.donutOptions = {
-        series,
+        series: donutSeries,
         chart: {
           type: 'donut',
-          height: 300,
+          height: 170,
+          width: '100%',
           fontFamily: 'inherit',
           toolbar: { show: false },
+          parentHeightOffset: 0,
         },
-        labels,
-        colors,
+        labels: donutLabels,
+        colors: donutColors,
         dataLabels: { enabled: false },
-        legend: {
-          position: 'bottom',
-          fontSize: '13px',
-          labels: { colors: ['#334155'] },
-        },
+        legend: { show: false },
         plotOptions: {
           pie: {
             donut: {
               size: '62%',
-              labels: {
-                show: true,
-                name: { fontSize: '14px' },
-                value: { fontSize: '18px', fontWeight: 600 },
-                total: {
-                  show: true,
-                  label: 'Days',
-                  formatter: () => String(rows.length),
-                },
-              },
+              labels: { show: false },
             },
           },
         },
         responsive: [
           {
-            breakpoint: 576,
-            options: {
-              chart: { height: 280 },
-              legend: { position: 'bottom' },
-            },
+            breakpoint: 768,
+            options: { chart: { height: 170 } },
           },
         ],
       };
     }
 
-    const sorted = [...rows].sort(
-      (a, b) => new Date(String(a['date'])).getTime() - new Date(String(b['date'])).getTime(),
-    );
-    const categories = sorted.map((r) => {
-      const d = new Date(String(r['date']));
-      return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-    });
-    const hoursData = sorted.map((r) => this.parseDayHours(r) ?? 0);
+    const withHours = [...rows]
+      .map((r) => {
+        const wh = Number(r['workedHours']);
+        const hours =
+          Number.isFinite(wh) && wh > 0 ? Math.round(wh * 100) / 100 : this.parseDayHours(r) ?? 0;
+        return { row: r, hours };
+      })
+      .filter((x) => x.hours > 0)
+      .sort(
+        (a, b) =>
+          new Date(String(a.row['date'])).getTime() - new Date(String(b.row['date'])).getTime(),
+      );
 
-    if (sorted.length === 0) {
+    const categories = withHours.map((x) => {
+      const d = new Date(String(x.row['date']));
+      return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+    });
+    const hoursData = withHours.map((x) => x.hours);
+    const fewBars = withHours.length <= 8;
+
+    if (withHours.length === 0) {
       this.hoursChartOptions = {};
     } else {
       this.hoursChartOptions = {
-        series: [{ name: 'Hours worked', data: hoursData }],
+        series: [{ name: 'Working hours', data: hoursData }],
         chart: {
           type: 'bar',
-          height: 300,
+          height: 215,
+          foreColor: axisColor,
           fontFamily: 'inherit',
           toolbar: { show: false },
           zoom: { enabled: false },
+          parentHeightOffset: 0,
         },
         plotOptions: {
           bar: {
-            borderRadius: 6,
-            columnWidth: '52%',
+            borderRadius: 4,
+            borderRadiusApplication: 'end',
+            columnWidth: fewBars ? '38%' : '55%',
+            dataLabels: {
+              position: 'top',
+            },
           },
         },
-        dataLabels: { enabled: false },
+        dataLabels: {
+          enabled: true,
+          formatter: (val: string | number | number[]) => {
+            const n = typeof val === 'number' ? val : Number(val);
+            if (!n || n <= 0) return '';
+            return this.hoursLabelShort(n);
+          },
+          offsetY: -6,
+          style: {
+            fontSize: fewBars ? '11px' : '9px',
+            fontWeight: 700,
+            colors: [this.isDark ? '#e2e8f0' : '#0f2942'],
+          },
+          background: {
+            enabled: false,
+          },
+        },
         xaxis: {
           categories,
           labels: {
-            rotate: -35,
-            rotateAlways: sorted.length > 12,
-            style: { colors: '#64748b', fontSize: '11px' },
+            rotate: withHours.length > 6 ? -40 : 0,
+            rotateAlways: withHours.length > 6,
+            hideOverlappingLabels: true,
+            style: { colors: axisColor, fontSize: '11px' },
           },
           axisBorder: { show: false },
           axisTicks: { show: false },
         },
         yaxis: {
-          title: { text: 'Hours', style: { color: '#64748b' } },
-          labels: { style: { colors: '#64748b' } },
           min: 0,
+          max: 12,
+          tickAmount: 6,
+          labels: {
+            style: { colors: axisColor, fontSize: '11px' },
+            formatter: (v: number) => `${v} h`,
+          },
         },
-        colors: ['#005fa8'],
+        colors: [this.isDark ? '#22d3ee' : '#3b82f6'],
+        fill: {
+          type: 'gradient',
+          gradient: {
+            shade: this.isDark ? 'dark' : 'light',
+            type: 'vertical',
+            shadeIntensity: 0.3,
+            gradientToColors: [this.isDark ? '#0891b2' : '#2563eb'],
+            opacityFrom: 1,
+            opacityTo: 1,
+            stops: [0, 100],
+          },
+        },
         grid: {
-          borderColor: '#e2e8f0',
+          borderColor: gridColor,
           strokeDashArray: 4,
-          padding: { left: 8, right: 8 },
+          padding: { top: 28, left: 4, right: 8, bottom: 0 },
+        },
+        tooltip: {
+          theme: this.isDark ? 'dark' : 'light',
+          y: {
+            formatter: (val: number) => {
+              if (!val) return '0 hr';
+              const totalMin = Math.round(val * 60);
+              return `${Math.floor(totalMin / 60)} hr ${totalMin % 60} min`;
+            },
+          },
         },
       };
     }
@@ -1504,6 +1859,19 @@ export class EmployeePortalDashboardComponent implements OnInit, AfterViewChecke
   closeLatePolicyModal(): void {
     const el = document.getElementById('latePolicyModal');
     if (el) (window as any).bootstrap.Modal.getInstance(el)?.hide();
+  }
+
+  /** Open face + location punch dialog (null = closed). */
+  punchMode: 'in' | 'out' | null = null;
+
+  openFacePunch(mode: 'in' | 'out'): void {
+    this.punchMode = mode;
+  }
+
+  onFacePunchDone(mode: 'in' | 'out'): void {
+    this.punchMode = null;
+    this.notyf.success(mode === 'in' ? 'Checked in successfully.' : 'Checked out successfully.');
+    this.refresh();
   }
 
   async mark(): Promise<void> {

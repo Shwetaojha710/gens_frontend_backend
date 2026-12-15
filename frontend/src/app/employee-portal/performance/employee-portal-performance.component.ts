@@ -1,11 +1,12 @@
 import { Component, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { Router, RouterLink } from '@angular/router';
+import { Router } from '@angular/router';
 import { Notyf } from 'notyf';
 import { PerformanceService } from '../../services/performance.service';
 import { PmNineBoxComponent } from '../../performance/nine-box/pm-nine-box.component';
 import { cycleTypeLabel, fmtPct, fmtRating, relationshipLabel, statusBadge } from '../../performance/performance-utils';
+import { EpPageHeroComponent } from '../shared/ep-page-hero.component';
 
 type Tab = 'mine' | 'feedback' | 'team' | 'approvals';
 
@@ -13,7 +14,7 @@ type Tab = 'mine' | 'feedback' | 'team' | 'approvals';
 @Component({
   selector: 'app-employee-portal-performance',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink, PmNineBoxComponent],
+  imports: [EpPageHeroComponent, CommonModule, FormsModule, PmNineBoxComponent],
   templateUrl: './employee-portal-performance.component.html',
   styleUrl: './employee-portal-performance.component.css',
 })

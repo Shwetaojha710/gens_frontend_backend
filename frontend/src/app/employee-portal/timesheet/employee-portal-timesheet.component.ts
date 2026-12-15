@@ -15,6 +15,7 @@ import {
   timesheetBadge,
   timesheetStatusLabel,
 } from '../../project/project-utils';
+import { EpPageHeroComponent } from '../shared/ep-page-hero.component';
 
 type Tab = 'week' | 'projects' | 'approvals';
 
@@ -36,7 +37,7 @@ interface GridRow {
 @Component({
   selector: 'app-employee-portal-timesheet',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink, PtTimesheetViewComponent],
+  imports: [EpPageHeroComponent, CommonModule, FormsModule, RouterLink, PtTimesheetViewComponent],
   templateUrl: './employee-portal-timesheet.component.html',
   styleUrl: './employee-portal-timesheet.component.css',
 })

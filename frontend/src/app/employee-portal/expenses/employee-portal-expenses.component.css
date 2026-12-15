@@ -27,3 +27,17 @@
   padding: 10px 12px;
   background: rgba(0, 129, 201, 0.04);
 }
+
+/* ═══ AUTO DARK THEME (generated — keep at end of file) ═══ */
+:host-context(.ep-dark) .ep-ep-page__back {
+  color: color-mix(in srgb, #0081c9 45%, #ffffff);
+}
+
+:host-context(.ep-dark) .ep-page-title {
+  color: #f1f5f9;
+}
+
+:host-context(.ep-dark) .ep-page-sub {
+  color: #f1f5f9;
+}
+/* ═══ END AUTO DARK THEME ═══ */

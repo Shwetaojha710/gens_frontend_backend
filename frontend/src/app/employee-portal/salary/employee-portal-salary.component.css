@@ -183,3 +183,71 @@
     margin-right: auto;
   }
 }
+
+/* ═══ AUTO DARK THEME (generated — keep at end of file) ═══ */
+:host-context(.ep-dark) .ep-salary__eyebrow {
+  color: color-mix(in srgb, #0081c9 45%, #ffffff);
+}
+
+:host-context(.ep-dark) .ep-salary__label {
+  color: #a3b1c6;
+}
+
+:host-context(.ep-dark) .ep-salary__panel-head {
+  color: #f1f5f9;
+}
+
+:host-context(.ep-dark) .ep-salary__panel-head--earn {
+  background: rgba(17, 29, 58, 0.85);
+  border-bottom: 1px solid rgba(148, 163, 184, 0.2);
+}
+
+:host-context(.ep-dark) .ep-salary__panel-head--earn i {
+  color: color-mix(in srgb, #16a34a 45%, #ffffff);
+}
+
+:host-context(.ep-dark) .ep-salary__panel-head--ded {
+  background: rgba(17, 29, 58, 0.85);
+  border-bottom: 1px solid rgba(148, 163, 184, 0.2);
+}
+
+:host-context(.ep-dark) .ep-salary__panel-head--ded i {
+  color: color-mix(in srgb, #dc2626 45%, #ffffff);
+}
+
+:host-context(.ep-dark) .ep-salary__lines {
+  background: rgba(30, 45, 82, 0.35);
+}
+
+:host-context(.ep-dark) .ep-salary__line {
+  border-color: rgba(148, 163, 184, 0.2);
+}
+
+:host-context(.ep-dark) .ep-salary__line-name {
+  color: #f1f5f9;
+}
+
+:host-context(.ep-dark) .ep-salary__line-amt {
+  color: #f1f5f9;
+}
+
+:host-context(.ep-dark) .ep-salary__net-meta-wrap {
+  background: rgba(30, 45, 82, 0.55);
+}
+
+:host-context(.ep-dark) .ep-salary__meta-title {
+  color: #a3b1c6;
+}
+
+:host-context(.ep-dark) .ep-salary__meta-dt {
+  color: #a3b1c6;
+}
+
+:host-context(.ep-dark) .ep-salary__meta-dd {
+  color: #f1f5f9;
+}
+
+:host-context(.ep-dark) .ep-salary__empty-icon {
+  color: color-mix(in srgb, rgba(0, 129, 201, 0.35) 45%, #ffffff);
+}
+/* ═══ END AUTO DARK THEME ═══ */

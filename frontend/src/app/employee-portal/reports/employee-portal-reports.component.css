@@ -163,3 +163,85 @@
   background: rgba(0, 129, 201, 0.1);
   color: #0081c9;
 }
+
+/* ═══ AUTO DARK THEME (generated — keep at end of file) ═══ */
+:host-context(.ep-dark) .ep-ep-page__back {
+  color: color-mix(in srgb, #0081c9 45%, #ffffff);
+}
+
+:host-context(.ep-dark) .ep-ep-page__back:hover {
+  color: color-mix(in srgb, #0d4f8a 45%, #ffffff);
+}
+
+:host-context(.ep-dark) .ep-page-title {
+  color: #f1f5f9;
+}
+
+:host-context(.ep-dark) .ep-page-sub {
+  color: #f1f5f9;
+}
+
+:host-context(.ep-dark) .ep-reports__kpi-value {
+  color: #f1f5f9;
+}
+
+:host-context(.ep-dark) .ep-reports__kpi-value--green {
+  color: color-mix(in srgb, #15803d 45%, #ffffff);
+}
+
+:host-context(.ep-dark) .ep-reports__kpi-value--amber {
+  color: color-mix(in srgb, #b45309 45%, #ffffff);
+}
+
+:host-context(.ep-dark) .ep-reports__kpi-value--red {
+  color: color-mix(in srgb, #b91c1c 45%, #ffffff);
+}
+
+:host-context(.ep-dark) .ep-reports__kpi-value--violet {
+  color: color-mix(in srgb, #7c3aed 45%, #ffffff);
+}
+
+:host-context(.ep-dark) .ep-reports__kpi-label {
+  color: #a3b1c6;
+}
+
+:host-context(.ep-dark) .ep-reports__links a {
+  color: color-mix(in srgb, #0081c9 45%, #ffffff);
+}
+
+:host-context(.ep-dark) .ep-reports__chart-card .card-header h6 {
+  color: #f1f5f9;
+}
+
+:host-context(.ep-dark) .ep-reports__chart-empty {
+  color: #a3b1c6;
+}
+
+:host-context(.ep-dark) .ep-reports__insight {
+  border-left: 4px solid rgba(148, 163, 184, 0.2);
+}
+
+:host-context(.ep-dark) .ep-reports__insight-title {
+  color: #f1f5f9;
+}
+
+:host-context(.ep-dark) .ep-reports__insight-body {
+  color: #f1f5f9;
+}
+
+:host-context(.ep-dark) .ep-reports__insight-badge {
+  color: #cbd5e1;
+}
+
+:host-context(.ep-dark) .ep-reports__insight--positive .ep-reports__insight-badge {
+  color: color-mix(in srgb, #15803d 45%, #ffffff);
+}
+
+:host-context(.ep-dark) .ep-reports__insight--watch .ep-reports__insight-badge {
+  color: color-mix(in srgb, #b45309 45%, #ffffff);
+}
+
+:host-context(.ep-dark) .ep-reports__insight--neutral .ep-reports__insight-badge {
+  color: color-mix(in srgb, #0081c9 45%, #ffffff);
+}
+/* ═══ END AUTO DARK THEME ═══ */

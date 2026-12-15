@@ -89,3 +89,41 @@
 .epip-action-btn--download:hover {
   background: #bbf7d0;
 }
+
+/* ═══ AUTO DARK THEME (generated — keep at end of file) ═══ */
+:host-context(.ep-dark) .epip-title {
+  color: #f1f5f9;
+}
+
+:host-context(.ep-dark) .epip-card {
+  background: rgba(17, 29, 58, 0.85);
+}
+
+:host-context(.ep-dark) .epip-card__icon-wrap {
+  background: color-mix(in srgb, #cffafe 16%, #111d3a);
+  color: color-mix(in srgb, #0e7490 45%, #ffffff);
+}
+
+:host-context(.ep-dark) .epip-card__label {
+  color: #f1f5f9;
+}
+
+:host-context(.ep-dark) .epip-badge--ready {
+  background: color-mix(in srgb, #d1fae5 16%, #111d3a);
+  color: color-mix(in srgb, #065f46 45%, #ffffff);
+}
+
+:host-context(.ep-dark) .epip-badge--pending {
+  background: rgba(30, 45, 82, 0.55);
+  color: #a3b1c6;
+}
+
+:host-context(.ep-dark) .epip-action-btn--download {
+  background: color-mix(in srgb, #dcfce7 16%, #111d3a);
+  color: color-mix(in srgb, #15803d 45%, #ffffff);
+}
+
+:host-context(.ep-dark) .epip-action-btn--download:hover {
+  background: color-mix(in srgb, #bbf7d0 16%, #111d3a);
+}
+/* ═══ END AUTO DARK THEME ═══ */

@@ -4,11 +4,12 @@ import { FormsModule } from '@angular/forms';
 import { Notyf } from 'notyf';
 import { environment } from '../../../environments/environment';
 import { EmployeePortalService } from '../services/employee-portal.service';
+import { EpPageHeroComponent } from '../shared/ep-page-hero.component';
 
 @Component({
   selector: 'app-employee-portal-salary',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [EpPageHeroComponent, CommonModule, FormsModule],
   templateUrl: './employee-portal-salary.component.html',
   styleUrl: './employee-portal-salary.component.css',
 })
