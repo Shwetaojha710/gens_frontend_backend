@@ -625,6 +625,18 @@
               <span class="dt-rich-sep"></span>
               <button type="button" class="btn btn-sm btn-outline-secondary" (mousedown)="$event.preventDefault()" (click)="richCmd('insertUnorderedList')" title="Bullet list">• List</button>
               <button type="button" class="btn btn-sm btn-outline-secondary" (mousedown)="$event.preventDefault()" (click)="richCmd('insertOrderedList')" title="Numbered list 1,2,3…">1. 2. 3.</button>
+              <select
+                class="form-select form-select-sm dt-format-select"
+                title="Number style — same in Preview / Print"
+                (mousedown)="saveRichSelection(); $event.stopPropagation()"
+                (focus)="saveRichSelection()"
+                (change)="applyOrderedListStyle($any($event.target).value); $any($event.target).value = ''"
+              >
+                <option value="">List style</option>
+                <option value="decimal">1. 2. 3.</option>
+                <option value="lower-alpha">a. b. c.</option>
+                <option value="lower-roman">i. ii. iii.</option>
+              </select>
               <span class="dt-rich-sep"></span>
 
               <button
@@ -791,6 +803,17 @@
                 >
                   <option value="">Date format</option>
                   <option *ngFor="let d of dateFormatOptions" [value]="d.id">{{ d.label }}</option>
+                </select>
+                <select
+                  class="form-select form-select-sm dt-format-select"
+                  title="List number style (1 / a / i) — same in Preview & generated letter"
+                  (mousedown)="$event.stopPropagation()"
+                  (change)="applyOrderedListStyle($any($event.target).value); $any($event.target).value = ''"
+                >
+                  <option value="">List style</option>
+                  <option value="decimal">1. 2. 3.</option>
+                  <option value="lower-alpha">a. b. c.</option>
+                  <option value="lower-roman">i. ii. iii.</option>
                 </select>
               </div>
               <div class="dt-tool-group">

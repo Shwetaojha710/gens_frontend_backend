@@ -738,6 +738,15 @@ export class DocumentTemplateComponent implements OnInit, OnDestroy {
   syncLetterheadMode(): void {
     this.form.letterheadBlank = this.letterheadMode === 'blank';
     if (!this.form.letterheadPages) this.form.letterheadPages = 'all';
+    // Blank / pre-printed: if Top space was 0 (or unset), use Auto so editor shows the gap
+    if (
+      this.letterheadMode === 'blank' &&
+      (this.form.topPaddingMm == null ||
+        this.form.topPaddingMm === '' ||
+        Number(this.form.topPaddingMm) === 0)
+    ) {
+      this.form.topPaddingMm = null;
+    }
     // Switching to uploaded letterhead — ensure image is loaded for editor bands
     if (this.letterheadMode === 'image' && !this.letterheadBase64 && !this.letterheadUrl) {
       this.loadLetterhead(() => {
@@ -2424,10 +2433,12 @@ export class DocumentTemplateComponent implements OnInit, OnDestroy {
     display: block; padding-left: 1.4em !important; margin: 0.4em 0;
     list-style-position: outside;
   }
-  ol, .hr-doc-ol { list-style-type: decimal !important; }
-  ul, .hr-doc-ul { list-style-type: disc !important; }
-  li { display: list-item !important; margin: 0; }
+  /* Plain lists (Word) — honor inline list-style-type; default decimal/disc */
+  ol:not(:has(> li[data-list])), .hr-doc-ol:not(:has(> li[data-list])) { list-style-type: decimal; }
+  ul:not(:has(> li[data-list])), .hr-doc-ul:not(:has(> li[data-list])) { list-style-type: disc; }
+  ol:not(:has(> li[data-list])) li, ul:not(:has(> li[data-list])) li { display: list-item; margin: 0; }
   .hr-numbered { margin: 0.3em 0; display: block; }
+  ${this.quillListMarkerCss('.page-body.ql-editor')}
   .hr-clearfix { display: none !important; height: 0 !important; margin: 0 !important; }
   .page-break, [data-page-break] {
     display: none !important; height: 0 !important; margin: 0 !important; padding: 0 !important; border: 0 !important;
@@ -2464,8 +2475,14 @@ export class DocumentTemplateComponent implements OnInit, OnDestroy {
     }
     .page:last-child { page-break-after: auto; break-after: auto; }
     .hr-print-footer { page-break-inside: avoid !important; break-inside: avoid !important; }
-    [class*="ql-indent"] { padding-left: 0 !important; margin-left: 0 !important; }
-    .page-body p, .page-body div { margin-left: 0 !important; text-indent: 0 !important; padding-left: 0 !important; }
+    /* Flush paragraphs only — keep Quill list indent (1 / a / i markers) */
+    .page-body p[class*="ql-indent"], .page-body div[class*="ql-indent"],
+    .page-body h1[class*="ql-indent"], .page-body h2[class*="ql-indent"],
+    .page-body h3[class*="ql-indent"] { padding-left: 0 !important; margin-left: 0 !important; }
+    .page-body p, .page-body div:not(.hr-tb):not(.hr-tb-canvas):not(.hr-tb-row) {
+      margin-left: 0 !important; text-indent: 0 !important;
+    }
+    .page-body p, .page-body h1, .page-body h2, .page-body h3 { padding-left: 0 !important; }
     .page-body .hr-tb { padding: 1.5mm 2mm !important; }
   }
 </style></head><body spellcheck="false">
@@ -2475,22 +2492,97 @@ ${paginatorScriptTag(paginateCfg)}
   }
 
   /**
+   * Quill 2 list markers for print/preview (same as editor):
+   * indent 0 = 1,2,3 · indent 1 = a,b,c · indent 2 = i,ii,iii · then repeats.
+   */
+  private quillListMarkerCss(rootSel: string): string {
+    const r = rootSel;
+    const lines: string[] = [
+      `${r}{counter-reset:list-0 list-1 list-2 list-3 list-4 list-5 list-6 list-7 list-8 list-9;}`,
+      `${r} ol{padding-left:1.5em;}`,
+      `${r} li[data-list]{list-style-type:none;padding-left:1.5em;position:relative;}`,
+      `${r} li[data-list] > .ql-ui:before{display:inline-block;margin-left:-1.5em;margin-right:.3em;text-align:right;white-space:nowrap;width:1.2em;}`,
+      `${r} li[data-list=bullet] > .ql-ui:before{content:'\\2022';}`,
+      `${r} li[data-list=ordered]{counter-increment:list-0;}`,
+      `${r} li[data-list=ordered] > .ql-ui:before{content:counter(list-0, decimal) '. ';}`,
+    ];
+    const styles = ['decimal', 'lower-alpha', 'lower-roman'] as const;
+    for (let n = 1; n <= 9; n++) {
+      const style = styles[n % 3];
+      lines.push(
+        `${r} li[data-list=ordered].ql-indent-${n}{counter-increment:list-${n};}`,
+        `${r} li[data-list=ordered].ql-indent-${n} > .ql-ui:before{content:counter(list-${n}, ${style}) '. ';}`,
+        `${r} li.ql-indent-${n}:not(.ql-direction-rtl){padding-left:${3 * n + 1.5}em;}`,
+      );
+      if (n < 9) {
+        const reset = Array.from({ length: 9 - n }, (_, i) => `list-${n + 1 + i}`).join(' ');
+        lines.push(
+          `@supports (counter-set:none){${r} li[data-list].ql-indent-${n}{counter-set:${reset};}}`,
+          `@supports not (counter-set:none){${r} li[data-list].ql-indent-${n}{counter-reset:${reset};}}`,
+        );
+      }
+    }
+    return lines.join('\n  ');
+  }
+
+  /**
+   * Toolbar: set ordered-list marker style (1 / a / i) via Quill indent levels.
+   * Same markers show in Preview, PDF and Generate Letter print.
+   */
+  applyOrderedListStyle(kind: 'decimal' | 'lower-alpha' | 'lower-roman' | ''): void {
+    if (!kind) return;
+    if (this.useRichEditor) {
+      const map: Record<string, string> = {
+        decimal: 'decimal',
+        'lower-alpha': 'lower-alpha',
+        'lower-roman': 'lower-roman',
+      };
+      this.richCmd('insertOrderedList');
+      const el = this.getRichEl();
+      const ol = el?.querySelector('ol');
+      if (ol) (ol as HTMLElement).style.listStyleType = map[kind] || 'decimal';
+      this.syncBodyAndPreview();
+      return;
+    }
+    if (!this.quill) return;
+    this.quill.focus();
+    const range = this.quill.getSelection(true) || { index: Math.max(0, this.quill.getLength() - 1), length: 0 };
+    const len = Math.max(range.length, 1);
+    this.quill.formatLine(range.index, len, 'list', 'ordered', 'user');
+    const indent = kind === 'decimal' ? false : kind === 'lower-alpha' ? 1 : 2;
+    this.quill.formatLine(range.index, len, 'indent', indent as any, 'user');
+    this.form.bodyHtml = this.quill.root.innerHTML;
+    this.refreshPrintPreview(false);
+  }
+
+  /**
    * Remove accidental left indent (Word / Quill Tab / leading &nbsp; inside spans).
-   * Print + editor must stay flush left like headings.
+   * Keep ql-indent on <li> — Quill uses indent for 1,2,3 → a,b,c → i,ii,iii markers.
    */
   private stripDefaultTabIndent(html: string): string {
     let out = String(html || '');
 
-    // Any Quill indent level (1 tab, 2 tabs, …)
-    out = out.replace(/\bql-indent-\d+\b/gi, '');
-    out = out.replace(/\sclass=(["'])\s*\1/gi, '');
+    // Strip ql-indent from non-list tags only (list numbering depends on li.ql-indent-N)
+    out = out.replace(/<([a-z][a-z0-9]*)\b([^>]*)>/gi, (full, tag: string, attrs: string) => {
+      if (/^li$/i.test(tag)) return full;
+      if (!/\bql-indent-\d+\b/i.test(attrs)) return full;
+      const a = attrs
+        .replace(/\bql-indent-\d+\b/gi, '')
+        .replace(/\s{2,}/g, ' ')
+        .replace(/class=(["'])\s*\1/gi, '')
+        .replace(/class=(["'])\s+/gi, 'class=$1');
+      return `<${tag}${a}>`;
+    });
 
-    // Drop left indent styles entirely on body content (keep list padding via CSS only)
+    // Drop left indent styles on body text; keep list-style / list padding
     out = out.replace(/style\s*=\s*(["'])(.*?)\1/gi, (_m, q: string, style: string) => {
       let s = String(style)
         .replace(/margin-left\s*:\s*[^;]+;?/gi, '')
-        .replace(/padding-left\s*:\s*[^;]+;?/gi, '')
-        .replace(/text-indent\s*:\s*[^;]+;?/gi, '')
+        .replace(/text-indent\s*:\s*[^;]+;?/gi, '');
+      if (!/list-style/i.test(s)) {
+        s = s.replace(/padding-left\s*:\s*[^;]+;?/gi, '');
+      }
+      s = s
         .replace(/;;+/g, ';')
         .replace(/^;|;$/g, '')
         .trim();
@@ -2969,8 +3061,12 @@ ${paginatorScriptTag(paginateCfg)}
     if (custom != null && custom !== '' && !Number.isNaN(Number(custom))) {
       return Math.min(80, Math.max(0, Number(custom)));
     }
-    // Letterhead header is a separate band — default flush under logo
+    // Image letterhead: header band already reserves logo space
     if (this.letterheadMode === 'image' && this.pageBackground) return 0;
+    // Blank / pre-printed paper: Auto reserves room for the physical letterhead
+    if (this.letterheadMode === 'blank' || this.coerceLetterheadBlank(this.form?.letterheadBlank)) {
+      return DocumentTemplateComponent.LH_HEADER_MM_DEFAULT;
+    }
     return 0;
   }
 
@@ -3437,7 +3533,8 @@ ${paginatorScriptTag(paginateCfg)}
       category: 'custom',
       bodyHtml: this.sampleBody,
       letterheadBlank: !this.letterheadUrl && !this.letterheadBase64,
-      topPaddingMm: 0,
+      // null = Auto (blank → letterhead header height; image → 0 under logo band)
+      topPaddingMm: null,
       letterheadPages: 'all',
       letterheadHeaderMm: DocumentTemplateComponent.LH_HEADER_MM_DEFAULT,
       letterheadFooterMm: DocumentTemplateComponent.LH_FOOTER_MM_DEFAULT,
@@ -3475,9 +3572,14 @@ ${paginatorScriptTag(paginateCfg)}
           : null;
       if (topPad != null && Number.isNaN(topPad)) topPad = null;
       const blankLh = this.coerceLetterheadBlank(data.letterheadBlank);
-      // Default / blank letterhead → 0 mm top (user can raise via Top space)
-      if (topPad == null || blankLh) {
-        topPad = 0;
+      // Keep saved Top space. null = Auto. Never wipe non-zero values for blank mode
+      // (older bug forced blank → 0 on every edit). Blank + 0 → Auto so pre-printed
+      // paper gets the letterhead gap again.
+      if (topPad != null) {
+        topPad = Math.min(80, Math.max(0, topPad));
+      }
+      if (blankLh && (topPad == null || topPad === 0)) {
+        topPad = null;
       }
     this.form = {
         id: data.id,
@@ -5915,16 +6017,19 @@ ${paginatorScriptTag(paginateCfg)}
       return `<table${attrs} class="${cls}" style="${extra}">`;
     });
 
-    // Preserve numbered / bullet lists (1,2,3… must stay visible)
+    // Preserve numbered / bullet lists — keep Word's list-style-type (decimal / lower-alpha / …)
     html = html.replace(/<ol\b([^>]*)>/gi, (_m, attrs: string) => {
-      const extra = 'list-style-type:decimal;padding-left:1.6em;margin:0.4em 0;';
+      const hasType = /list-style-type\s*:/i.test(attrs);
+      const extra =
+        (hasType ? '' : 'list-style-type:decimal;') + 'padding-left:1.6em;margin:0.4em 0;';
       if (/style=/i.test(attrs)) {
         return `<ol${attrs.replace(/style=(["'])/i, `style=$1${extra}`)} class="hr-doc-ol">`;
       }
       return `<ol${attrs} class="hr-doc-ol" style="${extra}">`;
     });
     html = html.replace(/<ul\b([^>]*)>/gi, (_m, attrs: string) => {
-      const extra = 'list-style-type:disc;padding-left:1.6em;margin:0.4em 0;';
+      const hasType = /list-style-type\s*:/i.test(attrs);
+      const extra = (hasType ? '' : 'list-style-type:disc;') + 'padding-left:1.6em;margin:0.4em 0;';
       if (/style=/i.test(attrs)) {
         return `<ul${attrs.replace(/style=(["'])/i, `style=$1${extra}`)} class="hr-doc-ul">`;
       }

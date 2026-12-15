@@ -1029,13 +1029,26 @@ function normalizeQuillHtmlForPrint(html) {
     }
   );
 
-  // Drop Quill / Word left indent (print was showing fake 1-tab gap)
-  out = out.replace(/\bql-indent-\d+\b/gi, '');
+  // Drop Quill / Word left indent on paragraphs — keep ql-indent on <li>
+  // (Quill uses indent for 1,2,3 → a,b,c → i,ii,iii list markers)
+  out = out.replace(/<([a-z][a-z0-9]*)\b([^>]*)>/gi, (full, tag, attrs) => {
+    if (/^li$/i.test(tag)) return full;
+    if (!/\bql-indent-\d+\b/i.test(attrs)) return full;
+    const a = attrs
+      .replace(/\bql-indent-\d+\b/gi, '')
+      .replace(/\s{2,}/g, ' ')
+      .replace(/class=(["'])\s*\1/gi, '')
+      .replace(/class=(["'])\s+/gi, 'class=$1');
+    return `<${tag}${a}>`;
+  });
   out = out.replace(/style\s*=\s*(["'])(.*?)\1/gi, (_m, q, style) => {
     let s = String(style)
       .replace(/margin-left\s*:\s*[^;]+;?/gi, '')
-      .replace(/padding-left\s*:\s*[^;]+;?/gi, '')
-      .replace(/text-indent\s*:\s*[^;]+;?/gi, '')
+      .replace(/text-indent\s*:\s*[^;]+;?/gi, '');
+    if (!/list-style/i.test(s)) {
+      s = s.replace(/padding-left\s*:\s*[^;]+;?/gi, '');
+    }
+    s = s
       .replace(/;;+/g, ';')
       .replace(/^;|;$/g, '')
       .trim();
@@ -1231,6 +1244,37 @@ function resolvePageDims(pageSize) {
   return PAGE_SIZE_PRESETS[normalizePageSize(pageSize)] || PAGE_SIZE_PRESETS.A4;
 }
 
+/** Quill 2 list markers for generated letters: 1,2,3 → a,b,c → i,ii,iii by indent. */
+function quillListMarkerCss(rootSel) {
+  const r = rootSel;
+  const lines = [
+    `${r}{counter-reset:list-0 list-1 list-2 list-3 list-4 list-5 list-6 list-7 list-8 list-9;}`,
+    `${r} ol{padding-left:1.5em;}`,
+    `${r} li[data-list]{list-style-type:none;padding-left:1.5em;position:relative;}`,
+    `${r} li[data-list] > .ql-ui:before{display:inline-block;margin-left:-1.5em;margin-right:.3em;text-align:right;white-space:nowrap;width:1.2em;}`,
+    `${r} li[data-list=bullet] > .ql-ui:before{content:'\\2022';}`,
+    `${r} li[data-list=ordered]{counter-increment:list-0;}`,
+    `${r} li[data-list=ordered] > .ql-ui:before{content:counter(list-0, decimal) '. ';}`,
+  ];
+  const styles = ['decimal', 'lower-alpha', 'lower-roman'];
+  for (let n = 1; n <= 9; n++) {
+    const style = styles[n % 3];
+    lines.push(
+      `${r} li[data-list=ordered].ql-indent-${n}{counter-increment:list-${n};}`,
+      `${r} li[data-list=ordered].ql-indent-${n} > .ql-ui:before{content:counter(list-${n}, ${style}) '. ';}`,
+      `${r} li.ql-indent-${n}:not(.ql-direction-rtl){padding-left:${3 * n + 1.5}em;}`
+    );
+    if (n < 9) {
+      const reset = Array.from({ length: 9 - n }, (_, i) => `list-${n + 1 + i}`).join(' ');
+      lines.push(
+        `@supports (counter-set:none){${r} li[data-list].ql-indent-${n}{counter-set:${reset};}}`,
+        `@supports not (counter-set:none){${r} li[data-list].ql-indent-${n}{counter-reset:${reset};}}`
+      );
+    }
+  }
+  return lines.join('\n      ');
+}
+
 function letterheadPageLimit(letterheadPages) {
   const mode = normalizeLetterheadPages(letterheadPages);
   if (mode === '1') return 1;
@@ -1242,8 +1286,10 @@ function resolveBodyPadTopMm({ letterheadBlank, letterheadDataUrl, hasImportedLa
   const custom = normalizeTopPaddingMm(topPaddingMm);
   if (custom != null) return custom;
   const useImage = !letterheadBlank && letterheadDataUrl;
-  // Defaults: 0 top; letterhead image keeps a logo band
+  // Image letterhead: small default under logo band
   if (useImage) return 24;
+  // Blank / pre-printed paper: reserve letterhead header height when Top space is Auto
+  if (letterheadBlank) return 28;
   return 0;
 }
 
@@ -1435,7 +1481,7 @@ function wrapPreviewHtml({
         `<div class="page ${withLh ? 'page--lh' : 'page--plain'}" data-sheet="${sheet}">` +
         layers +
         hfOverlayHtml(hf, i, totalPages, vars, bodyPadX) +
-        `<div class="page-body" style="padding:${padTop}mm ${bodyPadX} ${padBottom}mm;">${chunk}</div>` +
+        `<div class="page-body ql-editor" style="padding:${padTop}mm ${bodyPadX} ${padBottom}mm;">${chunk}</div>` +
         `</div>`
       );
     })
@@ -1510,7 +1556,7 @@ function wrapPreviewHtml({
       }
       .page-body { display: block; }
       .page, .page-body { white-space: pre-wrap; }
-      p, h1, h2, h3, h4, h5, h6, ol, ul, blockquote {
+      p, h1, h2, h3, h4, h5, h6, blockquote {
         margin: 0;
         margin-bottom: 5pt;
         padding: 0;
@@ -1518,10 +1564,19 @@ function wrapPreviewHtml({
         text-indent: 0 !important;
         padding-left: 0 !important;
       }
+      ol, ul {
+        margin: 0;
+        margin-bottom: 5pt;
+        padding: 0;
+      }
       li { margin-bottom: 0; }
       p:empty, p:has(> br:only-child) { min-height: 1.375em; }
       .ql-spacer, div[data-vspace] { display: block; margin: 0; padding: 0; border: 0; }
-      [class*="ql-indent"] { padding-left: 0 !important; margin-left: 0 !important; }
+      /* Flush paragraphs only — keep Quill list indent for 1/a/i markers */
+      p[class*="ql-indent"], div[class*="ql-indent"],
+      h1[class*="ql-indent"], h2[class*="ql-indent"], h3[class*="ql-indent"] {
+        padding-left: 0 !important; margin-left: 0 !important;
+      }
       blockquote { border: 0; }
       h1, h2, h3 { font-weight: bold; }
       img { max-width: 100%; height: auto; display: inline-block; page-break-inside: avoid; break-inside: avoid; }
@@ -1546,10 +1601,12 @@ function wrapPreviewHtml({
         border: 1px solid #000;
         padding: 4px 6px;
       }
-      ul, ol, .hr-doc-ul, .hr-doc-ol { padding-left: 1.4em; margin: 0.4em 0; display: block; }
-      ol, .hr-doc-ol { list-style-type: decimal !important; list-style-position: outside; }
-      ul, .hr-doc-ul { list-style-type: disc !important; list-style-position: outside; }
-      li { display: list-item !important; margin: 0; }
+      ul, ol, .hr-doc-ul, .hr-doc-ol { padding-left: 1.4em; margin: 0.4em 0; display: block; list-style-position: outside; }
+      /* Plain Word lists — honor inline list-style-type (no !important) */
+      ol:not(:has(> li[data-list])), .hr-doc-ol:not(:has(> li[data-list])) { list-style-type: decimal; }
+      ul:not(:has(> li[data-list])), .hr-doc-ul:not(:has(> li[data-list])) { list-style-type: disc; }
+      ol:not(:has(> li[data-list])) li, ul:not(:has(> li[data-list])) li { display: list-item; margin: 0; }
+      ${quillListMarkerCss('.page-body.ql-editor')}
       .hr-numbered { margin: 0.35em 0; }
       .ql-align-left, .hr-align-left { text-align: left !important; }
       .ql-align-center, .hr-align-center { text-align: center !important; }

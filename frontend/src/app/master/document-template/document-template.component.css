@@ -590,7 +590,8 @@
 
 .dt-rich-host ol,
 .dt-rich-host .hr-doc-ol {
-  list-style-type: decimal !important;
+  /* No !important — honor inline list-style-type (a,b,c / i,ii / …) */
+  list-style-type: decimal;
   list-style-position: outside;
   padding-left: 1.6em !important;
   margin: 0.4em 0;
@@ -598,7 +599,7 @@
 
 .dt-rich-host ul,
 .dt-rich-host .hr-doc-ul {
-  list-style-type: disc !important;
+  list-style-type: disc;
   list-style-position: outside;
   padding-left: 1.6em !important;
   margin: 0.4em 0;
@@ -743,8 +744,12 @@
   min-height: 1.375em;
 }
 
-/* No default left indent in editor */
-:host ::ng-deep .editor-frame .ql-editor [class*='ql-indent'] {
+/* No default left indent on paragraphs — keep Quill list indent (a,b,c / i,ii) */
+:host ::ng-deep .editor-frame .ql-editor p[class*='ql-indent'],
+:host ::ng-deep .editor-frame .ql-editor h1[class*='ql-indent'],
+:host ::ng-deep .editor-frame .ql-editor h2[class*='ql-indent'],
+:host ::ng-deep .editor-frame .ql-editor h3[class*='ql-indent'],
+:host ::ng-deep .editor-frame .ql-editor div[class*='ql-indent'] {
   padding-left: 0 !important;
 }
 :host ::ng-deep .editor-frame .ql-editor p,
