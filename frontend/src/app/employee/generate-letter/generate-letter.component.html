@@ -143,6 +143,15 @@
         >
           Clear selection
         </button>
+        <button
+          type="button"
+          class="btn btn-sm btn-outline-danger"
+          *ngIf="selectedCount"
+          [disabled]="listLoading"
+          (click)="deleteSelected()"
+        >
+          Delete selected ({{ selectedCount }})
+        </button>
       </div>
 
       <div class="table-responsive gl-table-wrap" *ngIf="!listLoading; else listBusy">
@@ -196,6 +205,7 @@
                   <button type="button" class="btn btn-xs gl-act gl-act--print" [disabled]="row.busy" (click)="printSaved(row)">Print</button>
                   <button type="button" class="btn btn-xs gl-act gl-act--pdf" [disabled]="row.busy" (click)="downloadPdf(row)">PDF</button>
                   <button type="button" class="btn btn-xs gl-act gl-act--word" [disabled]="row.busy" (click)="downloadWord(row)">Word</button>
+                  <button type="button" class="btn btn-xs gl-act gl-act--del" [disabled]="row.busy" (click)="deleteSaved(row)">Delete</button>
                 </div>
               </td>
             </tr>

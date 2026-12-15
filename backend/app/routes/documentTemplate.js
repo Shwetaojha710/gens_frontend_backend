@@ -12,6 +12,7 @@ const {
   saveGeneratedDocument,
   listGeneratedDocuments,
   getGeneratedDocument,
+  deleteGeneratedDocuments,
 } = require('../controller/tenant/documentTemplate');
 
 router.post('/hr-template-variables', Admin, getVariableCatalog);
@@ -24,5 +25,6 @@ router.post('/hr-template-preview', Admin, previewDocument);
 router.post('/hr-template-save-generated', Admin, saveGeneratedDocument);
 router.post('/hr-template-generated-list', Admin, listGeneratedDocuments);
 router.post('/hr-template-generated-get', Admin, getGeneratedDocument);
+router.post('/hr-template-generated-delete', Admin, deleteGeneratedDocuments);
 
 module.exports = router;

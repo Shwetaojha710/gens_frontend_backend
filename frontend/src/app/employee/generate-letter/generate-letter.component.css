@@ -282,6 +282,13 @@
 .gl-act--word:hover {
   background: #f0fdf4;
 }
+.gl-act--del {
+  color: #b91c1c;
+  border-color: #fca5a5;
+}
+.gl-act--del:hover {
+  background: #fef2f2;
+}
 
 .gl-pager {
   display: flex;
@@ -562,6 +569,18 @@
   background: rgba(248, 113, 113, 0.12) !important;
 }
 
+:host-context(html.dark) .gl-act--del,
+:host-context(html.dark-style) .gl-act--del,
+:host-context([data-bs-theme='dark']) .gl-act--del {
+  color: #fca5a5;
+  border-color: rgba(248, 113, 113, 0.45);
+  background: transparent;
+}
+:host-context(html.dark) .gl-act--del:hover,
+:host-context(html.dark-style) .gl-act--del:hover,
+:host-context([data-bs-theme='dark']) .gl-act--del:hover {
+  background: rgba(248, 113, 113, 0.12);
+}
 :host-context(html.dark) .gl-act--word,
 :host-context(html.dark-style) .gl-act--word,
 :host-context([data-bs-theme='dark']) .gl-act--word {

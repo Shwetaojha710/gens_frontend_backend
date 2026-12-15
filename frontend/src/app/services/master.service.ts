@@ -403,6 +403,10 @@ export class MasterService {
   getHrGenerated(id: string): Observable<any> {
     return this.http.post(`${this.baseUrl}hr-template-generated-get`, { id });
   }
+  deleteHrGenerated(ids: string | string[]): Observable<any> {
+    const list = Array.isArray(ids) ? ids : [ids];
+    return this.http.post(`${this.baseUrl}hr-template-generated-delete`, { ids: list });
+  }
 
   getCompanyLogo(): Observable<any> {
     return this.http.post(`${this.baseUrl}get-company-logo`, {});

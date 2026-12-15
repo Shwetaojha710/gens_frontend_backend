@@ -1899,3 +1899,31 @@ exports.getGeneratedDocument = async (req, res) => {
     return Helper.response(false, error.message, {}, res, 500);
   }
 };
+
+/** Delete one or many generated / assigned letters (tenant-scoped). */
+exports.deleteGeneratedDocuments = async (req, res) => {
+  try {
+    const tenantId = req.users?.tenantId;
+    if (!tenantId) return Helper.response(false, 'Unauthorized', {}, res, 401);
+
+    let ids = req.body?.ids;
+    if (!ids && req.body?.id) ids = [req.body.id];
+    if (!Array.isArray(ids)) ids = [];
+    ids = [...new Set(ids.map((id) => String(id || '').trim()).filter(Boolean))];
+    if (!ids.length) return Helper.response(false, 'id is required', {}, res, 400);
+
+    const deleted = await GeneratedDocument.destroy({
+      where: { tenantId, id: { [Op.in]: ids } },
+    });
+    if (!deleted) return Helper.response(false, 'Document not found', {}, res, 404);
+    return Helper.response(
+      true,
+      deleted === 1 ? 'Letter deleted' : `${deleted} letters deleted`,
+      { deleted },
+      res,
+      200,
+    );
+  } catch (error) {
+    return Helper.response(false, error.message, {}, res, 500);
+  }
+};

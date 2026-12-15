@@ -5,6 +5,7 @@ import { RouterModule } from '@angular/router';
 import { NgSelectModule } from '@ng-select/ng-select';
 import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
 import { Notyf } from 'notyf';
+import Swal from 'sweetalert2';
 import { MasterService } from '../../services/master.service';
 import { EmployeeService } from '../../services/employee.service';
 import { downloadHtmlAsPdf } from '../../shared/utils/html-to-pdf.util';
@@ -488,6 +489,69 @@ export class GenerateLetterComponent implements OnInit, OnDestroy {
     } finally {
       row.busy = false;
     }
+  }
+
+  async deleteSaved(row: GeneratedLetterRow): Promise<void> {
+    if (!row?.id) return;
+    const label = [row.templateName, row.employeeLabel].filter(Boolean).join(' · ') || 'this letter';
+    const ok = await Swal.fire({
+      title: 'Delete letter?',
+      text: label,
+      icon: 'warning',
+      showCancelButton: true,
+      confirmButtonText: 'Delete',
+      confirmButtonColor: '#dc2626',
+    });
+    if (!ok.isConfirmed) return;
+    row.busy = true;
+    this.master.deleteHrGenerated(row.id).subscribe({
+      next: (res: any) => {
+        row.busy = false;
+        if (res?.status) {
+          this.notyf.success(res.message || 'Deleted');
+          this.selectedIds.delete(row.id);
+          this.selectedIds = new Set(this.selectedIds);
+          this.loadGeneratedList();
+        } else {
+          this.notyf.error(res?.message || 'Delete failed');
+        }
+      },
+      error: (err) => {
+        row.busy = false;
+        this.notyf.error(err?.error?.message || 'Delete failed');
+      },
+    });
+  }
+
+  async deleteSelected(): Promise<void> {
+    const ids = [...this.selectedIds];
+    if (!ids.length) return;
+    const ok = await Swal.fire({
+      title: `Delete ${ids.length} letter${ids.length > 1 ? 's' : ''}?`,
+      text: 'This cannot be undone.',
+      icon: 'warning',
+      showCancelButton: true,
+      confirmButtonText: 'Delete',
+      confirmButtonColor: '#dc2626',
+    });
+    if (!ok.isConfirmed) return;
+    this.listLoading = true;
+    this.master.deleteHrGenerated(ids).subscribe({
+      next: (res: any) => {
+        this.listLoading = false;
+        if (res?.status) {
+          this.notyf.success(res.message || 'Deleted');
+          this.clearSelection();
+          this.loadGeneratedList();
+        } else {
+          this.notyf.error(res?.message || 'Delete failed');
+        }
+      },
+      error: (err) => {
+        this.listLoading = false;
+        this.notyf.error(err?.error?.message || 'Delete failed');
+      },
+    });
   }
 
   print(): void {
