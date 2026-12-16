@@ -1300,12 +1300,31 @@
   user-select: none;
 }
 
+:host ::ng-deep .editor-frame .hr-tb-canvas {
+  padding: 0 !important;
+  margin: 0 !important;
+  box-sizing: border-box;
+}
+
+:host ::ng-deep .editor-frame .hr-tb {
+  padding: 0 !important;
+  margin: 0 !important;
+  box-sizing: border-box;
+  height: auto !important;
+}
 :host ::ng-deep .editor-frame .hr-tb-text {
   outline: none;
   cursor: text;
   user-select: text;
   white-space: pre-wrap;
-  min-height: 1em;
+  min-height: 0;
+  padding: 0 !important;
+  margin: 0 !important;
+}
+:host ::ng-deep .editor-frame .hr-tb-text p,
+:host ::ng-deep .editor-frame .hr-tb-text div {
+  margin: 0 !important;
+  padding: 0 !important;
 }
 
 /* Borderless boxes still show a faint guide while editing (not printed) */
@@ -1315,6 +1334,11 @@
 
 :host ::ng-deep .editor-frame .hr-tb:hover {
   outline: 1px dashed #60a5fa;
+}
+:host ::ng-deep .editor-frame .hr-tb.hr-tb--dragging {
+  outline: 2px solid #2563eb;
+  opacity: 0.92;
+  z-index: 5;
 }
 
 /* Selected text box: outline + mini toolbar + resize corner */
@@ -1326,6 +1350,19 @@
   outline-offset: 1px;
   pointer-events: none;
 }
+/* Drag from the blue edge — larger hit target; center open so you can still type */
+.dt-tb-rim {
+  position: absolute;
+  pointer-events: auto;
+  cursor: move;
+  z-index: 1;
+  background: transparent;
+  touch-action: none;
+}
+.dt-tb-rim--t { left: 0; right: 0; top: -10px; height: 18px; }
+.dt-tb-rim--b { left: 0; right: 18px; bottom: -10px; height: 18px; }
+.dt-tb-rim--l { left: -10px; top: 0; bottom: 0; width: 18px; }
+.dt-tb-rim--r { right: -10px; top: 0; bottom: 18px; width: 18px; }
 
 .dt-tb-bar {
   position: absolute;

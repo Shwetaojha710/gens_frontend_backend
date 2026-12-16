@@ -925,15 +925,17 @@
                   [style.width.px]="tbUi.width"
                   [style.height.px]="tbUi.height"
                 >
+                  <!-- Edge rims: drag from any side (center stays free to type) -->
+                  <div class="dt-tb-rim dt-tb-rim--t" title="Drag to move" (pointerdown)="startTbDrag($event, 'move')"></div>
+                  <div class="dt-tb-rim dt-tb-rim--b" title="Drag to move" (pointerdown)="startTbDrag($event, 'move')"></div>
+                  <div class="dt-tb-rim dt-tb-rim--l" title="Drag to move" (pointerdown)="startTbDrag($event, 'move')"></div>
+                  <div class="dt-tb-rim dt-tb-rim--r" title="Drag to move" (pointerdown)="startTbDrag($event, 'move')"></div>
                   <div class="dt-tb-bar" (mousedown)="$event.preventDefault()">
                     <button
                       type="button"
                       class="dt-tb-move"
-                      title="Drag to move the box"
+                      title="Drag to move — drop on another box row to put on the same line"
                       (pointerdown)="startTbDrag($event, 'move')"
-                      (pointermove)="moveTbDrag($event)"
-                      (pointerup)="endTbDrag($event)"
-                      (pointercancel)="endTbDrag($event)"
                     ><i class="fa-solid fa-up-down-left-right"></i> Move</button>
                     <span class="dt-tb-sep"></span>
                     <button type="button" title="Align left" [class.active]="tbAlign === 'left'" (click)="setTbAlign('left')"><i class="fa-solid fa-align-left"></i></button>
@@ -950,9 +952,6 @@
                     class="dt-tb-resize"
                     title="Drag to resize"
                     (pointerdown)="startTbDrag($event, 'resize')"
-                    (pointermove)="moveTbDrag($event)"
-                    (pointerup)="endTbDrag($event)"
-                    (pointercancel)="endTbDrag($event)"
                   ></div>
                 </div>
 

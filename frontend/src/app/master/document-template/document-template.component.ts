@@ -270,24 +270,25 @@ function readTextBoxes(root: ParentNode): TextBoxSpec[] {
 function textBoxHtml(b: TextBoxSpec): string {
   return (
     `<div class="hr-tb" data-border="${b.border ? 1 : 0}" style="position:absolute;left:${b.x}mm;top:${b.y}mm;` +
-    `width:${b.w}mm;min-height:${b.h}mm;box-sizing:border-box;padding:1.5mm 2mm;text-align:${b.align};` +
+    `width:${b.w}mm;min-height:${b.h}mm;box-sizing:border-box;padding:0;margin:0;text-align:${b.align};` +
     `border:${b.border ? '1px solid #000' : 'none'};">` +
-    `<div class="hr-tb-text" contenteditable="true">${cleanTextBoxHtml(b.html) || '<br>'}</div></div>`
+    `<div class="hr-tb-text" contenteditable="true" style="margin:0;padding:0;">${cleanTextBoxHtml(b.html) || '<br>'}</div></div>`
   );
 }
 
 /** Inner HTML of a text-box row: a relative canvas (fixed height) holding absolutely placed boxes. */
-function textBoxRowInnerHtml(boxes: TextBoxSpec[], heightMm?: number): string {
-  const fit = boxes.reduce((m, b) => Math.max(m, b.y + b.h), 0);
-  const h = Math.max(heightMm ?? 0, fit, 6);
+function textBoxRowInnerHtml(boxes: TextBoxSpec[], _heightMm?: number): string {
+  // Always hug boxes — ignore stale oversized canvas height from older saves
+  const fit = boxes.reduce((m, b) => Math.max(m, b.y + Math.max(b.h, 4)), 0);
+  const h = Math.max(fit, 6);
   return (
-    `<div class="hr-tb-canvas" style="position:relative;height:${h}mm;">` +
+    `<div class="hr-tb-canvas" style="position:relative;height:${h}mm;padding:0;margin:0;">` +
     boxes.map(textBoxHtml).join('') +
     `</div>`
   );
 }
 
-const DEFAULT_TEXT_BOX: TextBoxSpec = { x: 0, y: 0, w: 70, h: 10, border: true, align: 'left', html: 'Text box' };
+const DEFAULT_TEXT_BOX: TextBoxSpec = { x: 0, y: 0, w: 70, h: 5, border: true, align: 'left', html: 'Text box' };
 
 /** Ctrl/Cmd+A inside a text box selects only that box (not the whole letter). */
 function selectAllInBox(e: KeyboardEvent): boolean {
@@ -715,6 +716,8 @@ export class DocumentTemplateComponent implements OnInit, OnDestroy {
       clearTimeout(this.previewRefreshTimer);
       this.previewRefreshTimer = null;
     }
+    this.clearTbDragListeners();
+    this.tbDrag = null;
     this.clearAutoPageBreaks(true);
     this.destroyEditor();
     this.revokePreviewUrl();
@@ -1242,7 +1245,12 @@ export class DocumentTemplateComponent implements OnInit, OnDestroy {
     spec: TextBoxSpec;
     pxPerMm: number;
     canvasWmm: number;
+    pointerId: number;
+    sourceCanvas: HTMLElement;
+    sourceRow: HTMLElement;
   } | null = null;
+  private tbDragMoveBound: ((ev: PointerEvent) => void) | null = null;
+  private tbDragEndBound: ((ev: PointerEvent) => void) | null = null;
 
   /**
    * Toolbar "Input Field": a named blank ({{field:Ref No}}) typed in on the Generate HR
@@ -1272,8 +1280,15 @@ export class DocumentTemplateComponent implements OnInit, OnDestroy {
     });
   }
 
-  /** Toolbar "Text Box": insert a movable box on its own row at the cursor. */
+  /**
+   * Toolbar "Text Box": if a box is already selected, add another in the same row
+   * (same line — e.g. Ref No + Date). Otherwise insert a new movable row.
+   */
   insertTextBox(): void {
+    if (this.tbActive?.isConnected && this.tbActive.closest('.hr-tb-canvas')) {
+      this.addTbBox();
+      return;
+    }
     const inner = textBoxRowInnerHtml([DEFAULT_TEXT_BOX]);
     const frame = this.editorFrameEl();
     const before = new Set(Array.from(frame?.querySelectorAll('.hr-tb-row') || []));
@@ -1313,13 +1328,19 @@ export class DocumentTemplateComponent implements OnInit, OnDestroy {
   onFramePointerDown(ev: PointerEvent): void {
     const target = ev.target as HTMLElement | null;
     if (target?.closest('.dt-tb-ui')) return;
-    this.setActiveTb((target?.closest('.hr-tb') as HTMLElement | null) ?? null);
+    const box = (target?.closest('.hr-tb') as HTMLElement | null) ?? null;
+    this.setActiveTb(box);
+    // Alt/Meta + drag on the box itself moves it (same as Move / rim)
+    if (box && (ev.altKey || ev.metaKey) && ev.button === 0) {
+      this.startTbDrag(ev, 'move');
+    }
   }
 
-  /** Typing inside a box: grow its row and keep the outline on the box. */
+  /** Typing inside a box: hug content (no inner gap), refit row, keep outline. */
   onFrameInput(ev: Event): void {
     const box = (ev.target as HTMLElement | null)?.closest?.('.hr-tb') as HTMLElement | null;
     if (!box) return;
+    this.fitTbBoxToContent(box);
     this.fitTextBoxRow(box.closest('.hr-tb-row') as HTMLElement | null);
     this.updateTbUi();
   }
@@ -1334,6 +1355,10 @@ export class DocumentTemplateComponent implements OnInit, OnDestroy {
   }
 
   private setActiveTb(box: HTMLElement | null): void {
+    if (box) {
+      this.fitTbBoxToContent(box);
+      this.fitTextBoxRow(box.closest('.hr-tb-row') as HTMLElement | null);
+    }
     if (box === this.tbActive) {
       this.updateTbUi();
       return;
@@ -1381,22 +1406,79 @@ export class DocumentTemplateComponent implements OnInit, OnDestroy {
     return weight === 'bold' || parseInt(weight, 10) >= 600;
   }
 
-  /** Row height follows its boxes (top + real height), so text never overlaps the next line. */
+  /**
+   * Strip padding/margin and shrink box height so the border hugs the text.
+   * Collapse min-height first — otherwise scrollHeight includes the empty gap.
+   */
+  private fitTbBoxToContent(box: HTMLElement): void {
+    box.style.padding = '0';
+    box.style.margin = '0';
+    box.style.boxSizing = 'border-box';
+    box.style.minHeight = '0';
+    box.style.height = 'auto';
+    const text = box.querySelector<HTMLElement>('.hr-tb-text');
+    if (text) {
+      text.style.padding = '0';
+      text.style.margin = '0';
+      text.style.minHeight = '0';
+      text.querySelectorAll<HTMLElement>('p, div').forEach((el) => {
+        el.style.margin = '0';
+        el.style.padding = '0';
+      });
+    }
+    // Force layout with collapsed size, then measure real text
+    void box.offsetHeight;
+    const pxPerMm = this.mmToPx(1) || 3.7795;
+    const contentPx = Math.max(
+      text?.scrollHeight || 0,
+      text?.offsetHeight || 0,
+      14,
+    );
+    const hMm = Math.max(4, Math.round((contentPx / pxPerMm) * 2) / 2);
+    box.style.minHeight = `${hMm}mm`;
+    box.style.height = 'auto';
+  }
+
+  /** Zero padding + content-fit every text box after load / paste. */
+  private normalizeAllTextBoxes(): void {
+    const frame = this.editorFrameEl();
+    if (!frame) return;
+    frame.querySelectorAll<HTMLElement>('.hr-tb').forEach((box) => this.fitTbBoxToContent(box));
+    frame.querySelectorAll<HTMLElement>('.hr-tb-row').forEach((row) => this.fitTextBoxRow(row));
+    if (this.tbActive?.isConnected) this.updateTbUi();
+  }
+
+  /** Row height follows its boxes tightly (no extra empty strip). */
   private fitTextBoxRow(row: HTMLElement | null): void {
     const canvas = row?.querySelector<HTMLElement>('.hr-tb-canvas');
     if (!canvas) return;
-    const pxPerMm = this.mmToPx(1);
-    const needMm = Array.from(canvas.querySelectorAll<HTMLElement>('.hr-tb')).reduce(
-      (m, el) => Math.max(m, (parseFloat(el.style.top) || 0) + el.offsetHeight / pxPerMm),
-      6,
-    );
-    const h = `${Math.ceil(needMm)}mm`;
-    if (canvas.style.height !== h) canvas.style.height = h;
+    const pxPerMm = this.mmToPx(1) || 3.7795;
+    const boxes = Array.from(canvas.querySelectorAll<HTMLElement>('.hr-tb'));
+    canvas.style.minHeight = '0';
+    canvas.style.padding = '0';
+    canvas.style.margin = '0';
+    if (!boxes.length) {
+      canvas.style.height = '4mm';
+      return;
+    }
+    // Prefer content box bottom (top + fitted height), not stale min-height
+    const needMm = boxes.reduce((m, el) => {
+      const top = parseFloat(el.style.top) || 0;
+      const hMm = Math.max(
+        parseFloat(el.style.minHeight) || 0,
+        el.offsetHeight / pxPerMm,
+      );
+      return Math.max(m, top + hMm);
+    }, 4);
+    const h = `${Math.round(needMm * 2) / 2}mm`;
+    canvas.style.height = h;
   }
 
   /** Box geometry changed: refit the row, move the outline, sync the editor. */
-  private afterTextBoxChange(syncNow = true): void {
-    this.fitTextBoxRow(this.tbActive?.closest('.hr-tb-row') as HTMLElement | null);
+  private afterTextBoxChange(syncNow = true, hugContent = true): void {
+    const row = this.tbActive?.closest('.hr-tb-row') as HTMLElement | null;
+    if (hugContent && this.tbActive) this.fitTbBoxToContent(this.tbActive);
+    this.fitTextBoxRow(row);
     this.updateTbUi();
     if (!syncNow) return;
     if (this.quill && !this.useRichEditor) {
@@ -1411,15 +1493,29 @@ export class DocumentTemplateComponent implements OnInit, OnDestroy {
     if (spec.x != null) box.style.left = `${spec.x}mm`;
     if (spec.y != null) box.style.top = `${spec.y}mm`;
     if (spec.w != null) box.style.width = `${spec.w}mm`;
-    if (spec.h != null) box.style.minHeight = `${spec.h}mm`;
+    if (spec.h != null) {
+      box.style.minHeight = `${spec.h}mm`;
+      box.style.height = 'auto';
+    }
     if (spec.align) box.style.textAlign = spec.align;
     if (spec.border != null) {
       box.setAttribute('data-border', spec.border ? '1' : '0');
       box.style.border = spec.border ? '1px solid #000' : 'none';
     }
+    // No inner gap — content flush to all edges
+    box.style.padding = '0';
+    box.style.margin = '0';
+    const text = box.querySelector<HTMLElement>('.hr-tb-text');
+    if (text) {
+      text.style.padding = '0';
+      text.style.margin = '0';
+    }
   }
 
-  /** Drag the move grip / resize corner; positions snap to 0.5 mm. */
+  /**
+   * Drag move / resize. Move freely in the row; drop onto another text-box row
+   * to put boxes on the same line (e.g. Ref No + Date). Existing print/HTML unchanged.
+   */
   startTbDrag(ev: PointerEvent, mode: 'move' | 'resize'): void {
     const box = this.tbActive;
     const row = box?.closest('.hr-tb-row') as HTMLElement | null;
@@ -1427,44 +1523,150 @@ export class DocumentTemplateComponent implements OnInit, OnDestroy {
     if (!box || !row || !canvas) return;
     ev.preventDefault();
     ev.stopPropagation();
-    (ev.target as HTMLElement).setPointerCapture?.(ev.pointerId);
+    this.clearTbDragListeners();
     const pxPerMm = this.mmToPx(1) || 3.7795;
+    // Live size so move uses current fitted height (not a stale oversized min-height)
+    const spec = readTextBox(box);
+    spec.h = Math.max(4, box.offsetHeight / pxPerMm);
     this.tbDrag = {
       mode,
       startX: ev.clientX,
       startY: ev.clientY,
-      spec: readTextBox(box),
+      spec,
       pxPerMm,
       canvasWmm: canvas.clientWidth / pxPerMm,
+      pointerId: ev.pointerId,
+      sourceCanvas: canvas,
+      sourceRow: row,
     };
+    box.classList.add('hr-tb--dragging');
+    try {
+      (ev.target as HTMLElement | null)?.setPointerCapture?.(ev.pointerId);
+    } catch {
+      /* ignore */
+    }
+    this.tbDragMoveBound = (e: PointerEvent) => this.moveTbDrag(e);
+    this.tbDragEndBound = (e: PointerEvent) => this.endTbDrag(e);
+    window.addEventListener('pointermove', this.tbDragMoveBound, { passive: false });
+    window.addEventListener('pointerup', this.tbDragEndBound);
+    window.addEventListener('pointercancel', this.tbDragEndBound);
   }
 
   moveTbDrag(ev: PointerEvent): void {
     const d = this.tbDrag;
     const box = this.tbActive;
-    if (!d || !box) return;
+    if (!d || !box || ev.pointerId !== d.pointerId) return;
+    ev.preventDefault();
     const dx = (ev.clientX - d.startX) / d.pxPerMm;
     const dy = (ev.clientY - d.startY) / d.pxPerMm;
     const snap = (v: number) => Math.round(v * 2) / 2;
+    const canvas = (box.closest('.hr-tb-canvas') as HTMLElement) || d.sourceCanvas;
+    const canvasWmm = canvas.clientWidth / d.pxPerMm || d.canvasWmm;
     if (d.mode === 'move') {
+      // Free move to edges (x/y ≥ 0); can sit on same line as sibling boxes
       this.applyTbSpec(box, {
-        x: snap(Math.min(Math.max(0, d.canvasWmm - d.spec.w), Math.max(0, d.spec.x + dx))),
+        x: snap(Math.min(Math.max(0, canvasWmm - d.spec.w), Math.max(0, d.spec.x + dx))),
         y: snap(Math.max(0, d.spec.y + dy)),
       });
     } else {
       this.applyTbSpec(box, {
-        w: snap(Math.min(d.canvasWmm - d.spec.x, Math.max(15, d.spec.w + dx))),
+        w: snap(Math.min(canvasWmm - d.spec.x, Math.max(12, d.spec.w + dx))),
         h: snap(Math.max(4, d.spec.h + dy)),
       });
+      // Keep user height while resizing (don't hug until pointer up)
+      box.style.minHeight = `${snap(Math.max(4, d.spec.h + dy))}mm`;
+      box.style.height = 'auto';
     }
-    this.afterTextBoxChange(false);
+    // Lightweight UI follow during drag (avoid full preview sync every pixel)
+    this.fitTextBoxRow(box.closest('.hr-tb-row') as HTMLElement | null);
+    const frame = this.editorFrameEl();
+    if (frame && this.tbUi) {
+      const f = frame.getBoundingClientRect();
+      const b = box.getBoundingClientRect();
+      this.tbUi = { left: b.left - f.left, top: b.top - f.top, width: b.width, height: b.height };
+      this.cdr.detectChanges();
+    }
   }
 
   endTbDrag(ev: PointerEvent): void {
-    if (!this.tbDrag) return;
-    (ev.target as HTMLElement).releasePointerCapture?.(ev.pointerId);
+    const d = this.tbDrag;
+    if (!d || (ev && ev.pointerId !== d.pointerId)) return;
+    const box = this.tbActive;
+    box?.classList.remove('hr-tb--dragging');
+    this.clearTbDragListeners();
     this.tbDrag = null;
-    this.afterTextBoxChange();
+
+    // Drop onto another text-box row → same line (merge into that canvas)
+    if (d.mode === 'move' && box?.isConnected) {
+      this.tryReparentTextBox(box, d, ev.clientX, ev.clientY);
+    }
+    // Resize keeps user height; move hugs text so empty red area disappears
+    this.afterTextBoxChange(true, d.mode === 'move');
+  }
+
+  private clearTbDragListeners(): void {
+    if (this.tbDragMoveBound) {
+      window.removeEventListener('pointermove', this.tbDragMoveBound);
+      this.tbDragMoveBound = null;
+    }
+    if (this.tbDragEndBound) {
+      window.removeEventListener('pointerup', this.tbDragEndBound);
+      window.removeEventListener('pointercancel', this.tbDragEndBound);
+      this.tbDragEndBound = null;
+    }
+  }
+
+  /** If pointer is over a different .hr-tb-canvas, move the box there (same-line layout). */
+  private tryReparentTextBox(
+    box: HTMLElement,
+    d: { pxPerMm: number; sourceCanvas: HTMLElement; sourceRow: HTMLElement; spec: TextBoxSpec },
+    clientX: number,
+    clientY: number,
+  ): void {
+    const ui = document.querySelector('.dt-tb-ui') as HTMLElement | null;
+    const prevUiPe = ui?.style.pointerEvents;
+    const prevBoxPe = box.style.pointerEvents;
+    if (ui) ui.style.pointerEvents = 'none';
+    box.style.pointerEvents = 'none';
+    const under = document.elementFromPoint(clientX, clientY) as HTMLElement | null;
+    if (ui) ui.style.pointerEvents = prevUiPe || '';
+    box.style.pointerEvents = prevBoxPe || '';
+
+    const targetCanvas = under?.closest?.('.hr-tb-canvas') as HTMLElement | null;
+    if (!targetCanvas || targetCanvas === d.sourceCanvas) return;
+
+    const targetRow = targetCanvas.closest('.hr-tb-row') as HTMLElement | null;
+    if (!targetRow || targetRow === d.sourceRow) return;
+
+    const rect = targetCanvas.getBoundingClientRect();
+    const snap = (v: number) => Math.round(v * 2) / 2;
+    const canvasWmm = targetCanvas.clientWidth / d.pxPerMm || d.spec.w;
+    const x = snap(
+      Math.min(Math.max(0, canvasWmm - d.spec.w), Math.max(0, (clientX - rect.left) / d.pxPerMm - d.spec.w / 2)),
+    );
+    const y = snap(Math.max(0, (clientY - rect.top) / d.pxPerMm - d.spec.h / 2));
+
+    targetCanvas.appendChild(box);
+    this.applyTbSpec(box, { x, y });
+    this.fitTextBoxRow(targetRow);
+
+    // Remove empty source row (Quill blot or DOM)
+    if (!d.sourceCanvas.querySelector('.hr-tb')) {
+      if (this.quill && !this.useRichEditor) {
+        const blot = Quill.find(d.sourceRow);
+        if (blot && blot !== this.quill) {
+          const index = this.quill.getIndex(blot as any);
+          this.quill.deleteText(index, 1, 'user');
+        } else {
+          d.sourceRow.remove();
+        }
+      } else {
+        d.sourceRow.remove();
+      }
+    } else {
+      this.fitTextBoxRow(d.sourceRow);
+    }
+    this.setActiveTb(box);
   }
 
   setTbAlign(align: 'left' | 'center' | 'right'): void {
@@ -2346,9 +2548,17 @@ export class DocumentTemplateComponent implements OnInit, OnDestroy {
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
   }
-  [class*="ql-indent"] { padding-left: 0 !important; margin-left: 0 !important; }
-  .page-body p, .page-body div, .page-body h1, .page-body h2, .page-body h3,
-  .page-body h4, .page-body h5, .page-body h6, .page-body span, .page-body li {
+  /* Flush paragraphs only — keep Quill list indent + text-box geometry */
+  .page-body p[class*="ql-indent"],
+  .page-body h1[class*="ql-indent"],
+  .page-body h2[class*="ql-indent"],
+  .page-body h3[class*="ql-indent"] {
+    padding-left: 0 !important;
+    margin-left: 0 !important;
+  }
+  .page-body p, .page-body h1, .page-body h2, .page-body h3,
+  .page-body h4, .page-body h5, .page-body h6, .page-body span, .page-body li,
+  .page-body div:not(.hr-tb):not(.hr-tb-canvas):not(.hr-tb-row):not(.hr-tb-text) {
     margin-left: 0 !important;
     text-indent: 0 !important;
   }
@@ -2358,6 +2568,40 @@ export class DocumentTemplateComponent implements OnInit, OnDestroy {
   }
   .ql-direction-rtl { direction: rtl; text-align: inherit; }
   blockquote { margin: 0; padding: 0; border: 0; }
+  /* Text boxes — match editor (side-by-side Ref / Date / Name) */
+  .page-body .hr-tb-row {
+    display: block !important;
+    position: relative;
+    margin: 0 0 5pt;
+    padding: 0;
+    clear: both;
+  }
+  .page-body .hr-tb-canvas {
+    position: relative !important;
+    width: 100%;
+    box-sizing: border-box;
+    display: block !important;
+  }
+  .page-body .hr-tb {
+    position: absolute !important;
+    box-sizing: border-box !important;
+    z-index: 1;
+    overflow: visible;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+  .page-body .hr-tb-text {
+    white-space: pre-wrap;
+    word-wrap: break-word;
+    overflow-wrap: anywhere;
+    min-height: 1em;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+  .page-body .hr-tb[data-border='0'] {
+    border: none !important;
+    outline: none !important;
+  }
 `;
 
     return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Print Preview</title>
@@ -2486,7 +2730,8 @@ export class DocumentTemplateComponent implements OnInit, OnDestroy {
       margin-left: 0 !important; text-indent: 0 !important;
     }
     .page-body p, .page-body h1, .page-body h2, .page-body h3 { padding-left: 0 !important; }
-    .page-body .hr-tb { padding: 1.5mm 2mm !important; }
+    .page-body .hr-tb { padding: 0 !important; margin: 0 !important; }
+    .page-body .hr-tb-text { padding: 0 !important; margin: 0 !important; }
   }
 </style></head><body spellcheck="false">
 <div class="sheet-wrap" data-hr-root>${pagesHtml}</div>
@@ -4377,6 +4622,10 @@ ${paginatorScriptTag(paginateCfg)}
         this.notyf.error('Document load partially failed — try re-saving the template');
       }
     }
+    // Flush padding + hug text after Quill paints (double rAF = layout ready)
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => this.normalizeAllTextBoxes());
+    });
   }
 
   private destroyEditor(): void {

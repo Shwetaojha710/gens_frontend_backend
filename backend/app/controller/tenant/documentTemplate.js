@@ -1041,18 +1041,22 @@ function normalizeQuillHtmlForPrint(html) {
       .replace(/class=(["'])\s+/gi, 'class=$1');
     return `<${tag}${a}>`;
   });
-  out = out.replace(/style\s*=\s*(["'])(.*?)\1/gi, (_m, q, style) => {
-    let s = String(style)
-      .replace(/margin-left\s*:\s*[^;]+;?/gi, '')
-      .replace(/text-indent\s*:\s*[^;]+;?/gi, '');
-    if (!/list-style/i.test(s)) {
-      s = s.replace(/padding-left\s*:\s*[^;]+;?/gi, '');
-    }
-    s = s
-      .replace(/;;+/g, ';')
-      .replace(/^;|;$/g, '')
-      .trim();
-    return s ? `style=${q}${s}${q}` : '';
+  out = out.replace(/<([a-z][a-z0-9]*)\b([^>]*)>/gi, (full, _tag, attrs) => {
+    if (!/\sstyle\s*=/i.test(attrs)) return full;
+    if (/\bhr-tb/i.test(attrs)) return full;
+    return full.replace(/\sstyle\s*=\s*(["'])(.*?)\1/i, (_m, q, style) => {
+      let s = String(style)
+        .replace(/margin-left\s*:\s*[^;]+;?/gi, '')
+        .replace(/text-indent\s*:\s*[^;]+;?/gi, '');
+      if (!/list-style/i.test(s)) {
+        s = s.replace(/padding-left\s*:\s*[^;]+;?/gi, '');
+      }
+      s = s
+        .replace(/;;+/g, ';')
+        .replace(/^;|;$/g, '')
+        .trim();
+      return s ? ` style=${q}${s}${q}` : '';
+    });
   });
   out = inlineQuillFormatClassesForPrint(out);
   const leadWs = '(?:&nbsp;|\\u00a0|&#160;|\\t| ){1,24}';
@@ -1067,17 +1071,22 @@ function normalizeQuillHtmlForPrint(html) {
   out = out.replace(/<blockquote[^>]*>\s*/gi, '').replace(/\s*<\/blockquote>/gi, '');
 
   // Keep vertical margin/padding (matches editor). Only strip fake left indent + Word pt/px line-height.
-  out = out.replace(/style\s*=\s*(["'])(.*?)\1/gi, (_m, q, style) => {
-    let s = String(style)
-      .replace(/margin-left\s*:\s*[^;]+;?/gi, '')
-      .replace(/padding-left\s*:\s*[^;]+;?/gi, '')
-      .replace(/text-indent\s*:\s*[^;]+;?/gi, '')
-      // Keep unitless line-height from toolbar; drop Word absolute pt/px
-      .replace(/line-height\s*:\s*[\d.]+(?:pt|px)\s*;?/gi, '')
-      .replace(/;;+/g, ';')
-      .replace(/^;|;$/g, '')
-      .trim();
-    return s ? `style=${q}${s}${q}` : '';
+  // Never touch text-box geometry (position/left/top/width/min-height/padding on .hr-tb*).
+  out = out.replace(/<([a-z][a-z0-9]*)\b([^>]*)>/gi, (full, tag, attrs) => {
+    if (!/\sstyle\s*=/i.test(attrs)) return full;
+    if (/\bhr-tb/i.test(attrs)) return full; // hr-tb, hr-tb-canvas, hr-tb-row, hr-tb-text
+    return full.replace(/\sstyle\s*=\s*(["'])(.*?)\1/i, (_m, q, style) => {
+      let s = String(style)
+        .replace(/margin-left\s*:\s*[^;]+;?/gi, '')
+        .replace(/padding-left\s*:\s*[^;]+;?/gi, '')
+        .replace(/text-indent\s*:\s*[^;]+;?/gi, '')
+        // Keep unitless line-height from toolbar; drop Word absolute pt/px
+        .replace(/line-height\s*:\s*[\d.]+(?:pt|px)\s*;?/gi, '')
+        .replace(/;;+/g, ';')
+        .replace(/^;|;$/g, '')
+        .trim();
+      return s ? ` style=${q}${s}${q}` : '';
+    });
   });
 
   out = out.replace(/>([^<]+)</g, (_m, text) => {
@@ -1242,6 +1251,49 @@ function normalizeDefaultFontSize(value) {
 
 function resolvePageDims(pageSize) {
   return PAGE_SIZE_PRESETS[normalizePageSize(pageSize)] || PAGE_SIZE_PRESETS.A4;
+}
+
+/** Text boxes — same absolute layout as the template editor (Ref No + Date on one line, etc.). */
+function textBoxPrintCss() {
+  return `
+      .hr-tb-row {
+        display: block !important;
+        position: relative;
+        margin: 0 0 5pt;
+        padding: 0;
+        clear: both;
+      }
+      .hr-tb-canvas {
+        position: relative !important;
+        width: 100%;
+        box-sizing: border-box;
+        display: block !important;
+      }
+      .hr-tb {
+        position: absolute !important;
+        box-sizing: border-box !important;
+        z-index: 1;
+        overflow: visible;
+        padding: 0 !important;
+        margin: 0 !important;
+      }
+      .hr-tb-text {
+        white-space: pre-wrap;
+        word-wrap: break-word;
+        overflow-wrap: anywhere;
+        min-height: 1em;
+        padding: 0 !important;
+        margin: 0 !important;
+      }
+      .hr-tb-text p, .hr-tb-text div {
+        margin: 0 !important;
+        padding: 0 !important;
+      }
+      .hr-tb[data-border='0'] {
+        border: none !important;
+        outline: none !important;
+      }
+  `;
 }
 
 /** Quill 2 list markers for generated letters: 1,2,3 → a,b,c → i,ii,iii by indent. */
@@ -1607,6 +1659,7 @@ function wrapPreviewHtml({
       ul:not(:has(> li[data-list])), .hr-doc-ul:not(:has(> li[data-list])) { list-style-type: disc; }
       ol:not(:has(> li[data-list])) li, ul:not(:has(> li[data-list])) li { display: list-item; margin: 0; }
       ${quillListMarkerCss('.page-body.ql-editor')}
+      ${textBoxPrintCss()}
       .hr-numbered { margin: 0.35em 0; }
       .ql-align-left, .hr-align-left { text-align: left !important; }
       .ql-align-center, .hr-align-center { text-align: center !important; }
@@ -1894,7 +1947,15 @@ exports.getGeneratedDocument = async (req, res) => {
 
     const row = await GeneratedDocument.findOne({ where: { id, tenantId } });
     if (!row) return Helper.response(false, 'Document not found', {}, res, 404);
-    return Helper.response(true, 'Document fetched', row, res, 200);
+    const plain = row.toJSON ? row.toJSON() : { ...row.dataValues };
+    // Older saves may lack text-box CSS — inject so View/Print match the template editor
+    if (plain.filledHtml && /hr-tb/i.test(plain.filledHtml) && !/hr-tb-canvas\s*\{/i.test(plain.filledHtml)) {
+      plain.filledHtml = String(plain.filledHtml).replace(
+        /<\/style>/i,
+        `${textBoxPrintCss()}${quillListMarkerCss('.page-body.ql-editor')}</style>`,
+      );
+    }
+    return Helper.response(true, 'Document fetched', plain, res, 200);
   } catch (error) {
     return Helper.response(false, error.message, {}, res, 500);
   }
