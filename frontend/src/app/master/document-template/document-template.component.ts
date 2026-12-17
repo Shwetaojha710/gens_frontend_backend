@@ -56,6 +56,20 @@ interface AnnexureHead {
 /** Active master heads, loaded once by the component; every annexure block renders from it. */
 let annexureHeads: AnnexureHead[] = [];
 
+/** Variable key for a salary component → sal_basic, sal_hra, … (must match backend). */
+function salarySlug(name: string): string {
+  const slug = String(name || '')
+    .toLowerCase()
+    .replace(/&/g, ' and ')
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_|_$/g, '')
+    .replace(/_+/g, '_')
+    .slice(0, 48);
+  return slug || 'component';
+}
+
+type AnnexureSlotValue = boolean | { mode?: 'table' | 'custom'; html?: string };
+
 /**
  * Editor preview of the Annexure "A" table: same rows and layout the server prints
  * (salary heads from the master), with 00,000 where each employee's amounts go.
@@ -96,6 +110,53 @@ function annexurePreviewTableHtml(heads: AnnexureHead[]): string {
 }
 
 /**
+ * Editable annexure table: same layout, but amount cells use {{sal_*}} / summary variables
+ * so HR can add/remove rows and the generate step fills amounts per employee.
+ */
+function annexureEditableTableHtml(heads: AnnexureHead[]): string {
+  const esc = (v: string) => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const td = 'border:1px solid #000;padding:2px 6px;';
+  const amt = (annualKey: string, monthlyKey: string, bold = false) => {
+    const w = bold ? 'font-weight:bold;' : '';
+    return (
+      `<td style="${td}text-align:right;${w}">{{${annualKey}}}</td>` +
+      `<td style="${td}text-align:right;${w}">{{${monthlyKey}}}</td>`
+    );
+  };
+  const line = (label: string, annualKey: string, monthlyKey: string, bold = false) =>
+    `<tr><td style="${td}">${label}</td>${amt(annualKey, monthlyKey, bold)}</tr>`;
+  const contribution = (name: string) =>
+    /\b(pf|esi|esic|provident)\b/i.test(name) && !/contribution/i.test(name) ? `${esc(name)} Contribution` : esc(name);
+  const earnings = heads.filter((h) => h.type === 'payable');
+  const benefits = heads.filter((h) => h.type !== 'payable');
+  const componentLine = (h: AnnexureHead, label: string) => {
+    const slug = salarySlug(h.name);
+    return line(label, `sal_${slug}_annual`, `sal_${slug}`);
+  };
+  const rows = heads.length
+    ? line('<b>Gross Remuneration</b>', 'gross_annual', 'gross_salary', true) +
+      earnings.map((h) => componentLine(h, esc(h.name))).join('') +
+      (benefits.length
+        ? `<tr><td style="${td}"><b>Parts of Benefits</b></td><td style="${td}"></td><td style="${td}"></td></tr>` +
+          benefits.map((h) => componentLine(h, contribution(h.name))).join('')
+        : '') +
+      line('<b>In Hand Remuneration</b>', 'in_hand', 'in_hand_monthly', true) +
+      line('<b>Total Cost to the Company (Annual)</b>', 'annual_ctc', 'monthly_ctc', true) +
+      `<tr><td colspan="3" style="${td}"><b>Annual Cost to Company (In Words) – {{ctc_in_words}}</b></td></tr>`
+    : `<tr><td colspan="3" style="${td}text-align:center;color:#64748b;">` +
+      'Add rows or insert salary variables from the panel…</td></tr>';
+  return (
+    '<table class="hr-doc-table hr-doc-table-bordered" border="1" cellpadding="0" cellspacing="0" ' +
+    'style="width:100%;border-collapse:collapse;">' +
+    `<tr><th style="${td}text-align:center;">Particulars</th>` +
+    `<th style="${td}text-align:center;width:18%;">Annual<br>Remuneration</th>` +
+    `<th style="${td}text-align:center;width:18%;">Monthly<br>Remuneration</th></tr>` +
+    rows +
+    '</table>'
+  );
+}
+
+/**
  * Look of the annexure block in the editor and the print preview. Only an outline and a
  * floating label are added (no extra height), so editor page breaks match the real letter.
  */
@@ -110,28 +171,180 @@ const ANNEXURE_SLOT_CSS = (sel: string): string => `
     content: 'Salary table \\2014  filled for each employee';
     position: absolute; top: -9px; right: 6px; z-index: 1; padding: 0 5px;
     background: #ccfbf1; color: #0f766e; border-radius: 3px; font: 600 10px/16px Arial, sans-serif;
+  }
+  ${sel}.hr-annexure-slot--custom {
+    outline-color: #2563eb;
+  }
+  ${sel}.hr-annexure-slot--custom::before {
+    content: 'Click any cell to edit \\2014  labels, amounts, variables';
+    background: #dbeafe; color: #1d4ed8;
+  }
+  ${sel}.hr-annexure-slot--custom td.hr-annexure-cell,
+  ${sel}.hr-annexure-slot--custom th.hr-annexure-cell {
+    user-select: text; cursor: text; outline: none;
+    min-height: 1.2em;
+  }
+  ${sel}.hr-annexure-slot--custom td.hr-annexure-cell:hover,
+  ${sel}.hr-annexure-slot--custom th.hr-annexure-cell:hover {
+    background: #eff6ff;
+  }
+  ${sel}.hr-annexure-slot--custom td.hr-annexure-cell:focus,
+  ${sel}.hr-annexure-slot--custom th.hr-annexure-cell:focus {
+    background: #dbeafe;
+    box-shadow: inset 0 0 0 2px #3b82f6;
   }`;
 
+/** Mark every table cell as a nested editable area (Quill embed stays contenteditable=false). */
+function prepareAnnexureCellsForEdit(node: HTMLElement, editable: boolean): void {
+  node.querySelectorAll<HTMLElement>('td, th').forEach((cell) => {
+    if (editable) {
+      cell.setAttribute('contenteditable', 'true');
+      cell.classList.add('hr-annexure-cell');
+      cell.setAttribute('spellcheck', 'false');
+    } else {
+      cell.removeAttribute('contenteditable');
+      cell.classList.remove('hr-annexure-cell');
+    }
+  });
+}
+
+/** Active annexure cell under the caret / selection, if any. */
+function annexureCellFromSelection(): HTMLElement | null {
+  const sel = window.getSelection();
+  const node = sel?.anchorNode || null;
+  const el = node?.nodeType === Node.ELEMENT_NODE ? (node as HTMLElement) : node?.parentElement;
+  return (el?.closest?.('.hr-annexure-cell') as HTMLElement | null) || null;
+}
+
 /**
- * Quill embed marking where the salary annexure table prints. In the editor it shows the
- * table with the master's salary heads; the server swaps the whole block for the
- * employee's filled table (data-annexure="table" = table only, headings are normal text).
+ * Wire nested cell editing so Quill does not steal keystrokes / clicks inside the table.
+ * Same pattern as TextBoxBlot: outer blot locked, inner cells contenteditable.
+ */
+function bindAnnexureSlotEditing(node: HTMLElement): void {
+  if ((node as any).__hrAnnexureBound) return;
+  (node as any).__hrAnnexureBound = true;
+
+  const inCell = (e: Event) =>
+    !!(e.target as HTMLElement | null)?.closest?.('.hr-annexure-cell') &&
+    node.getAttribute('data-annexure') === 'custom';
+
+  [
+    'keydown',
+    'keypress',
+    'keyup',
+    'beforeinput',
+    'input',
+    'copy',
+    'cut',
+    'drop',
+    'compositionstart',
+    'compositionupdate',
+    'compositionend',
+    'mousedown',
+    'mouseup',
+    'click',
+    'pointerdown',
+    'touchstart',
+  ].forEach((type) =>
+    node.addEventListener(
+      type,
+      (e) => {
+        if (!inCell(e)) return;
+        e.stopPropagation();
+      },
+      true,
+    ),
+  );
+
+  node.addEventListener(
+    'keydown',
+    (e) => {
+      if (!inCell(e)) return;
+      const ke = e as KeyboardEvent;
+      // Ctrl/Cmd+A selects only this cell
+      if ((ke.ctrlKey || ke.metaKey) && ke.key.toLowerCase() === 'a') {
+        ke.preventDefault();
+        const cell = (ke.target as HTMLElement | null)?.closest?.('.hr-annexure-cell');
+        if (!cell) return;
+        const range = document.createRange();
+        range.selectNodeContents(cell);
+        const sel = window.getSelection();
+        sel?.removeAllRanges();
+        sel?.addRange(range);
+      }
+    },
+    true,
+  );
+
+  node.addEventListener(
+    'paste',
+    (e) => {
+      if (!inCell(e)) return;
+      e.stopPropagation();
+      pastePlainTextIntoBox(e as ClipboardEvent);
+    },
+    true,
+  );
+
+  // Keep Quill HTML in sync when the user finishes editing a cell
+  node.addEventListener(
+    'focusout',
+    (e) => {
+      if (!inCell(e) && !(e.target as HTMLElement | null)?.closest?.('.hr-annexure-slot--custom')) return;
+      const root = node.closest('.ql-editor') || node.closest('[contenteditable="true"]');
+      if (!root) return;
+      // Defer so Angular / Quill can read the updated DOM
+      setTimeout(() => {
+        const ev = new Event('hr-annexure-edited', { bubbles: true });
+        node.dispatchEvent(ev);
+      }, 0);
+    },
+    true,
+  );
+}
+
+/**
+ * Quill embed marking where the salary annexure table prints.
+ * - data-annexure="table": locked preview; server replaces with the employee's filled table.
+ * - data-annexure="custom": each cell is editable; server keeps the HTML and fills {{vars}}.
  */
 class AnnexureSlotBlot extends BlockEmbed {
   static blotName = 'annexure';
   static tagName = 'div';
   static className = 'hr-annexure-slot';
 
-  static create(): HTMLElement {
+  static create(value: AnnexureSlotValue = true): HTMLElement {
     const node = super.create() as HTMLElement;
+    const mode =
+      typeof value === 'object' && value?.mode === 'custom'
+        ? 'custom'
+        : 'table';
+    const html =
+      typeof value === 'object' && value?.html
+        ? String(value.html)
+        : mode === 'custom'
+          ? annexureEditableTableHtml(annexureHeads)
+          : annexurePreviewTableHtml(annexureHeads);
+    // Outer blot always locked for Quill; cells unlock in custom mode
     node.setAttribute('contenteditable', 'false');
-    node.setAttribute('data-annexure', 'table');
-    node.innerHTML = annexurePreviewTableHtml(annexureHeads);
+    node.setAttribute('data-annexure', mode);
+    if (mode === 'custom') {
+      node.classList.add('hr-annexure-slot--custom');
+    } else {
+      node.classList.remove('hr-annexure-slot--custom');
+    }
+    node.innerHTML = html;
+    prepareAnnexureCellsForEdit(node, mode === 'custom');
+    bindAnnexureSlotEditing(node);
     return node;
   }
 
-  static value(): boolean {
-    return true;
+  static value(node: HTMLElement): { mode: 'table' | 'custom'; html: string } {
+    const mode = node.getAttribute('data-annexure') === 'custom' ? 'custom' : 'table';
+    // Persist without contenteditable attrs so reload is clean
+    const clone = node.cloneNode(true) as HTMLElement;
+    clone.querySelectorAll('[contenteditable]').forEach((el) => el.removeAttribute('contenteditable'));
+    return { mode, html: clone.innerHTML };
   }
 }
 
@@ -3271,12 +3484,13 @@ ${paginatorScriptTag(paginateCfg)}
               label: 'Shift Timing (e.g. 9:00 AM to 6:30 PM, Monday to Saturday)',
             });
           }
-          // Keep every group the server sends (employee, personal, contact, guarantor, salary, company…)
+          // Keep every group the server sends (employee, salary, personal, contact, guarantor, company…)
           const catalog: any = { employee: emp };
           Object.keys(res.data).forEach((g) => {
             if (g !== 'employee' && Array.isArray(res.data[g])) catalog[g] = res.data[g];
           });
           this.catalog = catalog;
+          this.mergeSalaryComponentVariables();
         }
       },
       error: () => {},
@@ -3557,15 +3771,30 @@ ${paginatorScriptTag(paginateCfg)}
 
   private static readonly VAR_GROUP_LABELS: Record<string, string> = {
     employee: 'Employee / Job',
+    salary: 'Salary',
     personal: 'Personal',
     contact: 'Contact & Address',
     guarantor: 'Guarantor',
-    salary: 'Salary',
     company: 'Company',
   };
 
+  /** Preferred order so Salary appears near the top of Insert Variable. */
+  private static readonly VAR_GROUP_ORDER = [
+    'employee',
+    'salary',
+    'personal',
+    'contact',
+    'guarantor',
+    'company',
+  ];
+
   get variableGroups(): string[] {
-    return Object.keys(this.catalog || {}).filter((g) => Array.isArray(this.catalog[g]));
+    const keys = Object.keys(this.catalog || {}).filter((g) => Array.isArray(this.catalog[g]));
+    const rank = (g: string) => {
+      const i = DocumentTemplateComponent.VAR_GROUP_ORDER.indexOf(g);
+      return i === -1 ? 100 : i;
+    };
+    return keys.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
   }
 
   varGroupLabel(group: string): string {
@@ -4034,6 +4263,17 @@ ${paginatorScriptTag(paginateCfg)}
     this.quill.on('selection-change', (range: any) => {
       if (range) this.syncFontUiFromSelection();
     });
+    // Nested annexure cell edits do not fire Quill text-change — sync manually
+    this.quill.root.addEventListener('hr-annexure-edited', () => this.syncAnnexureSlotToForm());
+    this.quill.root.addEventListener(
+      'input',
+      (e) => {
+        if ((e.target as HTMLElement | null)?.closest?.('.hr-annexure-cell')) {
+          this.syncAnnexureSlotToForm();
+        }
+      },
+      true,
+    );
   }
 
   /** Move Quill's .ql-toolbar into the sticky header slot above .a4-stage. */
@@ -4322,7 +4562,10 @@ ${paginatorScriptTag(paginateCfg)}
             return new Delta().insert({ pagebreak: true });
           }
           if (node?.classList?.contains('hr-annexure-slot')) {
-            return new Delta().insert({ annexure: true });
+            const mode = node.getAttribute('data-annexure') === 'custom' ? 'custom' : 'table';
+            return new Delta().insert({
+              annexure: { mode, html: node.innerHTML },
+            });
           }
           if (node?.classList?.contains('ql-spacer') || node?.getAttribute?.('data-vspace')) {
             const em =
@@ -5127,20 +5370,169 @@ ${paginatorScriptTag(paginateCfg)}
             return true;
           })
           .map((r) => ({ name: String(r.component_name).trim(), type: String(r.component_type || 'payable') }));
+        this.mergeSalaryComponentVariables();
         this.refreshAnnexurePreviews();
       },
       error: () => {},
     });
   }
 
-  /** Re-draw annexure tables already in the editor with the latest master heads. */
+  /**
+   * Ensure Insert Variable → Salary includes one monthly + annual chip per master head,
+   * even if the catalog API has not returned yet.
+   */
+  private mergeSalaryComponentVariables(): void {
+    const list: { key: string; label: string }[] = Array.isArray(this.catalog?.salary)
+      ? [...this.catalog.salary]
+      : [];
+    const keys = new Set(list.map((v) => v.key));
+    const ensure = (key: string, label: string) => {
+      if (keys.has(key)) return;
+      keys.add(key);
+      list.push({ key, label });
+    };
+    ensure('gross_annual', 'Gross Remuneration (annual)');
+    ensure('in_hand', 'In Hand Remuneration (annual)');
+    ensure('in_hand_monthly', 'In Hand Remuneration (monthly)');
+    ensure('salary_annexure_table', 'Salary Annexure table only (auto)');
+    for (const h of annexureHeads) {
+      const slug = salarySlug(h.name);
+      ensure(`sal_${slug}`, `${h.name} (monthly)`);
+      ensure(`sal_${slug}_annual`, `${h.name} (annual)`);
+    }
+    this.catalog = { ...this.catalog, salary: list };
+    this.cdr.detectChanges();
+  }
+
+  /** Re-draw auto annexure tables only (never overwrite a custom / editable table). */
   private refreshAnnexurePreviews(): void {
-    const slots = this.annexureSlots();
+    const slots = this.annexureSlots().filter((s) => s.getAttribute('data-annexure') !== 'custom');
     if (!slots.length) return;
     const html = annexurePreviewTableHtml(annexureHeads);
     slots.forEach((slot) => (slot.innerHTML = html));
     if (this.quill) this.form.bodyHtml = this.quill.root.innerHTML;
     this.refreshPrintPreview(false);
+  }
+
+  /** True when the salary annexure in the letter is in editable (custom) mode. */
+  isAnnexureEditable(): boolean {
+    return this.annexureSlots().some((s) => s.getAttribute('data-annexure') === 'custom');
+  }
+
+  private syncAnnexureSlotToForm(): void {
+    if (this.quill) this.form.bodyHtml = this.quill.root.innerHTML;
+    else {
+      const el = this.getRichEl();
+      if (el) this.form.bodyHtml = el.innerHTML;
+    }
+    this.refreshPrintPreview(false);
+  }
+
+  /**
+   * Unlock the locked auto table so HR can click any cell and edit labels / variables.
+   * Amount cells use {{sal_*}} variables filled per employee on generate.
+   */
+  makeAnnexureEditable(): void {
+    if (!this.quill && !this.useRichEditor) return;
+    if (!this.hasAnnexureSlot()) {
+      this.form.includeSalaryAnnexure = true;
+      this.onSalaryAnnexureToggle(true);
+    }
+    const slots = this.annexureSlots();
+    if (!slots.length) {
+      this.notyf.error('Could not find the salary annexure in the letter');
+      return;
+    }
+    slots.forEach((slot) => {
+      slot.setAttribute('data-annexure', 'custom');
+      slot.setAttribute('contenteditable', 'false');
+      slot.classList.add('hr-annexure-slot--custom');
+      // Only replace locked preview; keep an already-custom table as-is
+      if (!slot.querySelector('table') || !/\{\{\s*(sal_|gross_|in_hand|annual_ctc|monthly_ctc|ctc_in_words)/.test(slot.innerHTML)) {
+        slot.innerHTML = annexureEditableTableHtml(annexureHeads);
+      }
+      prepareAnnexureCellsForEdit(slot, true);
+      bindAnnexureSlotEditing(slot);
+    });
+    this.mergeSalaryComponentVariables();
+    this.syncAnnexureSlotToForm();
+    // Focus first particulars cell so typing works immediately
+    const first = slots[0]?.querySelector<HTMLElement>('td.hr-annexure-cell, th.hr-annexure-cell');
+    first?.focus();
+    this.notyf.success('Click any cell to edit. Type freely — labels, amounts, or {{variables}}.');
+  }
+
+  /** Restore the auto-filled annexure (server builds the table from the employee's salary). */
+  resetAnnexureToAuto(): void {
+    const slots = this.annexureSlots();
+    if (!slots.length) return;
+    slots.forEach((slot) => {
+      slot.setAttribute('data-annexure', 'table');
+      slot.setAttribute('contenteditable', 'false');
+      slot.classList.remove('hr-annexure-slot--custom');
+      slot.innerHTML = annexurePreviewTableHtml(annexureHeads);
+      prepareAnnexureCellsForEdit(slot, false);
+    });
+    this.syncAnnexureSlotToForm();
+    this.notyf.success('Salary annexure reset to auto-fill for each employee');
+  }
+
+  /** Insert a blank component row above the totals in the editable salary table. */
+  annexureAddComponentRow(): void {
+    const slot = this.annexureSlots().find((s) => s.getAttribute('data-annexure') === 'custom');
+    if (!slot) {
+      this.makeAnnexureEditable();
+    }
+    const target = this.annexureSlots().find((s) => s.getAttribute('data-annexure') === 'custom');
+    const table = target?.querySelector('table');
+    if (!table || !target) {
+      this.notyf.error('Open Edit salary table first');
+      return;
+    }
+    const name = window.prompt('Component name (must match Salary Components master)?', 'New Component');
+    if (name == null) return;
+    const label = String(name).trim() || 'New Component';
+    const slug = salarySlug(label);
+    const td = 'border:1px solid #000;padding:2px 6px;';
+    const esc = (v: string) => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const tr = document.createElement('tr');
+    tr.innerHTML =
+      `<td style="${td}">${esc(label)}</td>` +
+      `<td style="${td}text-align:right;">{{sal_${slug}_annual}}</td>` +
+      `<td style="${td}text-align:right;">{{sal_${slug}}}</td>`;
+    const rows = Array.from(table.querySelectorAll('tr'));
+    const totals = rows.find((r) => /in hand|total cost|in words|parts of benefits/i.test(r.textContent || ''));
+    if (totals) table.insertBefore(tr, totals);
+    else table.appendChild(tr);
+    prepareAnnexureCellsForEdit(target, true);
+    this.mergeSalaryComponentVariables();
+    this.syncAnnexureSlotToForm();
+    tr.querySelector<HTMLElement>('td')?.focus();
+  }
+
+  /** Remove the last non-header component row from the editable salary table. */
+  annexureRemoveLastComponentRow(): void {
+    const slot = this.annexureSlots().find((s) => s.getAttribute('data-annexure') === 'custom');
+    const table = slot?.querySelector('table');
+    if (!table) {
+      this.notyf.error('Edit the salary table first');
+      return;
+    }
+    const rows = Array.from(table.querySelectorAll('tr'));
+    // Skip header (0). Prefer removing a normal component row (not Gross / In Hand / Total / Words / Parts).
+    const removable = [...rows].reverse().find((r) => {
+      if (rows.indexOf(r) === 0) return false;
+      const t = (r.textContent || '').replace(/\s+/g, ' ').trim();
+      return !/^(gross remuneration|parts of benefits|in hand remuneration|total cost|annual cost to company)/i.test(
+        t,
+      );
+    });
+    if (!removable) {
+      this.notyf.error('No component row left to remove');
+      return;
+    }
+    removable.remove();
+    this.syncAnnexureSlotToForm();
   }
 
   /** Salary annexure table blocks currently in the editor. */
@@ -5291,6 +5683,27 @@ ${paginatorScriptTag(paginateCfg)}
       return;
     }
     const token = `{{${key}}}`;
+    // If caret is inside an editable salary-annexure cell, insert there (not into Quill)
+    const cell = annexureCellFromSelection();
+    if (cell) {
+      cell.focus();
+      const ok = document.execCommand('insertText', false, token);
+      if (!ok) {
+        const sel = window.getSelection();
+        if (sel?.rangeCount) {
+          const range = sel.getRangeAt(0);
+          range.deleteContents();
+          range.insertNode(document.createTextNode(token));
+          range.collapse(false);
+          sel.removeAllRanges();
+          sel.addRange(range);
+        } else {
+          cell.appendChild(document.createTextNode(token));
+        }
+      }
+      this.syncAnnexureSlotToForm();
+      return;
+    }
     // Insert as bold so filled letter values stay emphasized
     if (this.useRichEditor) {
       const el = this.getRichEl();

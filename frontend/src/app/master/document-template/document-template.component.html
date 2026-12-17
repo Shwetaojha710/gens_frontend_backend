@@ -58,10 +58,22 @@
                 </label>
                 <ng-container *ngIf="form.includeSalaryAnnexure">
                   <div class="small text-muted mt-1">
-                    The green dashed box in the letter shows where the salary table prints. To move it,
-                    click in the letter where it should go, then:
+                    Click <b>Edit salary table</b>, then click any cell to type —
+                    change labels, delete text, or paste <b>Salary</b> variables.
+                    Use + / − for whole rows.
                   </div>
                   <div class="d-flex flex-wrap gap-1 mt-1">
+                    <button type="button" class="btn btn-sm btn-outline-primary" (mousedown)="$event.preventDefault()"
+                      (click)="makeAnnexureEditable()">Edit salary table</button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" (mousedown)="$event.preventDefault()"
+                      *ngIf="isAnnexureEditable()"
+                      (click)="annexureAddComponentRow()">+ Component row</button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" (mousedown)="$event.preventDefault()"
+                      *ngIf="isAnnexureEditable()"
+                      (click)="annexureRemoveLastComponentRow()">− Component row</button>
+                    <button type="button" class="btn btn-sm btn-outline-warning" (mousedown)="$event.preventDefault()"
+                      *ngIf="isAnnexureEditable()"
+                      (click)="resetAnnexureToAuto()">Reset to auto</button>
                     <button type="button" class="btn btn-sm btn-outline-success" (mousedown)="$event.preventDefault()"
                       (click)="placeAnnexureAtCursor(false)">Place at cursor</button>
                     <button type="button" class="btn btn-sm btn-outline-success" (mousedown)="$event.preventDefault()"
@@ -443,11 +455,15 @@
               <!-- Variables -->
               <div class="dt-panel-section">
                 <div class="dt-panel-title">Insert variable</div>
-                <small class="text-muted d-block mb-1">Click to insert at the cursor. Filled from the employee's joining form.</small>
+                <small class="text-muted d-block mb-1">
+                  Click to insert at the cursor. Employee fields come from the joining form;
+                  <b>Salary</b> amounts come from the employee's salary setup
+                  (search e.g. <code>sal_</code>, basic, ctc, hra).
+                </small>
                 <input
                   type="search"
                   class="form-control form-control-sm mb-2"
-                  placeholder="Search variables… e.g. phone, address"
+                  placeholder="Search variables… e.g. sal_, basic, hra, phone"
                   [(ngModel)]="varFilter"
                 />
                 <div class="var-groups">

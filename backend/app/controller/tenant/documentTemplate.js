@@ -176,6 +176,23 @@ const pickAmount = (items, keys) => {
   return found ? Number(found.amount) || 0 : 0;
 };
 
+/** Stable variable key for a salary component name → sal_basic, sal_hra, … */
+function salarySlug(name) {
+  const slug = String(name || '')
+    .toLowerCase()
+    .replace(/&/g, ' and ')
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_|_$/g, '')
+    .replace(/_+/g, '_')
+    .slice(0, 48);
+  return slug || 'component';
+}
+
+function moneyOrBlank(n) {
+  const num = Number(n || 0);
+  return num ? fmtMoney(num) : BLANK;
+}
+
 /**
  * Active salary setup of an employee, read like getActiveSalaryComponents (salary.js):
  * earnings = basics + allowances, benefits = deductions except plain "deduction" rows.
@@ -326,7 +343,54 @@ function salaryAnnexureHtml(structure, letterDate, tableOnly = false) {
   );
 }
 
-exports.getVariableCatalog = async (_req, res) => {
+exports.getVariableCatalog = async (req, res) => {
+  const tenantId = req.users?.tenantId;
+  const branchId = req.users?.branchId || null;
+
+  const salary = [
+    { key: 'basic_salary', label: 'Basic Salary (monthly)' },
+    { key: 'hra', label: 'HRA (monthly)' },
+    { key: 'special_allowance', label: 'Special / Misc Allowance (monthly)' },
+    { key: 'gross_salary', label: 'Gross Remuneration (monthly)' },
+    { key: 'gross_annual', label: 'Gross Remuneration (annual)' },
+    { key: 'in_hand', label: 'In Hand Remuneration (annual)' },
+    { key: 'in_hand_monthly', label: 'In Hand Remuneration (monthly)' },
+    { key: 'monthly_ctc', label: 'Monthly CTC' },
+    { key: 'annual_ctc', label: 'Annual CTC' },
+    { key: 'employee_pf', label: 'Employee PF (monthly)' },
+    { key: 'employer_pf', label: 'Employer PF (monthly)' },
+    { key: 'ctc_in_words', label: 'Annual CTC in Words' },
+    { key: 'salary_table', label: 'Salary Table (HTML)' },
+    { key: 'salary_annexure', label: 'Salary Annexure — auto table (place where it should print)' },
+    { key: 'salary_annexure_table', label: 'Salary Annexure table only (auto)' },
+  ];
+
+  // One monthly + annual chip per Salary Components master head (tenant)
+  if (tenantId) {
+    try {
+      const masters = await MasterComponents.findAll({
+        where: {
+          tenantId,
+          status: 'active',
+          ...(branchId ? { [Op.or]: [{ branchId }, { branchId: null }] } : {}),
+        },
+        order: [['createdAt', 'ASC']],
+        raw: true,
+      });
+      const seen = new Set();
+      for (const m of masters || []) {
+        const name = String(m.component_name || '').trim();
+        const slug = salarySlug(name);
+        if (!name || seen.has(slug)) continue;
+        seen.add(slug);
+        salary.push(
+          { key: `sal_${slug}`, label: `${name} (monthly)` },
+          { key: `sal_${slug}_annual`, label: `${name} (annual)` },
+        );
+      }
+    } catch (_) {}
+  }
+
   const catalog = {
     employee: [
       { key: 'employee_name', label: 'Employee Name (first + last)' },
@@ -348,6 +412,7 @@ exports.getVariableCatalog = async (_req, res) => {
         label: 'Shift Timing (e.g. 9:00 AM to 6:30 PM, Monday to Saturday)',
       },
     ],
+    salary,
     personal: [
       { key: 'gender', label: 'Gender' },
       { key: 'gender_title', label: 'Mr. / Ms.' },
@@ -378,19 +443,6 @@ exports.getVariableCatalog = async (_req, res) => {
       { key: 'guarantor_age', label: 'Guarantor Age' },
       { key: 'guarantor_relation', label: 'Guarantor Relation' },
       { key: 'guarantor_address', label: 'Guarantor Address' },
-    ],
-    salary: [
-      { key: 'basic_salary', label: 'Basic Salary (monthly)' },
-      { key: 'hra', label: 'HRA' },
-      { key: 'special_allowance', label: 'Special / Misc Allowance' },
-      { key: 'gross_salary', label: 'Gross (monthly)' },
-      { key: 'monthly_ctc', label: 'Monthly CTC' },
-      { key: 'annual_ctc', label: 'Annual CTC' },
-      { key: 'employee_pf', label: 'Employee PF' },
-      { key: 'employer_pf', label: 'Employer PF' },
-      { key: 'salary_table', label: 'Salary Table (HTML)' },
-      { key: 'ctc_in_words', label: 'Annual CTC in Words' },
-      { key: 'salary_annexure', label: 'Salary Annexure (place it where it should print)' },
     ],
     company: [
       { key: 'company_name', label: 'Company Name' },
@@ -755,7 +807,14 @@ async function buildVariableMap(tenantId, employeeId, hrName, issueDate) {
   const empPf = pickAmount([...salaryItems, ...deductionItems], ['employee pf', 'pf employee', 'epf']);
   const erPf = pickAmount([...salaryItems, ...deductionItems], ['employer pf', 'pf employer']);
   const monthlyCtc = annualCtc ? Math.round(annualCtc / 12) : salaryItems.reduce((s, i) => s + (i.amount || 0), 0);
+  // Legacy gross chip = Basic + HRA + Special (kept for older templates)
   const gross = basic + hra + special;
+  // Annexure-style totals from the full structure
+  const grossAnnual = structure.earnings.reduce((s, r) => s + (Number(r.annual) || 0), 0);
+  const benefitDeduct = structure.deductions
+    .filter((r) => r.reducesInHand)
+    .reduce((s, r) => s + (Number(r.annual) || 0), 0);
+  const inHandAnnual = Math.max(0, grossAnnual - benefitDeduct);
 
   const salaryTableRows = salaryItems
     .filter((i) => i.amount > 0)
@@ -770,6 +829,18 @@ async function buildVariableMap(tenantId, employeeId, hrName, issueDate) {
         ${salaryTableRows}
       </table>`
     : BLANK;
+
+  // Per-component chips for editable annexure tables: {{sal_basic}}, {{sal_basic_annual}}, …
+  const salVars = {};
+  const pushSal = (name, annual) => {
+    const slug = salarySlug(name);
+    if (!slug) return;
+    const a = Number(annual) || 0;
+    salVars[`sal_${slug}`] = moneyOrBlank(toMonthly(a));
+    salVars[`sal_${slug}_annual`] = moneyOrBlank(a);
+  };
+  structure.earnings.forEach((r) => pushSal(r.name, r.annual));
+  structure.deductions.forEach((r) => pushSal(r.name, r.annual));
 
   return {
     employee_name: `${emp.firstName || ''} ${emp.lastName || ''}`.trim() || BLANK,
@@ -817,6 +888,9 @@ async function buildVariableMap(tenantId, employeeId, hrName, issueDate) {
     hra: hra ? fmtMoney(hra) : BLANK,
     special_allowance: special ? fmtMoney(special) : BLANK,
     gross_salary: gross ? fmtMoney(gross) : BLANK,
+    gross_annual: moneyOrBlank(grossAnnual),
+    in_hand: moneyOrBlank(inHandAnnual),
+    in_hand_monthly: moneyOrBlank(toMonthly(inHandAnnual)),
     monthly_ctc: monthlyCtc ? fmtMoney(monthlyCtc) : BLANK,
     annual_ctc: annualCtc ? fmtMoney(annualCtc) : BLANK,
     employee_pf: empPf ? fmtMoney(empPf) : BLANK,
@@ -825,6 +899,7 @@ async function buildVariableMap(tenantId, employeeId, hrName, issueDate) {
     ctc_in_words: annualCtc ? `${amountInWords(annualCtc)} Only` : BLANK,
     salary_annexure: salaryAnnexureHtml(structure, fmtDate(emp.joiningDate)),
     salary_annexure_table: salaryAnnexureHtml(structure, fmtDate(emp.joiningDate), true),
+    ...salVars,
     company_name: tenant?.companyName || BLANK,
     company_address: tenant?.companyAddress || BLANK,
     hr_name: hrName || BLANK,
@@ -1754,10 +1829,20 @@ function fillDocumentBody(template, vars) {
     const block = annexureBlock(vars);
     // A slot alone in its paragraph replaces the whole paragraph, so no <p> wraps the table
     body = body
-      // Editor block: data-annexure="table" is the table alone (its headings are template text)
-      .replace(ANNEXURE_SLOT_BLOCK, (tag) =>
-        /data-annexure\s*=\s*["']?table/i.test(tag) && vars.salary_annexure_table ? vars.salary_annexure_table : block,
-      )
+      // Auto table: replace with the employee's filled annexure.
+      // Custom / editable table: keep the user's HTML ({{sal_*}} filled by fillTemplate below).
+      .replace(ANNEXURE_SLOT_BLOCK, (tag) => {
+        if (/data-annexure\s*=\s*["']?custom/i.test(tag)) {
+          const inner = String(tag)
+            .replace(/^<div\b[^>]*>/i, '')
+            .replace(/<\/div>\s*$/i, '');
+          return `<div class="hr-annexure">${inner}</div>`;
+        }
+        if (/data-annexure\s*=\s*["']?table/i.test(tag) && vars.salary_annexure_table) {
+          return vars.salary_annexure_table;
+        }
+        return block;
+      })
       .replace(ANNEXURE_SLOT_PARAGRAPH, () => block)
       .replace(new RegExp(ANNEXURE_SLOT.source, 'g'), () => block);
   }
