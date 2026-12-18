@@ -9,6 +9,7 @@ const bill_info = require("../../models/bill_info");
 const Basic = require("../../models/basic");
 const Allowance = require("../../models/allowance");
 const empPersonal = require("../../models/empPersonal");
+const EmployeeOldSalary = require("../../models/employeeOldSalary");
 const sequelize = require("../../connection/connection");
 
 const MONTH_NAMES = [
@@ -109,22 +110,11 @@ function isNormalPayable(item) {
 /**
  * Revised applicable monthly earnings from current active Basic + Allowance structure.
  */
-async function getRevisedMonthlyStructure(tenantId, branchId, employeeId) {
-  const [basics, allowances] = await Promise.all([
-    Basic.findAll({
-      where: { tenantId, branchId, employeeId, status: "active" },
-      raw: true,
-    }),
-    Allowance.findAll({
-      where: { tenantId, branchId, employeeId, status: "active" },
-      raw: true,
-    }),
-  ]);
-
+function structureFromPayableRows(rows) {
   const components = [];
   let monthlyTotal = 0;
 
-  for (const item of [...basics, ...allowances]) {
+  for (const item of rows || []) {
     if (!isNormalPayable(item)) continue;
     const monthly = parseFloat((Number(item.finalAmount || 0) / 12).toFixed(2));
     monthlyTotal += monthly;
@@ -143,6 +133,70 @@ async function getRevisedMonthlyStructure(tenantId, branchId, employeeId) {
     monthlyTotal: parseFloat(monthlyTotal.toFixed(2)),
     components,
   };
+}
+
+async function getRevisedMonthlyStructure(tenantId, branchId, employeeId) {
+  const [basics, allowances] = await Promise.all([
+    Basic.findAll({
+      where: { tenantId, branchId, employeeId, status: "active" },
+      raw: true,
+    }),
+    Allowance.findAll({
+      where: { tenantId, branchId, employeeId, status: "active" },
+      raw: true,
+    }),
+  ]);
+  return structureFromPayableRows([...basics, ...allowances]);
+}
+
+/**
+ * Salary structure that was active before the latest appraisal
+ * (inactive heads sharing the most recent endDate).
+ */
+async function getPreAppraisalMonthlyStructure(tenantId, branchId, employeeId) {
+  const [basics, allowances] = await Promise.all([
+    Basic.findAll({
+      where: {
+        tenantId,
+        branchId,
+        employeeId,
+        status: "inactive",
+        endDate: { [Op.ne]: null },
+      },
+      raw: true,
+    }),
+    Allowance.findAll({
+      where: {
+        tenantId,
+        branchId,
+        employeeId,
+        status: "inactive",
+        endDate: { [Op.ne]: null },
+      },
+      raw: true,
+    }),
+  ]);
+
+  const rows = [...(basics || []), ...(allowances || [])];
+  if (!rows.length) return { monthlyTotal: 0, components: [] };
+
+  let latestEnd = null;
+  for (const r of rows) {
+    const d = r.endDate ? new Date(r.endDate) : null;
+    if (!d || Number.isNaN(d.getTime())) continue;
+    if (!latestEnd || d > latestEnd) latestEnd = d;
+  }
+  if (!latestEnd) return { monthlyTotal: 0, components: [] };
+
+  const latestKey = latestEnd.toISOString().slice(0, 10);
+  const latestRows = rows.filter((r) => {
+    if (!r.endDate) return false;
+    const d = new Date(r.endDate);
+    if (Number.isNaN(d.getTime())) return false;
+    return d.toISOString().slice(0, 10) === latestKey;
+  });
+
+  return structureFromPayableRows(latestRows);
 }
 
 /**
@@ -233,11 +287,63 @@ function buildComponentBreakup(revisedComponents, paidComponents) {
   });
 }
 
+/**
+ * Previous (pre-appraisal) monthly salary for arrear calc.
+ * Priority:
+ * 1) employee_old_salary.oldSalary / 12 (saved when appraisal is applied)
+ * 2) inactive salary heads that ended at the last appraisal
+ * 3) current active structure (no appraisal yet → current IS previous)
+ * 4) latest payslip net
+ */
 async function getEmployeeMonthlySalary(tenantId, branchId, employeeId) {
-  const structure = await getRevisedMonthlyStructure(tenantId, branchId, employeeId);
-  if (structure.monthlyTotal > 0) {
-    return { monthlySalary: structure.monthlyTotal, source: "structure", structure };
+  const currentStructure = await getRevisedMonthlyStructure(tenantId, branchId, employeeId);
+  const previousStructure = await getPreAppraisalMonthlyStructure(
+    tenantId,
+    branchId,
+    employeeId
+  );
+
+  // 1) Snapshot from appraisal (annual CTC)
+  try {
+    const oldRow = await EmployeeOldSalary.findOne({
+      where: { employeeId },
+      raw: true,
+    });
+    const oldAnnual = Number(oldRow?.oldSalary || 0);
+    if (oldAnnual > 0) {
+      const monthlySalary = parseFloat((oldAnnual / 12).toFixed(2));
+      return {
+        monthlySalary,
+        previousSalary: monthlySalary,
+        source: "old_salary",
+        // Prefer pre-appraisal component heads when present; else empty (totals still from CTC)
+        structure:
+          previousStructure.monthlyTotal > 0 ? previousStructure : { monthlyTotal: monthlySalary, components: [] },
+      };
+    }
+  } catch (_) {}
+
+  // 2) Inactive structure from last appraisal endDate
+  if (previousStructure.monthlyTotal > 0) {
+    return {
+      monthlySalary: previousStructure.monthlyTotal,
+      previousSalary: previousStructure.monthlyTotal,
+      source: "pre_appraisal_structure",
+      structure: previousStructure,
+    };
   }
+
+  // 3) No appraisal yet — active structure is the previous/base salary
+  if (currentStructure.monthlyTotal > 0) {
+    return {
+      monthlySalary: currentStructure.monthlyTotal,
+      previousSalary: currentStructure.monthlyTotal,
+      source: "structure",
+      structure: currentStructure,
+    };
+  }
+
+  // 4) Last payslip
   const latestBill = await bill.findOne({
     where: { tenantId, branchId, employeeId, status: "active" },
     order: [
@@ -255,10 +361,21 @@ async function getEmployeeMonthlySalary(tenantId, branchId, employeeId) {
       latestBill.month
     );
     if (paid.actualPaid > 0) {
-      return { monthlySalary: paid.actualPaid, source: "last_bill", structure };
+      return {
+        monthlySalary: paid.actualPaid,
+        previousSalary: paid.actualPaid,
+        source: "last_bill",
+        structure: currentStructure,
+      };
     }
   }
-  return { monthlySalary: 0, source: "none", structure };
+
+  return {
+    monthlySalary: 0,
+    previousSalary: 0,
+    source: "none",
+    structure: currentStructure,
+  };
 }
 
 async function calculateArrearPreview({
@@ -334,7 +451,7 @@ async function calculateArrearPreview({
 
   if (!monthlySalary || monthlySalary <= 0) {
     throw new Error(
-      "Monthly salary not found for employee. Please set up salary structure first."
+      "Previous salary not found for employee. Please set up salary structure (or apply appraisal so old salary is saved) first."
     );
   }
 
@@ -429,10 +546,14 @@ async function calculateArrearPreview({
         addMonths(periodMeta.implementationYear, periodMeta.implementationMonth, -1).month
     ),
     percentage: usePercentage ? pct : null,
+    previousSalary: parseFloat(Number(monthlySalary || 0).toFixed(2)),
     monthlySalary: parseFloat(Number(monthlySalary || 0).toFixed(2)),
     monthlyIncrement: usePercentage ? monthlyIncrement : null,
     monthCount,
     revisedMonthlySalary: usePercentage
+      ? parseFloat((monthlySalary + monthlyIncrement).toFixed(2))
+      : monthlySalary,
+    revisedAfterHike: usePercentage
       ? parseFloat((monthlySalary + monthlyIncrement).toFixed(2))
       : monthlySalary,
     structureComponents: structure.components,
@@ -440,7 +561,16 @@ async function calculateArrearPreview({
     totalPaidSalary: parseFloat(totalPaid.toFixed(2)),
     totalArrear: parseFloat(Number(totalArrear).toFixed(2)),
     formula: usePercentage
-      ? "(" + monthlySalary + " × " + pct + "% = " + monthlyIncrement + ") × " + monthCount + " months = " + totalArrearByFormula
+      ? "(Previous " +
+        monthlySalary +
+        " × " +
+        pct +
+        "% = " +
+        monthlyIncrement +
+        ") × " +
+        monthCount +
+        " months = " +
+        totalArrearByFormula
       : null,
   };
 }
@@ -667,40 +797,51 @@ exports.getArrearSalaryList = async (req, res) => {
         branchId,
         emp.id
       );
-      const monthlySalary = Number(salaryInfo.monthlySalary || 0);
+      // Base for hike % = previous (pre-appraisal) monthly salary
+      const previousSalary = Number(
+        salaryInfo.previousSalary != null
+          ? salaryInfo.previousSalary
+          : salaryInfo.monthlySalary || 0
+      );
+      const monthlySalary = previousSalary;
       const monthCount = months.length;
       const monthlyIncrement = usePercentage
-        ? parseFloat(((monthlySalary * pct) / 100).toFixed(2))
+        ? parseFloat(((previousSalary * pct) / 100).toFixed(2))
         : 0;
       const totalArrear = usePercentage
         ? parseFloat((monthlyIncrement * monthCount).toFixed(2))
         : 0;
+      const revisedAfterHike = parseFloat(
+        (previousSalary + monthlyIncrement).toFixed(2)
+      );
 
       const monthRows = months.map((m) => ({
         year: m.year,
         month: m.month,
         monthLabel: m.label,
-        actualPaid: monthlySalary,
+        actualPaid: previousSalary,
         hasBill: false,
         arrearAmount: monthlyIncrement,
         monthlyIncrement,
-        revisedSalary: parseFloat((monthlySalary + monthlyIncrement).toFixed(2)),
+        revisedSalary: revisedAfterHike,
       }));
 
       list.push({
         employeeId: emp.id,
         employeeName: `${emp.firstName || ""} ${emp.lastName || ""}`.trim(),
         empCode: emp.empCode || "",
-        monthlySalary,
+        previousSalary,
+        monthlySalary, // kept for older clients; same as previousSalary
+        salarySource: salaryInfo.source || null,
         monthlyIncrement,
-        revisedAfterHike: parseFloat((monthlySalary + monthlyIncrement).toFixed(2)),
+        revisedAfterHike,
         monthCount,
         months: monthRows,
-        totalPaidSalary: parseFloat((monthlySalary * monthCount).toFixed(2)),
+        totalPaidSalary: parseFloat((previousSalary * monthCount).toFixed(2)),
         totalArrear,
         percentage: usePercentage ? pct : null,
         formula: usePercentage
-          ? `(${monthlySalary} × ${pct}% = ${monthlyIncrement}) × ${monthCount} months = ${totalArrear}`
+          ? `(Previous ${previousSalary} × ${pct}% = ${monthlyIncrement}) × ${monthCount} months = ${totalArrear}`
           : null,
         isSelected: false,
       });

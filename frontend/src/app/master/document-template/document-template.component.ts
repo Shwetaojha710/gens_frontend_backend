@@ -650,12 +650,14 @@ try {
     document.head.appendChild(style);
   }
 
+  // No whitelist: pasted Word / Google Docs sizes (10.5pt, 13pt…) and fonts (Aptos,
+  // Calibri Light…) must stay exactly as copied. Toolbar dropdowns still offer the lists above.
   const SizeStyle = Quill.import('attributors/style/size') as any;
-  SizeStyle.whitelist = QUILL_SIZE_WHITELIST;
+  SizeStyle.whitelist = null;
   Quill.register(SizeStyle, true);
 
   const FontStyle = Quill.import('attributors/style/font') as any;
-  FontStyle.whitelist = QUILL_FONT_WHITELIST;
+  FontStyle.whitelist = null;
   Quill.register(FontStyle, true);
 
   // Inline color / highlight so print + save keep exact hex (not ql-color-* classes)
@@ -1560,7 +1562,21 @@ export class DocumentTemplateComponent implements OnInit, OnDestroy {
 
   /** Rich (Word-import) mode has no blot listeners: keep pastes into boxes as plain text. */
   onFramePaste(ev: ClipboardEvent): void {
-    if ((ev.target as HTMLElement | null)?.closest?.('.hr-tb-text')) pastePlainTextIntoBox(ev);
+    const target = ev.target as HTMLElement | null;
+    if (target?.closest?.('.hr-tb-text')) {
+      pastePlainTextIntoBox(ev);
+      return;
+    }
+    // Word-import (contenteditable) mode: keep the copied font family / size exactly.
+    if (this.useRichEditor && target?.closest?.('.dt-rich-host')) {
+      const html = ev.clipboardData?.getData('text/html') || '';
+      if (!html || !this.looksLikeRichOrWordHtml(html)) return;
+      const cleaned = this.cleanWordPasteHtml(html);
+      if (!cleaned.trim()) return;
+      ev.preventDefault();
+      document.execCommand('insertHTML', false, cleaned);
+      this.onRichInput();
+    }
   }
 
   onFrameKeydown(ev: KeyboardEvent): void {
@@ -4586,7 +4602,7 @@ ${paginatorScriptTag(paginateCfg)}
 
     // Legacy <font face="" size="" color="">
     if (el.tagName === 'FONT') {
-      const face = this.normalizeFontFamily(el.getAttribute('face') || '');
+      const face = this.pasteFontFamily(el.getAttribute('face') || '');
       if (face) formats['font'] = face;
       const color = el.getAttribute('color');
       if (color) formats['color'] = color;
@@ -4607,9 +4623,9 @@ ${paginatorScriptTag(paginateCfg)}
 
     const style = el.style;
     if (style) {
-      const family = this.normalizeFontFamily(style.fontFamily || '');
+      const family = this.pasteFontFamily(style.fontFamily || '');
       if (family) formats['font'] = family;
-      const size = this.normalizeFontSize(style.fontSize || '');
+      const size = this.pasteFontSize(style.fontSize || '');
       if (size) formats['size'] = size;
       if (style.color) formats['color'] = style.color;
       if (style.backgroundColor && style.backgroundColor !== 'transparent') {
@@ -4628,7 +4644,11 @@ ${paginatorScriptTag(paginateCfg)}
     }
 
     const tag = el.tagName;
-    if (tag === 'B' || tag === 'STRONG') formats['bold'] = true;
+    // Google Docs wraps the whole paste in <b style="font-weight:normal"> — not bold.
+    const explicitWeight = (el.style?.fontWeight || '').toLowerCase();
+    const notBold = explicitWeight === 'normal' || (parseInt(explicitWeight, 10) > 0 && parseInt(explicitWeight, 10) < 600);
+    if ((tag === 'B' || tag === 'STRONG') && !notBold) formats['bold'] = true;
+    if ((tag === 'B' || tag === 'STRONG') && notBold) delete formats['bold'];
     if (tag === 'I' || tag === 'EM') formats['italic'] = true;
     if (tag === 'U') formats['underline'] = true;
     if (tag === 'S' || tag === 'STRIKE') formats['strike'] = true;
@@ -4686,6 +4706,9 @@ ${paginatorScriptTag(paginateCfg)}
   /** Strip Word junk; keep font/size/color/align/bold/tables/images. */
   private cleanWordPasteHtml(html: string): string {
     let h = String(html || '');
+    // Word puts most formatting in <style> classes (p.MsoNormal {font-size:12pt; font-family:…}).
+    // Copy those onto the elements as inline styles BEFORE the <style> block is stripped.
+    h = this.inlineClipboardStyleRules(h);
     h = h.replace(/<!--\[if[\s\S]*?<!\[endif\]-->/gi, '');
     h = h.replace(/<!--[\s\S]*?-->/g, '');
     h = h.replace(/<\/?(?:xml|o:p|w:[^>\s]+)[^>]*>/gi, '');
@@ -4739,12 +4762,15 @@ ${paginatorScriptTag(paginateCfg)}
           let val = style.getPropertyValue(prop);
           if (!val) continue;
           if (prop === 'font-family') {
-            const fam = this.normalizeFontFamily(val);
+            const fam = this.pasteFontFamily(val);
             if (!fam) continue;
-            val = fam;
+            val = /\s/.test(fam) ? `'${fam}'` : fam;
+          }
+          if (prop === 'line-height' && /^[\d.]+\s*(pt|px)$/i.test(val.trim())) {
+            val = `max(${val.trim()}, 1.15em)`; // Word "Exactly" spacing must not overlap lines
           }
           if (prop === 'font-size') {
-            const sz = this.normalizeFontSize(val);
+            const sz = this.pasteFontSize(val);
             if (!sz) continue;
             val = sz;
           }
@@ -4764,6 +4790,100 @@ ${paginatorScriptTag(paginateCfg)}
     };
 
     Array.from(root.childNodes).forEach(walk);
+  }
+
+  /**
+   * Copy CSS rules from the clipboard's <style> block (Word: p.MsoNormal, h1, span.x …)
+   * onto matching elements as inline styles, so font family / size / colour survive
+   * when the <style> block and Mso classes are removed. Inline styles already on an
+   * element win; later rules override earlier ones (like the cascade for simple selectors).
+   */
+  private inlineClipboardStyleRules(html: string): string {
+    if (!/<style[\s>]/i.test(html)) return html;
+    try {
+      const doc = new DOMParser().parseFromString(html, 'text/html');
+      const cssText = Array.from(doc.querySelectorAll('style'))
+        .map((st) => st.textContent || '')
+        .join('\n')
+        .replace(/<!--|-->/g, '');
+      if (!cssText.trim()) return html;
+      const sheet = new CSSStyleSheet();
+      sheet.replaceSync(cssText);
+
+      const props = [
+        'font-family',
+        'font-size',
+        'font-weight',
+        'font-style',
+        'color',
+        'background-color',
+        'text-align',
+        'text-decoration',
+        'line-height',
+      ];
+      const ownInline = new WeakMap<HTMLElement, Set<string>>();
+      const own = (el: HTMLElement) => {
+        let set = ownInline.get(el);
+        if (!set) {
+          set = new Set<string>();
+          for (let i = 0; i < el.style.length; i++) set.add(el.style.item(i));
+          ownInline.set(el, set);
+        }
+        return set;
+      };
+
+      for (const rule of Array.from(sheet.cssRules)) {
+        if (!(rule instanceof CSSStyleRule)) continue;
+        let els: HTMLElement[] = [];
+        try {
+          els = Array.from(doc.body.querySelectorAll<HTMLElement>(rule.selectorText));
+        } catch {
+          continue; // selector the browser can't match (Word-specific pseudo etc.)
+        }
+        if (!els.length) continue;
+        for (const prop of props) {
+          const val = rule.style.getPropertyValue(prop);
+          if (!val) continue;
+          for (const el of els) {
+            if (own(el).has(prop)) continue;
+            el.style.setProperty(prop, val);
+          }
+        }
+      }
+      // Keep the <style> in place; the normal clean-up strips it afterwards.
+      return doc.documentElement.outerHTML;
+    } catch {
+      return html;
+    }
+  }
+
+  /** Font family for pasted content: known names normalised, unknown fonts kept as copied. */
+  private pasteFontFamily(raw: string): string | null {
+    const known = this.normalizeFontFamily(raw);
+    if (known) return known;
+    const first = String(raw || '')
+      .split(',')[0]
+      .replace(/['"]/g, '')
+      .trim();
+    // Drop Word theme placeholders (+Body / +Headings / mso-ascii-theme-font…) and junk.
+    if (!first || first.startsWith('+') || !/^[A-Za-z][\w \-]{0,60}$/.test(first)) return null;
+    return first;
+  }
+
+  /** Font size for pasted content: exact value in pt (rounded to 0.5), no snapping to a preset. */
+  private pasteFontSize(raw: string): string | null {
+    const m = String(raw || '')
+      .trim()
+      .match(/^([\d.]+)\s*(pt|px|em|rem)?$/i);
+    if (!m) return null;
+    let n = parseFloat(m[1]);
+    const unit = (m[2] || 'px').toLowerCase();
+    if (!Number.isFinite(n) || n <= 0) return null;
+    if (unit === 'em' || unit === 'rem') n = n * 12; // relative to 12pt body text
+    else if (unit === 'px') n = n * 0.75;
+    const pt = Math.round(n * 2) / 2;
+    if (pt < 4 || pt > 200) return null;
+    return `${pt % 1 === 0 ? pt.toFixed(0) : pt}pt`;
   }
 
   private normalizeFontFamily(raw: string): string | null {
@@ -6106,6 +6226,7 @@ ${paginatorScriptTag(paginateCfg)}
     const paraStyles = await this.extractDocxParagraphStyles(arrayBuffer);
     const paraFonts = await this.extractDocxParagraphFonts(arrayBuffer);
     const docDefaults = await this.extractDocxDocumentDefaults(arrayBuffer);
+    const paraTexts = await this.extractDocxParagraphTexts(arrayBuffer);
 
     const transformParagraph = (element: any) => {
       if (!element || element.type !== 'paragraph') return element;
@@ -6155,8 +6276,12 @@ ${paginatorScriptTag(paginateCfg)}
     }
 
     let html = this.applyAlignmentInlineStyles(String(result.value || '').trim());
-    html = this.applyDocxParagraphStyles(html, paraStyles);
-    html = this.applyDocxParagraphFonts(html, paraFonts, docDefaults);
+    // Match each HTML paragraph to its Word paragraph by TEXT (not by position): mammoth
+    // does not emit exactly one block per <w:p>, so position matching shifted spacing /
+    // fonts onto the wrong paragraphs (overlapping lines, wrong font on some paragraphs).
+    const paraMap = this.mapHtmlBlocksToDocxParagraphs(html, paraTexts);
+    html = this.applyDocxParagraphStyles(html, paraStyles, paraMap);
+    html = this.applyDocxParagraphFonts(html, paraFonts, docDefaults, paraMap);
     // Fallback: turn <ol><li> into "1. …" text so numbers always show in editor/print
     html = this.flattenOrderedListsToNumberedText(html);
     // Normalize page-break divs for Quill blot
@@ -6227,9 +6352,8 @@ ${paginatorScriptTag(paginateCfg)}
         xml.match(/<w:docDefaults>[\s\S]*?<w:rPrDefault>[\s\S]*?<w:rPr\b[^>]*>([\s\S]*?)<\/w:rPr>/i)?.[1] ||
         xml.match(/<w:rPrDefault>[\s\S]*?<w:rPr\b[^>]*>([\s\S]*?)<\/w:rPr>/i)?.[1] ||
         '';
-      const font =
-        rPr.match(/<w:rFonts\b[^>]*w:ascii="([^"]+)"/i)?.[1] ||
-        rPr.match(/<w:rFonts\b[^>]*w:hAnsi="([^"]+)"/i)?.[1];
+      const theme = await this.readDocxThemeFonts(zip);
+      const font = this.docxFontFromRPr(rPr, theme);
       const sz = rPr.match(/<w:sz\b[^>]*w:val="(\d+)"/i)?.[1];
       const sizePt = sz ? parseInt(sz, 10) / 2 : undefined;
       return { font: font || undefined, sizePt };
@@ -6242,6 +6366,11 @@ ${paginatorScriptTag(paginateCfg)}
    * Per-paragraph font/size from first text run (mammoth drops these).
    * Half-points (w:sz) → pt.
    */
+  /**
+   * Per-paragraph font/size the way Word resolves it: first text run → paragraph style
+   * (w:pStyle, following basedOn, or the default paragraph style) → caller's doc defaults.
+   * Theme fonts (asciiTheme="minorHAnsi" …) are resolved from theme1.xml.
+   */
   private async extractDocxParagraphFonts(
     arrayBuffer: ArrayBuffer,
   ): Promise<Array<{ font?: string; sizePt?: number }>> {
@@ -6252,27 +6381,33 @@ ${paginatorScriptTag(paginateCfg)}
       const docFile = zip.file('word/document.xml');
       if (!docFile) return [];
       const docXml: string = await docFile.async('string');
+      const theme = await this.readDocxThemeFonts(zip);
+      const styles = await this.readDocxParagraphStyleFonts(zip, theme);
+      const runFont = (rPr: string) => this.docxFontFromRPr(rPr, theme);
       const paras = docXml.match(/<w:p[\s>][\s\S]*?<\/w:p>/g) || [];
       return paras.map((pXml) => {
+        const pStyleId = pXml.match(/<w:pStyle\b[^>]*w:val="([^"]+)"/)?.[1] || styles.defaultId;
+        const fromStyle = (pStyleId && styles.resolve(pStyleId)) || {};
+        let font: string | undefined;
+        let sizePt: number | undefined;
         // Prefer first run that has visible text
         const runs = pXml.match(/<w:r\b[^>]*>[\s\S]*?<\/w:r>/g) || [];
         for (const run of runs) {
           if (!/<w:t\b/i.test(run)) continue;
           const rPr = run.match(/<w:rPr\b[^>]*>([\s\S]*?)<\/w:rPr>/)?.[1] || '';
-          const font =
-            rPr.match(/<w:rFonts\b[^>]*w:ascii="([^"]+)"/i)?.[1] ||
-            rPr.match(/<w:rFonts\b[^>]*w:hAnsi="([^"]+)"/i)?.[1];
+          font = runFont(rPr);
           const sz = rPr.match(/<w:sz\b[^>]*w:val="(\d+)"/i)?.[1];
-          const sizePt = sz ? parseInt(sz, 10) / 2 : undefined;
-          if (font || sizePt) return { font, sizePt };
+          sizePt = sz ? parseInt(sz, 10) / 2 : undefined;
+          break;
         }
-        // Fall back to paragraph mark rPr
-        const pRpr = pXml.match(/<w:pPr\b[\s\S]*?<w:rPr\b[^>]*>([\s\S]*?)<\/w:rPr>/)?.[1] || '';
-        const font =
-          pRpr.match(/<w:rFonts\b[^>]*w:ascii="([^"]+)"/i)?.[1] ||
-          pRpr.match(/<w:rFonts\b[^>]*w:hAnsi="([^"]+)"/i)?.[1];
-        const sz = pRpr.match(/<w:sz\b[^>]*w:val="(\d+)"/i)?.[1];
-        return { font, sizePt: sz ? parseInt(sz, 10) / 2 : undefined };
+        if (!font && !sizePt) {
+          // Fall back to paragraph mark rPr
+          const pRpr = pXml.match(/<w:pPr\b[\s\S]*?<w:rPr\b[^>]*>([\s\S]*?)<\/w:rPr>/)?.[1] || '';
+          font = runFont(pRpr);
+          const sz = pRpr.match(/<w:sz\b[^>]*w:val="(\d+)"/i)?.[1];
+          sizePt = sz ? parseInt(sz, 10) / 2 : undefined;
+        }
+        return { font: font || fromStyle.font, sizePt: sizePt || fromStyle.sizePt };
       });
     } catch (err) {
       console.warn('extractDocxParagraphFonts failed', err);
@@ -6280,20 +6415,163 @@ ${paginatorScriptTag(paginateCfg)}
     }
   }
 
+  /** Font name from a run's rPr: explicit rFonts, else theme font. */
+  private docxFontFromRPr(rPr: string, theme: { major?: string; minor?: string }): string | undefined {
+    const explicit =
+      rPr.match(/<w:rFonts\b[^>]*w:ascii="([^"]+)"/i)?.[1] || rPr.match(/<w:rFonts\b[^>]*w:hAnsi="([^"]+)"/i)?.[1];
+    if (explicit) return explicit;
+    const themeRef =
+      rPr.match(/<w:rFonts\b[^>]*w:asciiTheme="([^"]+)"/i)?.[1] ||
+      rPr.match(/<w:rFonts\b[^>]*w:hAnsiTheme="([^"]+)"/i)?.[1];
+    if (!themeRef) return undefined;
+    return /major/i.test(themeRef) ? theme.major : theme.minor;
+  }
+
+  /** Latin major / minor fonts from word/theme/theme1.xml. */
+  private async readDocxThemeFonts(zip: any): Promise<{ major?: string; minor?: string }> {
+    try {
+      const f = zip.file(/word\/theme\/theme\d*\.xml$/)?.[0];
+      if (!f) return {};
+      const xml: string = await f.async('string');
+      return {
+        major: xml.match(/<a:majorFont>[\s\S]*?<a:latin\b[^>]*typeface="([^"]*)"/)?.[1] || undefined,
+        minor: xml.match(/<a:minorFont>[\s\S]*?<a:latin\b[^>]*typeface="([^"]*)"/)?.[1] || undefined,
+      };
+    } catch {
+      return {};
+    }
+  }
+
+  /** Paragraph style fonts from styles.xml (with basedOn inheritance). */
+  private async readDocxParagraphStyleFonts(
+    zip: any,
+    theme: { major?: string; minor?: string },
+  ): Promise<{ defaultId?: string; resolve: (id: string) => { font?: string; sizePt?: number } }> {
+    const empty = { resolve: () => ({}) };
+    try {
+      const f = zip.file('word/styles.xml');
+      if (!f) return empty;
+      const xml: string = await f.async('string');
+      const raw = new Map<string, { font?: string; sizePt?: number; basedOn?: string }>();
+      let defaultId: string | undefined;
+      for (const st of xml.match(/<w:style\b[^>]*>[\s\S]*?<\/w:style>/g) || []) {
+        const open = st.match(/<w:style\b[^>]*>/)?.[0] || '';
+        if (!/w:type="paragraph"/.test(open)) continue;
+        const id = open.match(/w:styleId="([^"]+)"/)?.[1];
+        if (!id) continue;
+        if (/w:default="(1|true)"/.test(open)) defaultId = id;
+        const rPr = st.match(/<w:rPr\b[^>]*>([\s\S]*?)<\/w:rPr>/)?.[1] || '';
+        const sz = rPr.match(/<w:sz\b[^>]*w:val="(\d+)"/i)?.[1];
+        raw.set(id, {
+          font: this.docxFontFromRPr(rPr, theme),
+          sizePt: sz ? parseInt(sz, 10) / 2 : undefined,
+          basedOn: st.match(/<w:basedOn\b[^>]*w:val="([^"]+)"/)?.[1],
+        });
+      }
+      const resolve = (id: string, depth = 0): { font?: string; sizePt?: number } => {
+        const s = raw.get(id);
+        if (!s || depth > 10) return {};
+        const parent = s.basedOn ? resolve(s.basedOn, depth + 1) : {};
+        return { font: s.font || parent.font, sizePt: s.sizePt || parent.sizePt };
+      };
+      return { defaultId, resolve: (id: string) => resolve(id) };
+    } catch {
+      return empty;
+    }
+  }
+
+  /** Visible text of every <w:p> (same split as the style / font extractors). */
+  private async extractDocxParagraphTexts(arrayBuffer: ArrayBuffer): Promise<string[]> {
+    try {
+      const JSZipMod: any = await import('jszip');
+      const JSZip = JSZipMod.default ?? JSZipMod;
+      const zip = await JSZip.loadAsync(arrayBuffer);
+      const docFile = zip.file('word/document.xml');
+      if (!docFile) return [];
+      const docXml: string = await docFile.async('string');
+      const paras = docXml.match(/<w:p[\s>][\s\S]*?<\/w:p>/g) || [];
+      const decode = (t: string) =>
+        t
+          .replace(/&lt;/g, '<')
+          .replace(/&gt;/g, '>')
+          .replace(/&quot;/g, '"')
+          .replace(/&apos;/g, "'")
+          .replace(/&#(\d+);/g, (_m, n) => String.fromCharCode(parseInt(n, 10)))
+          .replace(/&amp;/g, '&');
+      return paras.map((pXml) =>
+        this.normDocxText(
+          (pXml.match(/<w:t\b[^>]*>([^<]*)<\/w:t>|<w:tab\/>/g) || [])
+            .map((t) => (t.startsWith('<w:tab') ? ' ' : decode(t.replace(/<[^>]+>/g, ''))))
+            .join(''),
+        ),
+      );
+    } catch {
+      return [];
+    }
+  }
+
+  private normDocxText(t: string): string {
+    return String(t || '')
+      .replace(/\u00a0/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .toLowerCase()
+      .slice(0, 80);
+  }
+
+  /**
+   * For each HTML block (<p>, <h1>…<h6> in document order) find the Word paragraph with
+   * the same text, scanning forward. -1 = no match (block keeps only defaults).
+   */
+  private mapHtmlBlocksToDocxParagraphs(html: string, paraTexts: string[]): number[] {
+    if (!paraTexts.length) return [];
+    let blocks: string[] = [];
+    try {
+      const doc = new DOMParser().parseFromString(`<body>${html}</body>`, 'text/html');
+      blocks = Array.from(doc.body.querySelectorAll('p,h1,h2,h3,h4,h5,h6')).map((el) =>
+        this.normDocxText(el.textContent || ''),
+      );
+    } catch {
+      return [];
+    }
+    const WINDOW = 25;
+    const out: number[] = [];
+    let ptr = 0;
+    for (const text of blocks) {
+      let found = -1;
+      for (let j = ptr; j < Math.min(paraTexts.length, ptr + WINDOW); j++) {
+        const w = paraTexts[j];
+        const same = text
+          ? !!w && (w === text || w.startsWith(text.slice(0, 40)) || text.startsWith(w.slice(0, 40)))
+          : !w;
+        if (same) {
+          found = j;
+          break;
+        }
+      }
+      out.push(found);
+      if (found >= 0) ptr = found + 1;
+    }
+    return out;
+  }
+
   /** Apply OOXML fonts onto mammoth blocks (inline styles Quill SizeStyle/FontStyle keep). */
   private applyDocxParagraphFonts(
     html: string,
     paraFonts: Array<{ font?: string; sizePt?: number }>,
     defaults: { font?: string; sizePt?: number },
+    paraMap?: number[],
   ): string {
     if (!html) return html;
     let idx = 0;
     return html.replace(/<(p|h1|h2|h3|h4|h5|h6)(\b[^>]*)>/gi, (full, tag: string, attrs: string) => {
-      const meta = paraFonts[idx++] || {};
+      const k = idx++;
+      const j = paraMap ? paraMap[k] : k;
+      const meta = (j != null && j >= 0 ? paraFonts[j] : undefined) || {};
       const font = meta.font || defaults.font;
       const sizePt = meta.sizePt || defaults.sizePt;
       const bits: string[] = [];
-      if (font && !/font-family\s*:/i.test(attrs)) bits.push(`font-family:${font}`);
+      if (font && !/font-family\s*:/i.test(attrs)) bits.push(`font-family:${/\s/.test(font) ? `'${font}'` : font}`);
       if (sizePt && sizePt > 0 && !/font-size\s*:/i.test(attrs)) {
         const pt = Math.min(72, Math.max(8, sizePt));
         bits.push(`font-size:${pt}pt`);
@@ -6554,8 +6832,10 @@ ${paginatorScriptTag(paginateCfg)}
               const lh = Math.min(Math.max(lineVal / 240, 1), 2.2);
               styles.push(`line-height:${lh.toFixed(2)}`);
             } else {
+              // "Exactly" / "At least" in Word: never smaller than the text itself,
+              // otherwise a line spills over the previous one (text drawn on top of text).
               const pt = Math.min(lineVal / 20, 28);
-              styles.push(`line-height:${pt.toFixed(1)}pt`);
+              styles.push(`line-height:max(${pt.toFixed(1)}pt, 1.15em)`);
             }
           }
         }
@@ -6590,11 +6870,14 @@ ${paginatorScriptTag(paginateCfg)}
   private applyDocxParagraphStyles(
     html: string,
     paraStyles: Array<{ align?: string; style: string }>,
+    paraMap?: number[],
   ): string {
     if (!html || !paraStyles?.length) return html;
     let idx = 0;
     return html.replace(/<(p|h1|h2|h3|h4|h5|h6)(\b[^>]*)>/gi, (full, tag: string, attrs: string) => {
-      const meta = paraStyles[idx++];
+      const k = idx++;
+      const j = paraMap ? paraMap[k] : k;
+      const meta = j != null && j >= 0 ? paraStyles[j] : undefined;
       if (!meta?.style && !meta?.align) return full;
 
       const bits = [meta.style || ''].filter(Boolean);

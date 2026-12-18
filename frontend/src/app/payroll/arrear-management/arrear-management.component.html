@@ -184,7 +184,10 @@
 
           <div class="alert alert-info mt-3 mb-0" role="alert">
             Formula:
-            <strong>(Monthly Salary × Percentage%) × Number of Months</strong>
+            <strong>(Previous Salary × Percentage%) × Number of Months</strong>
+            <div class="small text-muted mt-1">
+              Previous Salary = salary before appraisal / hike
+            </div>
             <br />
             <!-- Example: Salary ₹44,000 + 10% appraisal → ₹4,400/month × 4 months = <strong>₹17,600</strong> -->
           </div>
@@ -233,10 +236,10 @@
                   <th>SI.No</th>
                   <th>Employee</th>
                   <th>Emp Code</th>
-                  <th class="text-end">Monthly Salary</th>
+                  <th class="text-end" title="Salary before appraisal / hike">Previous Salary</th>
                   <th style="min-width: 110px;">Percentage %</th>
                   <th class="text-end">Hike / Month</th>
-                  <th class="text-end">After Hike</th>
+                  <th class="text-end" title="Previous Salary + Hike / Month">After Hike</th>
                   <th class="text-end">Months</th>
                   <th class="text-end">Total Arrear</th>
                   <th>View</th>
@@ -255,7 +258,7 @@
                   <td>{{ i + 1 }}</td>
                   <td>{{ row.employeeName }}</td>
                   <td>{{ row.empCode }}</td>
-                  <td class="text-end">₹{{ row.monthlySalary | number: '1.0-2' }}</td>
+                  <td class="text-end">₹{{ (row.previousSalary ?? row.monthlySalary) | number: '1.0-2' }}</td>
                   <td>
                     <input
                       type="number"
@@ -531,8 +534,8 @@
       <div class="modal-body">
         <div class="row mb-3">
           <div class="col-md-2">
-            <small class="text-muted">Monthly Salary</small>
-            <div>₹{{ previewRow.monthlySalary | number: '1.0-2' }}</div>
+            <small class="text-muted">Previous Salary</small>
+            <div>₹{{ (previewRow.previousSalary ?? previewRow.monthlySalary) | number: '1.0-2' }}</div>
           </div>
           <div class="col-md-2">
             <small class="text-muted">Percentage</small>
@@ -557,7 +560,7 @@
             <thead>
               <tr>
                 <th>Month</th>
-                <th class="text-end">Salary</th>
+                <th class="text-end">Previous Salary</th>
                 <th class="text-end">Hike ({{ previewRow.percentage }}%)</th>
                 <th class="text-end">After Hike</th>
                 <th class="text-end">Arrear</th>

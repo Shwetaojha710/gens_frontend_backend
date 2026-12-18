@@ -315,26 +315,29 @@ export class ArrearManagementComponent {
       });
   }
 
-  /** Recalc one row: (Salary × %) × monthCount */
+  /** Recalc one row: (Previous Salary × %) × monthCount */
   onRowPercentageChange(row: any) {
     const pct = Number(row.percentage || 0);
-    const monthlySalary = Number(row.monthlySalary || 0);
+    const previousSalary = Number(row.previousSalary ?? row.monthlySalary ?? 0);
     const monthCount = (row.months || []).length || Number(row.monthCount || 0);
-    const monthlyIncrement = parseFloat(((monthlySalary * pct) / 100).toFixed(2));
+    const monthlyIncrement = parseFloat(((previousSalary * pct) / 100).toFixed(2));
     const totalArrear = parseFloat((monthlyIncrement * monthCount).toFixed(2));
+    const revisedAfterHike = parseFloat((previousSalary + monthlyIncrement).toFixed(2));
 
+    row.previousSalary = previousSalary;
+    row.monthlySalary = previousSalary;
     row.monthlyIncrement = monthlyIncrement;
-    row.revisedAfterHike = parseFloat((monthlySalary + monthlyIncrement).toFixed(2));
+    row.revisedAfterHike = revisedAfterHike;
     row.monthCount = monthCount;
     row.totalArrear = totalArrear;
     row.percentage = pct;
-    row.formula = `(${monthlySalary} × ${pct}% = ${monthlyIncrement}) × ${monthCount} months = ${totalArrear}`;
+    row.formula = `(Previous ${previousSalary} × ${pct}% = ${monthlyIncrement}) × ${monthCount} months = ${totalArrear}`;
     row.months = (row.months || []).map((m: any) => ({
       ...m,
-      actualPaid: monthlySalary,
+      actualPaid: previousSalary,
       arrearAmount: monthlyIncrement,
       monthlyIncrement,
-      revisedSalary: parseFloat((monthlySalary + monthlyIncrement).toFixed(2)),
+      revisedSalary: revisedAfterHike,
     }));
   }
 
@@ -347,7 +350,7 @@ export class ArrearManagementComponent {
         const hay = [
           item.employeeName,
           item.empCode,
-          item.monthlySalary,
+          item.previousSalary ?? item.monthlySalary,
           item.percentage,
           item.monthlyIncrement,
           item.revisedAfterHike,
