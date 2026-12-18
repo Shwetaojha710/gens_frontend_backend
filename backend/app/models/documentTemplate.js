@@ -49,6 +49,12 @@ const DocumentTemplate = sequelize.define(
       allowNull: true,
       defaultValue: null,
     },
+    /** User-controlled bottom margin (mm). null = auto. On letterhead pages it is added above the footer band. */
+    bottomPaddingMm: {
+      type: DataTypes.INTEGER,
+      allowNull: true,
+      defaultValue: null,
+    },
     /**
      * How many print pages show the company letterhead:
      * '1' = first page only, '2' = first two pages, 'all' = every page.
@@ -118,5 +124,11 @@ const DocumentTemplate = sequelize.define(
   },
   { timestamps: true }
 );
+
+// Add the bottomPaddingMm column on existing databases (idempotent, non-destructive).
+// Same as: node scripts/add-template-bottom-padding-column.js
+sequelize
+  .query('ALTER TABLE document_templates ADD COLUMN IF NOT EXISTS "bottomPaddingMm" INTEGER NULL;')
+  .catch((err) => console.error('document_templates.bottomPaddingMm column check failed:', err.message));
 
 module.exports = DocumentTemplate;

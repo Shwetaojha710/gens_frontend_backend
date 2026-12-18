@@ -787,6 +787,8 @@ export class DocumentTemplateComponent implements OnInit, OnDestroy {
     letterheadBlank: false,
     /** null = auto; otherwise mm from page top to content */
     topPaddingMm: null as number | null,
+    /** null = auto; otherwise mm of empty space at the page bottom (above the letterhead footer when shown) */
+    bottomPaddingMm: null as number | null,
     /** '1' | '2' | 'all' — print pages that show company letterhead */
     letterheadPages: 'all' as '1' | '2' | 'all',
     /** Letterhead logo band height (mm) */
@@ -1584,6 +1586,12 @@ export class DocumentTemplateComponent implements OnInit, OnDestroy {
       if (!cleaned.trim()) return;
       ev.preventDefault();
       document.execCommand('insertHTML', false, cleaned);
+      const host = this.richHost?.nativeElement as HTMLElement | undefined;
+      if (host) {
+        this.prunePastedPageBreaks(host);
+        this.collapseEmptyPasteBlocks(host);
+        this.capEditorLineHeights(host);
+      }
       this.onRichInput();
     }
   }
@@ -2138,6 +2146,10 @@ export class DocumentTemplateComponent implements OnInit, OnDestroy {
    */
   private computeAutoPageBreaks(): void {
     if (!this.createFlag || typeof document === 'undefined') return;
+    const editorRoot: HTMLElement | undefined = this.useRichEditor
+      ? this.richHost?.nativeElement
+      : this.quill?.root;
+    if (editorRoot) this.capEditorLineHeights(editorRoot);
     const html = this.buildPrintHtml(this.form.bodyHtml || '');
     if (!this.measureFrame || !this.measureFrame.isConnected) {
       const frame = document.createElement('iframe');
@@ -2652,7 +2664,7 @@ export class DocumentTemplateComponent implements OnInit, OnDestroy {
 
     const bodyPadX = hasImportedLayout ? '14mm' : '18mm';
     const bodyPadTopPlain = this.topPadCss;
-    const bodyPadBottomPlain = hasImportedLayout ? '14mm' : letterheadBlank ? '18mm' : '22mm';
+    const bodyPadBottomPlain = `${this.effectiveBottomPadMm}mm`;
     const bgUrl = useImage ? String(this.pageBackground).replace(/'/g, '%27') : '';
     const lhMax = this.letterheadPageLimit(); // Infinity for all
 
@@ -2670,6 +2682,7 @@ export class DocumentTemplateComponent implements OnInit, OnDestroy {
       lhTopPad: this.effectiveTopPadMm,
       plainTop: this.effectiveTopPadMm,
       plainBottom: parseFloat(bodyPadBottomPlain),
+      lhBottomPad: this.lhBottomPadMm,
       padX: bodyPadX,
       hf: this.hfPaginateCfg(bodyPadX),
     };
@@ -3140,6 +3153,7 @@ ${paginatorScriptTag(paginateCfg)}
         return `style=${q}${rawStyle}${q}`;
       }
       let s = rawStyle
+        .replace(/line-height\s*:\s*max\([^)]+\)\s*;?/gi, '')
         .replace(/line-height\s*:\s*[\d.]+(?:pt|px)\s*;?/gi, '')
         .replace(/;;+/g, ';')
         .replace(/^;|;$/g, '')
@@ -3192,6 +3206,7 @@ ${paginatorScriptTag(paginateCfg)}
     // Keep unitless toolbar line-height; drop only absolute Word pt/px line boxes
     out = out.replace(/style\s*=\s*(["'])(.*?)\1/gi, (_m, q: string, style: string) => {
       let s = String(style)
+        .replace(/line-height\s*:\s*max\([^)]+\)\s*;?/gi, '')
         .replace(/line-height\s*:\s*[\d.]+(?:pt|px)\s*;?/gi, '')
         .replace(/;;+/g, ';')
         .replace(/^;|;$/g, '')
@@ -3670,6 +3685,98 @@ ${paginatorScriptTag(paginateCfg)}
     this.onTopPaddingChange();
   }
 
+  /* ---------- Bottom space (same idea as Top space) ---------- */
+
+  bottomPadOptions = [0, 2, 4, 5, 8, 10, 12, 14, 15, 18, 20, 22, 25, 28, 30, 35, 40];
+
+  /** 0–80 mm, or null for Auto. */
+  normalizeBottomPadMm(value: unknown): number | null {
+    if (value == null || value === '' || value === 'auto') return null;
+    const n = parseInt(String(value), 10);
+    if (Number.isNaN(n)) return null;
+    return Math.min(80, Math.max(0, n));
+  }
+
+  /** Auto bottom margin (what the editor always used before). */
+  get autoBottomPadMm(): number {
+    const imported = !!(this.importedLayout || this.useRichEditor);
+    const blank = this.letterheadMode === 'blank' || this.coerceLetterheadBlank(this.form?.letterheadBlank);
+    return imported ? 14 : blank ? 18 : 22;
+  }
+
+  /** Bottom margin on pages without the letterhead image. */
+  get effectiveBottomPadMm(): number {
+    return this.normalizeBottomPadMm(this.form?.bottomPaddingMm) ?? this.autoBottomPadMm;
+  }
+
+  /** Extra space above the letterhead footer band on letterhead pages (Auto = 0). */
+  get lhBottomPadMm(): number {
+    return this.normalizeBottomPadMm(this.form?.bottomPaddingMm) ?? 0;
+  }
+
+  /** Bottom margin of page 1 as shown in the editor (letterhead footer band + extra, or plain). */
+  get firstPageBottomMm(): number {
+    const lh = this.letterheadMode === 'image' && !!this.pageBackground;
+    return lh ? this.effectiveLhFooterMm + this.lhBottomPadMm : this.effectiveBottomPadMm;
+  }
+
+  /** Handle sits where page 1's text area ends. */
+  get bottomPadGuideTopCss(): string {
+    return `${Math.max(0, this.pageDims.hMm - this.firstPageBottomMm)}mm`;
+  }
+
+  /** Value shown on the handle label. */
+  get bottomPadLabelMm(): number {
+    const lh = this.letterheadMode === 'image' && !!this.pageBackground;
+    return lh ? this.lhBottomPadMm : this.effectiveBottomPadMm;
+  }
+
+  bottomPadDrag: { startY: number; startMm: number; pxPerMm: number } | null = null;
+
+  startBottomPadDrag(ev: PointerEvent): void {
+    ev.preventDefault();
+    (ev.target as HTMLElement).setPointerCapture?.(ev.pointerId);
+    this.bottomPadDrag = {
+      startY: ev.clientY,
+      startMm: this.bottomPadLabelMm,
+      pxPerMm: this.mmToPx(1) || 3.7795,
+    };
+  }
+
+  moveBottomPadDrag(ev: PointerEvent): void {
+    if (!this.bottomPadDrag) return;
+    const { startY, startMm, pxPerMm } = this.bottomPadDrag;
+    // Dragging UP makes the bottom space bigger
+    const mm = Math.min(80, Math.max(0, Math.round(startMm - (ev.clientY - startY) / pxPerMm)));
+    if (mm === this.form.bottomPaddingMm) return;
+    this.form.bottomPaddingMm = mm;
+    this.cdr.detectChanges();
+  }
+
+  endBottomPadDrag(ev: PointerEvent): void {
+    if (!this.bottomPadDrag) return;
+    (ev.target as HTMLElement).releasePointerCapture?.(ev.pointerId);
+    const changed = this.bottomPadDrag.startMm !== this.bottomPadLabelMm;
+    this.bottomPadDrag = null;
+    if (!changed) return;
+    const mm = this.normalizeBottomPadMm(this.form.bottomPaddingMm);
+    if (mm != null && !this.bottomPadOptions.includes(mm)) {
+      this.bottomPadOptions = [...this.bottomPadOptions, mm].sort((a, b) => a - b);
+    }
+    this.onBottomPaddingChange();
+  }
+
+  /** Double-click the handle → back to Auto. */
+  resetBottomPad(): void {
+    this.form.bottomPaddingMm = null;
+    this.onBottomPaddingChange();
+  }
+
+  onBottomPaddingChange(): void {
+    this.cdr.detectChanges();
+    this.refreshPrintPreview(true);
+  }
+
   /* ---------- Custom header / footer ---------- */
 
   readonly hfFontSizes = ['8pt', '9pt', '10pt', '11pt', '12pt', '14pt'];
@@ -4063,6 +4170,7 @@ ${paginatorScriptTag(paginateCfg)}
       letterheadBlank: !this.letterheadUrl && !this.letterheadBase64,
       // null = Auto (blank → letterhead header height; image → 0 under logo band)
       topPaddingMm: null,
+      bottomPaddingMm: null,
       letterheadPages: 'all',
       letterheadHeaderMm: DocumentTemplateComponent.LH_HEADER_MM_DEFAULT,
       letterheadFooterMm: DocumentTemplateComponent.LH_FOOTER_MM_DEFAULT,
@@ -4120,6 +4228,7 @@ ${paginatorScriptTag(paginateCfg)}
       bodyHtml: html,
         letterheadBlank: blankLh,
         topPaddingMm: topPad,
+        bottomPaddingMm: this.normalizeBottomPadMm(data.bottomPaddingMm),
         letterheadPages: this.normalizeLetterheadPages(data.letterheadPages),
         letterheadHeaderMm: this.normalizeLhBandMm(
           data.letterheadHeaderMm,
@@ -4702,6 +4811,9 @@ ${paginatorScriptTag(paginateCfg)}
           quill.deleteText(index, length, 'user');
         }
         this.insertHtmlPreservingContent(index, cleaned, 'user');
+        this.prunePastedPageBreaks(quill.root);
+        this.collapseEmptyPasteBlocks(quill.root);
+        this.capEditorLineHeights(quill.root);
         this.form.bodyHtml = quill.root.innerHTML;
         this.refreshPrintPreview(false);
       },
@@ -4781,15 +4893,6 @@ ${paginatorScriptTag(paginateCfg)}
         }
         root = el;
       }
-      // Word page-break-before → our page-break blot
-      root.querySelectorAll<HTMLElement>('[style]').forEach((el) => {
-        const st = (el.getAttribute('style') || '').toLowerCase();
-        if (!/page-break-(?:before|after)\s*:\s*always/.test(st)) return;
-        const mark = doc.createElement('div');
-        mark.className = 'page-break';
-        mark.setAttribute('data-page-break', '1');
-        el.parentElement?.insertBefore(mark, el);
-      });
       return root.innerHTML;
     } catch {
       return html;
@@ -4906,6 +5009,7 @@ ${paginatorScriptTag(paginateCfg)}
       const doc = new DOMParser().parseFromString(h, 'text/html');
       this.removeCommentNodes(doc.body);
       this.convertWordPageBreaks(doc.body);
+      this.collapseEmptyPasteBlocks(doc.body);
       this.normalizeWordDom(doc.body);
       return this.stripDefaultTabIndent(doc.body.innerHTML);
     } catch (_) {
@@ -4922,119 +5026,132 @@ ${paginatorScriptTag(paginateCfg)}
   }
 
   /**
-   * Word / Google Docs page breaks → editor page-break blocks (<div class="page-break">),
-   * which the editor and print paginator treat as "start a new page here".
-   *  - <br style="page-break-before:always"> (Word manual page break)
-   *  - blocks with page-break-before / break-before: page  → break before the block
-   *  - blocks with page-break-after / break-after: page    → break after the block
+   * Word clipboard copies its own pagination (`page-break-before:always` on the
+   * first paragraph of each Word page, plus `<br clear=all>` manual breaks).
+   * Those do not match our A4 + letterhead, so converting them into editor
+   * page-break blots leaves a half-empty sheet. Strip the CSS / br markers and
+   * let the print paginator reflow. Toolbar "Page break" is unchanged.
    */
   private convertWordPageBreaks(root: HTMLElement): void {
-    const doc = root.ownerDocument;
     const isBreak = (v: string | null, side: 'before' | 'after') =>
       !!v &&
       new RegExp(`(?:page-break-${side}\\s*:\\s*always|(?:^|;|\\s)break-${side}\\s*:\\s*page)`, 'i').test(v);
-    const topOf = (el: Node): Node => {
-      let n: Node = el;
-      while (n.parentNode && n.parentNode !== root) n = n.parentNode;
-      return n;
-    };
-    const marker = () => {
-      const d = doc.createElement('div');
-      d.className = 'page-break';
-      d.setAttribute('data-page-break', '1');
-      return d;
-    };
-    const isMarker = (n: Node | null) =>
-      !!n && n.nodeType === 1 && (n as HTMLElement).classList.contains('page-break');
-    const isBlankText = (n: Node | null) => !!n && n.nodeType === 3 && !/\S/.test(n.nodeValue || '');
-    const prevReal = (n: Node) => {
-      let p = n.previousSibling;
-      while (isBlankText(p)) p = p!.previousSibling;
-      return p;
-    };
-    const nextReal = (n: Node | null) => {
-      let x = n ? n.nextSibling : null;
-      while (isBlankText(x)) x = x!.nextSibling;
-      return x;
-    };
-    const insertBefore = (top: Node) => {
-      if (isMarker(prevReal(top))) return; // never two breaks in a row (= empty page)
-      root.insertBefore(marker(), top);
-    };
-    const insertAfter = (top: Node) => {
-      if (isMarker(nextReal(top))) return;
-      root.insertBefore(marker(), top.nextSibling);
-    };
-    const isEmptyBlock = (n: Node) =>
-      n.nodeType === 1 &&
-      !(n as HTMLElement).textContent?.replace(/\u00a0/g, ' ').trim() &&
-      !(n as HTMLElement).querySelector('img,table,hr');
     const stripBreakStyle = (el: HTMLElement) => {
       ['page-break-before', 'page-break-after', 'break-before', 'break-after'].forEach((p) =>
         el.style.removeProperty(p),
       );
     };
+    const isEmptyBlock = (n: Node | null) =>
+      !!n &&
+      n.nodeType === 1 &&
+      !(n as HTMLElement).classList.contains('page-break') &&
+      !(n as HTMLElement).classList.contains('hr-annexure-slot') &&
+      !(n as HTMLElement).textContent?.replace(/\u00a0/g, ' ').trim() &&
+      !(n as HTMLElement).querySelector('img,table,hr,.hr-annexure-slot');
 
-    // 1. <br> page breaks
     Array.from(root.querySelectorAll<HTMLElement>('br')).forEach((br) => {
-      if (!isBreak(br.getAttribute('style'), 'before')) return;
-      const top = topOf(br);
-      if (top === br) {
-        insertBefore(br);
-        br.remove();
+      const style = br.getAttribute('style') || '';
+      const wordLineBreak = /mso-special-character\s*:\s*line-break/i.test(style);
+      if (!isBreak(style, 'before') && br.getAttribute('type') !== 'page' && !wordLineBreak) {
         return;
       }
-      // Text before the break inside the same paragraph → break goes after it, else before.
-      const range = doc.createRange();
-      range.setStartBefore(top.firstChild || top);
-      range.setEndBefore(br);
-      const textBefore = range.toString().replace(/\u00a0/g, ' ').trim();
       const brParent = br.parentElement;
       br.remove();
-      // Remove the empty wrapper span Word puts around the break
-      if (brParent && brParent !== top && !brParent.textContent?.trim() && !brParent.querySelector('img')) {
+      if (
+        brParent &&
+        brParent !== root &&
+        !brParent.textContent?.replace(/\u00a0/g, ' ').trim() &&
+        !brParent.querySelector('img,table')
+      ) {
+        const wrapParent = brParent.parentNode;
         brParent.remove();
+        if (wrapParent && isEmptyBlock(wrapParent) && wrapParent !== root) {
+          (wrapParent as HTMLElement).remove();
+        }
       }
-      if (textBefore) insertAfter(top);
-      else insertBefore(top);
-      // Word puts the break in its own paragraph — drop it once it is empty,
-      // otherwise it becomes a blank line at the top of the new page.
-      if (top.parentNode === root && isEmptyBlock(top)) root.removeChild(top);
     });
 
-    // 2. block-level page-break-before / after
     Array.from(root.querySelectorAll<HTMLElement>('[style]')).forEach((el) => {
-      const st = el.getAttribute('style');
-      if (el.tagName === 'BR' || !st) return;
-      const before = isBreak(st, 'before');
-      const after = isBreak(st, 'after');
-      if (!before && !after) return;
-      const top = topOf(el);
-      if (before) insertBefore(top);
-      if (after) insertAfter(top);
       stripBreakStyle(el);
     });
+  }
 
-    // Collapse breaks that ended up next to each other, then drop leading / trailing ones
-    Array.from(root.children).forEach((el) => {
-      if (isMarker(el) && isMarker(prevReal(el))) el.remove();
+  /** Cap Word "Exactly" line-heights that otherwise pad a whole empty A4 page. */
+  private capEditorLineHeights(root: HTMLElement): void {
+    root.querySelectorAll<HTMLElement>('[style*="line-height"], [style*="line-Height"]').forEach((el) => {
+      const st = el.getAttribute('style') || '';
+      if (!/line-height/i.test(st)) return;
+      let s = st.replace(
+        /line-height\s*:\s*max\(\s*([\d.]+)\s*(pt|px)\s*,\s*[^)]+\)/gi,
+        (_m, n: string, u: string) => {
+          let pt = parseFloat(n);
+          if (u.toLowerCase() === 'px') pt *= 0.75;
+          pt = Math.min(Math.max(pt, 12), 22);
+          return `line-height:${pt}pt`;
+        },
+      );
+      s = s.replace(/line-height\s*:\s*([\d.]+)\s*(pt|px)/gi, (m, n: string, u: string) => {
+        let pt = parseFloat(n);
+        if (u.toLowerCase() === 'px') pt *= 0.75;
+        if (pt <= 22) return m;
+        return 'line-height:22pt';
+      });
+      if (s !== st) el.setAttribute('style', s);
     });
-    const firstReal = () => (isBlankText(root.firstChild) ? nextReal(root.firstChild) : root.firstChild);
-    let f = firstReal();
-    while (isMarker(f)) {
-      root.removeChild(f!);
-      f = firstReal();
-    }
-    const lastReal = () => {
-      let l = root.lastChild;
-      while (isBlankText(l)) l = l!.previousSibling;
-      return l;
+  }
+
+  /** Drop Word-copied page-break blots. Keep one that sits right before the salary annexure. */
+  private prunePastedPageBreaks(root: HTMLElement): void {
+    const nextMeaningful = (el: Element): Element | null => {
+      let n = el.nextElementSibling;
+      while (n) {
+        const empty =
+          !n.classList.contains('page-break') &&
+          !n.classList.contains('hr-annexure-slot') &&
+          !n.querySelector?.('img,table,.hr-annexure-slot') &&
+          !String(n.textContent || '')
+            .replace(/\u00a0/g, ' ')
+            .trim();
+        if (!empty) return n;
+        n = n.nextElementSibling;
+      }
+      return null;
     };
-    let l = lastReal();
-    while (isMarker(l)) {
-      root.removeChild(l!);
-      l = lastReal();
-    }
+    Array.from(root.querySelectorAll('.page-break, [data-page-break]')).forEach((el) => {
+      const next = nextMeaningful(el);
+      const keep =
+        !!next &&
+        (next.classList.contains('hr-annexure-slot') ||
+          /annexure/i.test(String(next.textContent || '').slice(0, 48)));
+      if (!keep) el.remove();
+    });
+  }
+
+  /** Word paste often inserts many empty <p>&nbsp;</p> that pad a whole A4 page. */
+  private collapseEmptyPasteBlocks(root: HTMLElement): void {
+    const isEmpty = (el: Element) => {
+      if (
+        el.classList.contains('page-break') ||
+        el.classList.contains('hr-annexure-slot') ||
+        el.classList.contains('ql-spacer') ||
+        el.classList.contains('hr-tb-row')
+      ) {
+        return false;
+      }
+      if (el.querySelector('img,table,hr,.page-break,.hr-annexure-slot,.ql-spacer')) return false;
+      return !String(el.textContent || '')
+        .replace(/\u00a0/g, ' ')
+        .trim();
+    };
+    let run = 0;
+    Array.from(root.children).forEach((el) => {
+      if (isEmpty(el) && /^(P|DIV|H[1-6])$/i.test(el.tagName)) {
+        run++;
+        if (run > 1) el.remove();
+      } else {
+        run = 0;
+      }
+    });
   }
 
   private normalizeWordDom(root: HTMLElement): void {
@@ -5077,8 +5194,23 @@ ${paginatorScriptTag(paginateCfg)}
             if (!fam) continue;
             val = /\s/.test(fam) ? `'${fam}'` : fam;
           }
-          if (prop === 'line-height' && /^[\d.]+\s*(pt|px)$/i.test(val.trim())) {
-            val = `max(${val.trim()}, 1.15em)`; // Word "Exactly" spacing must not overlap lines
+          if (prop === 'line-height') {
+            const m = val.trim().match(/^([\d.]+)\s*(pt|px|%)?$/i);
+            if (m) {
+              const n = parseFloat(m[1]);
+              const u = (m[2] || '').toLowerCase();
+              if (u === '%') {
+                val = String(Math.min(Math.max(n / 100, 1), 1.8));
+              } else if (!u) {
+                val = String(Math.min(Math.max(n || 1.15, 1), 1.8));
+              } else {
+                // Word "Exactly" smaller than the font overlaps lines; huge
+                // values (empty paras at 200pt) leave a half-empty A4 page.
+                let pt = u === 'px' ? n * 0.75 : n;
+                pt = Math.min(Math.max(pt, 12), 22);
+                val = `${pt}pt`;
+              }
+            }
           }
           if (prop === 'font-size') {
             const sz = this.pasteFontSize(val);
@@ -5131,10 +5263,6 @@ ${paginatorScriptTag(paginateCfg)}
         'text-align',
         'text-decoration',
         'line-height',
-        'page-break-before',
-        'page-break-after',
-        'break-before',
-        'break-after',
       ];
       const ownInline = new WeakMap<HTMLElement, Set<string>>();
       const own = (el: HTMLElement) => {
@@ -6408,6 +6536,10 @@ ${paginatorScriptTag(paginateCfg)}
           if (margins?.top != null) {
             this.form.topPaddingMm = Math.min(80, Math.max(0, Math.round(margins.top)));
           }
+          // Without the letterhead image, Word's bottom margin is the page's bottom space
+          if (margins?.bottom && !(this.letterheadMode === 'image' && this.pageBackground)) {
+            this.form.bottomPaddingMm = Math.min(80, Math.max(0, Math.round(margins.bottom)));
+          }
         } catch (_) {}
       }
 
@@ -7511,6 +7643,7 @@ ${paginatorScriptTag(paginateCfg)}
       bodyHtml: this.form.bodyHtml,
       letterheadBlank: blankLh,
       topPaddingMm: topPad,
+      bottomPaddingMm: this.normalizeBottomPadMm(this.form.bottomPaddingMm),
       letterheadPages: this.normalizeLetterheadPages(this.form.letterheadPages),
       letterheadHeaderMm: this.effectiveLhHeaderMm,
       letterheadFooterMm: this.effectiveLhFooterMm,

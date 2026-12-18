@@ -10,7 +10,7 @@
  *
  * KEEP IN SYNC with backend/app/helper/printPaginator.js (same code, plain JS)
  *
- * cfg = { useImage, lhMax, lhHead, lhFoot, lhTopPad, plainTop, plainBottom, padX,
+ * cfg = { useImage, lhMax, lhHead, lhFoot, lhTopPad, lhBottomPad, plainTop, plainBottom, padX,
  *         hf: null | { pages, header: {html, reserve} | null, footer: {html, reserve} | null } }
  */
 export function hrPaginate(root, cfg) {
@@ -59,7 +59,7 @@ export function hrPaginate(root, cfg) {
     if (lh) lhUsed++;
     var show = hfShows(i);
     var top = Math.max(lh ? cfg.lhHead + (cfg.lhTopPad || 0) : cfg.plainTop, show && hf.header ? hf.header.reserve : 0);
-    var bottom = Math.max(lh ? cfg.lhFoot : cfg.plainBottom, show && hf.footer ? hf.footer.reserve : 0);
+    var bottom = Math.max(lh ? cfg.lhFoot + (cfg.lhBottomPad || 0) : cfg.plainBottom, show && hf.footer ? hf.footer.reserve : 0);
     var page = doc.createElement('div');
     page.className = 'page ' + (lh ? 'page--lh' : 'page--plain');
     var html = lh

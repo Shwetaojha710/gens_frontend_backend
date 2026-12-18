@@ -509,6 +509,7 @@ exports.createTemplate = async (req, res) => {
       bodyHtml,
       letterheadBlank,
       topPaddingMm,
+      bottomPaddingMm,
       letterheadPages,
       letterheadHeaderMm,
       letterheadFooterMm,
@@ -543,6 +544,7 @@ exports.createTemplate = async (req, res) => {
         letterheadBlank === 1 ||
         letterheadBlank === '1',
       topPaddingMm: normalizeTopPaddingMm(topPaddingMm),
+      bottomPaddingMm: normalizeTopPaddingMm(bottomPaddingMm),
       letterheadPages: normalizeLetterheadPages(letterheadPages),
       letterheadHeaderMm: normalizeLhBandMm(letterheadHeaderMm, 28),
       letterheadFooterMm: normalizeLhBandMm(letterheadFooterMm, 40),
@@ -582,6 +584,7 @@ exports.updateTemplate = async (req, res) => {
       bodyHtml,
       letterheadBlank,
       topPaddingMm,
+      bottomPaddingMm,
       letterheadPages,
       letterheadHeaderMm,
       letterheadFooterMm,
@@ -619,6 +622,11 @@ exports.updateTemplate = async (req, res) => {
     if (topPaddingMm !== undefined) {
       row.set('topPaddingMm', normalizeTopPaddingMm(topPaddingMm));
       row.changed('topPaddingMm', true);
+    }
+    if (bottomPaddingMm !== undefined) {
+      // Same 0–80 mm / null(auto) rule as top space
+      row.set('bottomPaddingMm', normalizeTopPaddingMm(bottomPaddingMm));
+      row.changed('bottomPaddingMm', true);
     }
     if (letterheadPages !== undefined) {
       row.set('letterheadPages', normalizeLetterheadPages(letterheadPages));
@@ -1549,7 +1557,7 @@ function fitHtmlToLetterheadBody(html, maxChars = LH_BODY_CHARS) {
  * layout = { hf, pageHMm, lhHead, lhFoot, lhTopPad, plainTop, plainBottom } (mm).
  */
 function paginateSheetsForLetterhead(sheets, lhMax, useImage, layout = {}) {
-  const { hf, pageHMm, lhHead, lhFoot, lhTopPad = 0, plainTop, plainBottom } = layout;
+  const { hf, pageHMm, lhHead, lhFoot, lhTopPad = 0, lhBottomPad = 0, plainTop, plainBottom } = layout;
   // ~LH_BODY_CHARS fit the default A4 letterhead body band (297 − 28 − 40 mm)
   const charsFor = (top, bottom) =>
     Math.max(400, Math.round((LH_BODY_CHARS * (pageHMm - top - bottom)) / (297 - 28 - 40)));
@@ -1566,7 +1574,7 @@ function paginateSheetsForLetterhead(sheets, lhMax, useImage, layout = {}) {
     const footRes = showHf ? hfReserveMm(hf.footer) : 0;
     // Top space applies below the letterhead logo band too (same as the editor)
     const padTop = Math.max(wantLh ? lhHead + lhTopPad : plainTop, headRes);
-    const padBottom = Math.max(wantLh ? lhFoot : plainBottom, footRes);
+    const padBottom = Math.max(wantLh ? lhFoot + lhBottomPad : plainBottom, footRes);
     const { fitted, rest } = fitHtmlToLetterheadBody(chunk, charsFor(padTop, padBottom));
     if (!isEmptyPrintSheet(fitted)) {
       out.push({ chunk: fitted, withLh: wantLh, sheet, padTop, padBottom });
@@ -1599,6 +1607,7 @@ function wrapPreviewHtml({
   letterheadBlank,
   letterheadDataUrl,
   topPaddingMm,
+  bottomPaddingMm,
   letterheadPages,
   letterheadHeaderMm,
   letterheadFooterMm,
@@ -1628,7 +1637,10 @@ function wrapPreviewHtml({
   const fontFamily = normalizeDefaultFontFamily(defaultFontFamily).replace(/'/g, "\\'");
   const fontSize = normalizeDefaultFontSize(defaultFontSize);
   const bodyPadX = hasImportedLayout ? '14mm' : '18mm';
-  const bodyPadBottom = hasImportedLayout ? '14mm' : letterheadBlank ? '18mm' : '22mm';
+  const customBottom = normalizeTopPaddingMm(bottomPaddingMm);
+  const bodyPadBottom =
+    customBottom != null ? `${customBottom}mm` : hasImportedLayout ? '14mm' : letterheadBlank ? '18mm' : '22mm';
+  const lhBottomPad = customBottom ?? 0; // extra space above the letterhead footer band
   const bgUrl = useImage ? String(letterheadDataUrl).replace(/'/g, '%27') : '';
   const lhMax = useImage ? letterheadPageLimit(letterheadPages) : 0;
   const LH_HEAD_MM = normalizeLhBandMm(letterheadHeaderMm, 28);
@@ -1641,6 +1653,7 @@ function wrapPreviewHtml({
     lhHead: LH_HEAD_MM,
     lhFoot: LH_FOOT_MM,
     lhTopPad,
+    lhBottomPad,
     plainTop: padTopMm,
     plainBottom: parseFloat(bodyPadBottom),
   });
@@ -1666,6 +1679,7 @@ function wrapPreviewHtml({
     lhHead: LH_HEAD_MM,
     lhFoot: LH_FOOT_MM,
     lhTopPad,
+    lhBottomPad,
     plainTop: padTopMm,
     plainBottom: parseFloat(bodyPadBottom),
     padX: bodyPadX,
@@ -1928,6 +1942,7 @@ exports.previewDocument = async (req, res) => {
       letterheadBlank: !!template.letterheadBlank,
       letterheadDataUrl,
       topPaddingMm: template.topPaddingMm,
+      bottomPaddingMm: template.bottomPaddingMm,
       letterheadPages: template.letterheadPages,
       letterheadHeaderMm: template.letterheadHeaderMm,
       letterheadFooterMm: template.letterheadFooterMm,
@@ -1951,6 +1966,7 @@ exports.previewDocument = async (req, res) => {
           templateName: template.name,
           letterheadBlank: template.letterheadBlank,
           topPaddingMm: template.topPaddingMm,
+          bottomPaddingMm: template.bottomPaddingMm ?? null,
           letterheadPages: template.letterheadPages || 'all',
           letterheadHeaderMm: template.letterheadHeaderMm ?? 28,
           letterheadFooterMm: template.letterheadFooterMm ?? 40,
@@ -1999,6 +2015,7 @@ exports.saveGeneratedDocument = async (req, res) => {
         letterheadBlank: !!template.letterheadBlank,
         letterheadDataUrl,
         topPaddingMm: template.topPaddingMm,
+        bottomPaddingMm: template.bottomPaddingMm,
         letterheadPages: template.letterheadPages,
         letterheadHeaderMm: template.letterheadHeaderMm,
         letterheadFooterMm: template.letterheadFooterMm,
@@ -2018,6 +2035,7 @@ exports.saveGeneratedDocument = async (req, res) => {
         letterheadBlank: !!template.letterheadBlank,
         letterheadDataUrl,
         topPaddingMm: template.topPaddingMm,
+        bottomPaddingMm: template.bottomPaddingMm,
         letterheadPages: template.letterheadPages,
         letterheadHeaderMm: template.letterheadHeaderMm,
         letterheadFooterMm: template.letterheadFooterMm,

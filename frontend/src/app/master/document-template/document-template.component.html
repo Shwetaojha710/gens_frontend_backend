@@ -222,6 +222,25 @@
                   </small>
                 </div>
 
+                <div class="dt-field">
+                  <label class="form-label fw-bold">Bottom space</label>
+                  <select
+                    class="form-select form-select-sm"
+                    [(ngModel)]="form.bottomPaddingMm"
+                    (ngModelChange)="onBottomPaddingChange()"
+                  >
+                    <option [ngValue]="null">
+                      Auto ({{ letterheadMode === 'image' && pageBackground ? 'above letterhead footer' : autoBottomPadMm + ' mm' }})
+                    </option>
+                    <option *ngFor="let mm of bottomPadOptions" [ngValue]="mm">{{ mm }} mm</option>
+                  </select>
+                  <small class="text-muted d-block mt-1">
+                    Empty space at the bottom of every page before text moves to the next page
+                    <ng-container *ngIf="letterheadMode === 'image' && pageBackground">(added above the letterhead footer)</ng-container>.
+                    You can also drag the blue handle at the page bottom.
+                  </small>
+                </div>
+
                 <div class="dt-field" *ngIf="letterheadMode === 'image'">
                   <label class="form-label fw-bold">Letterhead header height</label>
                   <div class="dt-lh-band-ctrl">
@@ -1047,6 +1066,28 @@
                     <i class="fa-solid fa-grip-lines"></i>
                   </div>
                   <span class="dt-top-pad-label">Top {{ effectiveTopPadMm }} mm</span>
+                </div>
+
+                <!-- Drag handle: set Bottom space with the mouse (page 1 bottom margin) -->
+                <div
+                  class="dt-top-pad-guide dt-bottom-pad-guide"
+                  [class.dt-top-pad-guide--dragging]="bottomPadDrag"
+                  [style.top]="bottomPadGuideTopCss"
+                >
+                  <div
+                    class="dt-top-pad-grip"
+                    title="Drag up/down to set Bottom space · double-click = Auto"
+                    (pointerdown)="startBottomPadDrag($event)"
+                    (pointermove)="moveBottomPadDrag($event)"
+                    (pointerup)="endBottomPadDrag($event)"
+                    (pointercancel)="endBottomPadDrag($event)"
+                    (dblclick)="resetBottomPad()"
+                  >
+                    <i class="fa-solid fa-grip-lines"></i>
+                  </div>
+                  <span class="dt-top-pad-label dt-bottom-pad-label">
+                    Bottom {{ bottomPadLabelMm }} mm{{ form.bottomPaddingMm == null ? ' (Auto)' : '' }}
+                  </span>
                 </div>
 
                 <!-- Wrap Quill so its toolbar (sibling of host) is destroyed with *ngIf -->

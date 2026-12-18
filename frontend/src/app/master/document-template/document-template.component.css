@@ -156,6 +156,11 @@
   background: #0a58ca;
 }
 
+/* Bottom space handle: label sits below the line (inside the bottom margin) */
+.dt-bottom-pad-label {
+  top: 4px;
+}
+
 /**
  * Full A4 letterhead PNG: window into top / bottom of the same image
  * (background-size = full page so logo + GSTN / certs are not cropped).
