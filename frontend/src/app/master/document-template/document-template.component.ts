@@ -760,8 +760,8 @@ export class DocumentTemplateComponent implements OnInit, OnDestroy {
     salary: [],
     bond: [
       { key: 'fixed_cost', label: 'Fixed cost (monthly CTC)' },
-      { key: 'recruitment_cost', label: 'Recruitment cost (40% of monthly CTC)' },
-      { key: 'training_cost', label: 'Training cost (60% of monthly CTC)' },
+      { key: 'recruitment_cost', label: 'Recruitment cost (60% of monthly CTC)' },
+      { key: 'training_cost', label: 'Training cost (40% of monthly CTC)' },
       { key: 'salary_per_day', label: 'Salary per day (monthly CTC ÷ 30)' },
       { key: 'computer_time_per_day', label: 'Computer time per day (50% of salary/day)' },
       { key: 'calendar_days_month', label: 'Calendar days / month (30)' },

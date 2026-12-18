@@ -202,14 +202,14 @@ function fmtAmount(n) {
 
 /**
  * Service / bond cost figures — same rules as the Service Agreement screen:
- * fixed = monthly CTC; recruitment 40%; training 60%; day rate = CTC/30; computer = half day rate.
+ * fixed = monthly CTC; recruitment 60%; training 40%; day rate = CTC/30; computer = half day rate.
  */
 function buildBondCostVars(monthlyCtc) {
   const ctc = Math.round(Number(monthlyCtc) || 0);
   const calendarDays = 30;
   const workingDays = 22;
-  const recruitment = Math.round(ctc * 0.4);
-  const training = Math.round(ctc * 0.6);
+  const recruitment = Math.round(ctc * 0.6);
+  const training = Math.round(ctc * 0.4);
   const salaryPerDay = ctc ? Math.round(ctc / calendarDays) : 0;
   const computerPerDay = salaryPerDay ? Math.round(salaryPerDay / 2) : 0;
   return {
@@ -482,8 +482,8 @@ exports.getVariableCatalog = async (req, res) => {
     ],
     bond: [
       { key: 'fixed_cost', label: 'Fixed cost (monthly CTC)' },
-      { key: 'recruitment_cost', label: 'Recruitment cost (40% of monthly CTC)' },
-      { key: 'training_cost', label: 'Training cost (60% of monthly CTC)' },
+      { key: 'recruitment_cost', label: 'Recruitment cost (60% of monthly CTC)' },
+      { key: 'training_cost', label: 'Training cost (40% of monthly CTC)' },
       { key: 'salary_per_day', label: 'Salary per day (monthly CTC ÷ 30)' },
       { key: 'computer_time_per_day', label: 'Computer time per day (50% of salary/day)' },
       { key: 'calendar_days_month', label: 'Calendar days / month (30)' },
@@ -2137,3 +2137,5 @@ exports.deleteGeneratedDocuments = async (req, res) => {
     return Helper.response(false, error.message, {}, res, 500);
   }
 };
+
+exports.buildVariableMap = buildVariableMap;

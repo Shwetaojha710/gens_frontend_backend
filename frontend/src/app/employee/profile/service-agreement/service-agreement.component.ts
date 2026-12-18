@@ -239,13 +239,13 @@ export class ServiceAgreementComponent {
     });
   }
 
-  /** Fixed cost = monthly CTC; Recruitment = 40% of CTC; Training = 60% of CTC. */
+  /** Fixed cost = monthly CTC; Recruitment = 60% of CTC; Training = 40% of CTC. */
   applyCostFromCtc(ctcAmount?: number): void {
     const ctc = Number(ctcAmount != null ? ctcAmount : this.form.ctc) || 0;
     if (!ctc) return;
     this.form.fixedCost = Math.round(ctc);
-    this.form.recruitmentCost = Math.round(ctc * 0.4);
-    this.form.trainingCost = Math.round(ctc * 0.6);
+    this.form.recruitmentCost = Math.round(ctc * 0.6);
+    this.form.trainingCost = Math.round(ctc * 0.4);
     this.form.salaryPerDay = Math.round(ctc / 30);
     this.form.computerTimePerDay = Math.round(this.form.salaryPerDay / 2);
   }
