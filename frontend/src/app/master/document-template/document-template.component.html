@@ -452,18 +452,52 @@
                 </small>
               </div>
 
+              <!-- Bond / Service Agreement dynamic costs -->
+              <div class="dt-panel-section">
+                <div class="dt-panel-title">Bond / Service costs</div>
+                <small class="text-muted d-block mb-2">
+                  Auto-calculated from the employee’s <b>monthly CTC</b> when you generate the letter:
+                </small>
+                <ul class="small text-muted mb-2 ps-3">
+                  <li><code>fixed_cost</code> = monthly CTC</li>
+                  <li><code>recruitment_cost</code> = 40% of CTC</li>
+                  <li><code>training_cost</code> = 60% of CTC</li>
+                  <li><code>salary_per_day</code> = CTC ÷ 30</li>
+                  <li><code>computer_time_per_day</code> = 50% of salary/day</li>
+                </ul>
+                <div class="d-flex flex-wrap gap-1">
+                  <button
+                    type="button"
+                    class="btn btn-sm btn-outline-primary"
+                    (mousedown)="$event.preventDefault()"
+                    (click)="insertBondCostClause()"
+                  >
+                    Insert cost clause
+                  </button>
+                  <button
+                    type="button"
+                    class="btn btn-sm btn-outline-secondary"
+                    (mousedown)="$event.preventDefault()"
+                    (click)="varFilter = 'cost'"
+                    title="Filter Insert Variable to bond cost chips"
+                  >
+                    Show variables
+                  </button>
+                </div>
+              </div>
+
               <!-- Variables -->
               <div class="dt-panel-section">
                 <div class="dt-panel-title">Insert variable</div>
                 <small class="text-muted d-block mb-1">
                   Click to insert at the cursor. Employee fields come from the joining form;
-                  <b>Salary</b> amounts come from the employee's salary setup
-                  (search e.g. <code>sal_</code>, basic, ctc, hra).
+                  <b>Salary</b> / <b>Bond</b> amounts come from the employee's salary setup
+                  (search e.g. <code>sal_</code>, <code>fixed_cost</code>, <code>salary_per_day</code>).
                 </small>
                 <input
                   type="search"
                   class="form-control form-control-sm mb-2"
-                  placeholder="Search variables… e.g. sal_, basic, hra, phone"
+                  placeholder="Search variables… e.g. fixed_cost, salary_per_day, hra"
                   [(ngModel)]="varFilter"
                 />
                 <div class="var-groups">

@@ -758,6 +758,15 @@ export class DocumentTemplateComponent implements OnInit, OnDestroy {
       },
     ],
     salary: [],
+    bond: [
+      { key: 'fixed_cost', label: 'Fixed cost (monthly CTC)' },
+      { key: 'recruitment_cost', label: 'Recruitment cost (40% of monthly CTC)' },
+      { key: 'training_cost', label: 'Training cost (60% of monthly CTC)' },
+      { key: 'salary_per_day', label: 'Salary per day (monthly CTC ÷ 30)' },
+      { key: 'computer_time_per_day', label: 'Computer time per day (50% of salary/day)' },
+      { key: 'calendar_days_month', label: 'Calendar days / month (30)' },
+      { key: 'working_days_month', label: 'Working days / month (22)' },
+    ],
     company: [],
   };
   letterheadUrl: string | null = null;
@@ -3788,16 +3797,18 @@ ${paginatorScriptTag(paginateCfg)}
   private static readonly VAR_GROUP_LABELS: Record<string, string> = {
     employee: 'Employee / Job',
     salary: 'Salary',
+    bond: 'Bond / Service costs',
     personal: 'Personal',
     contact: 'Contact & Address',
     guarantor: 'Guarantor',
     company: 'Company',
   };
 
-  /** Preferred order so Salary appears near the top of Insert Variable. */
+  /** Preferred order so Salary / Bond appear near the top of Insert Variable. */
   private static readonly VAR_GROUP_ORDER = [
     'employee',
     'salary',
+    'bond',
     'personal',
     'contact',
     'guarantor',
@@ -4663,9 +4674,14 @@ ${paginatorScriptTag(paginateCfg)}
     root.addEventListener(
       'paste',
       (ev: ClipboardEvent) => {
-        // Text boxes take plain text (handled by TextBoxBlot)
-        if ((ev.target as HTMLElement | null)?.closest?.('.hr-tb-text')) return;
+        const target = ev.target as HTMLElement | null;
         const html = ev.clipboardData?.getData('text/html') || '';
+        const pCount = (html.match(/<p\b/gi) || []).length;
+        const isFullDoc = pCount >= 5 || html.length > 4000;
+        // Small paste into a text box / annexure cell stays local
+        if (!isFullDoc && (target?.closest?.('.hr-tb-text') || target?.closest?.('.hr-annexure-cell'))) {
+          return;
+        }
         if (!html || !this.looksLikeRichOrWordHtml(html)) return;
 
         ev.preventDefault();
@@ -4675,19 +4691,180 @@ ${paginatorScriptTag(paginateCfg)}
         if (!cleaned.trim()) return;
 
         const quill = this.quill!;
+        // Full-document paste while caret is in a nested box: insert into the letter, not the box
+        if (isFullDoc && (target?.closest?.('.hr-tb-text') || target?.closest?.('.hr-annexure-cell'))) {
+          quill.setSelection(Math.max(0, quill.getLength() - 1), 0, 'silent');
+        }
         const range = quill.getSelection(true);
         let index = range ? range.index : Math.max(0, quill.getLength() - 1);
         const length = range && range.length ? range.length : 0;
         if (length > 0) {
           quill.deleteText(index, length, 'user');
         }
-        // Insert cleaned Word HTML through Quill clipboard (uses our style formats)
-        quill.clipboard.dangerouslyPasteHTML(index, cleaned, 'user');
+        this.insertHtmlPreservingContent(index, cleaned, 'user');
         this.form.bodyHtml = quill.root.innerHTML;
         this.refreshPrintPreview(false);
       },
       true,
     );
+  }
+
+  /** Plain text length of HTML — used to detect Quill convert dropping pasted content. */
+  private htmlToPlain(html: string): string {
+    try {
+      const d = new DOMParser().parseFromString(String(html || ''), 'text/html');
+      return String(d.body.textContent || '')
+        .replace(/\u00a0/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+    } catch {
+      return String(html || '')
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+    }
+  }
+
+  private deltaToPlain(delta: Delta): string {
+    return (delta?.ops || [])
+      .map((op: any) => (typeof op.insert === 'string' ? op.insert : op.insert ? ' ' : ''))
+      .join('')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  private htmlToDeltaSafe(html: string): Delta {
+    if (!this.quill || !html) return new Delta();
+    try {
+      const raw = (this.quill.clipboard as any).convert({ html });
+      if (!raw) return new Delta();
+      return raw instanceof Delta ? raw : new Delta(raw);
+    } catch {
+      return new Delta();
+    }
+  }
+
+  private deltaInsertLength(delta: Delta): number {
+    let n = 0;
+    (delta?.ops || []).forEach((op: any) => {
+      if (typeof op.insert === 'string') n += op.insert.length;
+      else if (op.insert) n += 1;
+    });
+    return n;
+  }
+
+  /**
+   * Word wraps a whole letter in WordSection1 / nested DIVs. Unwrap so Quill
+   * sees real paragraphs/tables instead of one giant DIV (which drops content).
+   */
+  private unwrapWordPasteWrappers(html: string): string {
+    try {
+      const doc = new DOMParser().parseFromString(
+        `<div id="hr-paste-root">${html}</div>`,
+        'text/html',
+      );
+      let root: HTMLElement = doc.getElementById('hr-paste-root') || doc.body;
+      for (let i = 0; i < 10; i++) {
+        const kids = Array.from(root.childNodes).filter((n) => {
+          if (n.nodeType === Node.TEXT_NODE) return !!String(n.textContent || '').trim();
+          return n.nodeType === Node.ELEMENT_NODE;
+        });
+        if (kids.length !== 1 || kids[0].nodeType !== Node.ELEMENT_NODE) break;
+        const el = kids[0] as HTMLElement;
+        if (
+          !/^(DIV|SECTION|ARTICLE|CENTER|SPAN)$/i.test(el.tagName) ||
+          el.classList.contains('page-break') ||
+          el.classList.contains('hr-annexure-slot') ||
+          el.classList.contains('hr-tb-row')
+        ) {
+          break;
+        }
+        root = el;
+      }
+      // Word page-break-before → our page-break blot
+      root.querySelectorAll<HTMLElement>('[style]').forEach((el) => {
+        const st = (el.getAttribute('style') || '').toLowerCase();
+        if (!/page-break-(?:before|after)\s*:\s*always/.test(st)) return;
+        const mark = doc.createElement('div');
+        mark.className = 'page-break';
+        mark.setAttribute('data-page-break', '1');
+        el.parentElement?.insertBefore(mark, el);
+      });
+      return root.innerHTML;
+    } catch {
+      return html;
+    }
+  }
+
+  /** Top-level blocks so a long letter can be converted piece-by-piece. */
+  private splitHtmlIntoTopBlocks(html: string): string[] {
+    try {
+      const doc = new DOMParser().parseFromString(
+        `<div id="hr-paste-root">${html}</div>`,
+        'text/html',
+      );
+      const root = doc.getElementById('hr-paste-root') || doc.body;
+      const out: string[] = [];
+      Array.from(root.childNodes).forEach((n) => {
+        if (n.nodeType === Node.TEXT_NODE) {
+          const t = String(n.textContent || '').trim();
+          if (t) out.push(`<p>${this.escapeHtml(t)}</p>`);
+          return;
+        }
+        if (n.nodeType !== Node.ELEMENT_NODE) return;
+        const el = n as HTMLElement;
+        if (/^(SCRIPT|STYLE|META|LINK)$/i.test(el.tagName)) return;
+        out.push(el.outerHTML);
+      });
+      return out.length ? out : [html];
+    } catch {
+      return [html];
+    }
+  }
+
+  /**
+   * Insert HTML at `index` without Quill dropping most of a Word letter.
+   * Whole-document convert often keeps only the last fragment; we unwrap
+   * wrappers and, if text is still missing, paste each top-level block.
+   */
+  private insertHtmlPreservingContent(
+    index: number,
+    html: string,
+    source: 'user' | 'silent' = 'user',
+  ): void {
+    const quill = this.quill;
+    if (!quill) return;
+    const prepared = this.unwrapWordPasteWrappers(html);
+    const sourcePlain = this.htmlToPlain(prepared);
+    const whole = this.htmlToDeltaSafe(prepared);
+    const wholePlain = this.deltaToPlain(whole);
+    const keepWhole =
+      sourcePlain.length < 80 ||
+      wholePlain.length >= Math.floor(sourcePlain.length * 0.85);
+
+    let delta = whole;
+    if (!keepWhole) {
+      const parts = this.splitHtmlIntoTopBlocks(prepared);
+      let combined = new Delta();
+      for (const part of parts) {
+        const piece = this.htmlToDeltaSafe(part);
+        if (piece.ops?.length) {
+          combined = combined.concat(piece);
+          continue;
+        }
+        const text = this.htmlToPlain(part);
+        if (text) combined = combined.insert(text + '\n');
+      }
+      const combinedPlain = this.deltaToPlain(combined);
+      if (combinedPlain.length >= wholePlain.length) delta = combined;
+    }
+
+    if (!delta.ops?.length) {
+      if (sourcePlain) quill.insertText(index, sourcePlain, source);
+      return;
+    }
+    const at = Math.max(0, Math.min(index, Math.max(0, quill.getLength() - 1)));
+    quill.updateContents(new Delta().retain(at).concat(delta), source);
   }
 
   private looksLikeRichOrWordHtml(html: string): boolean {
@@ -4706,11 +4883,19 @@ ${paginatorScriptTag(paginateCfg)}
   /** Strip Word junk; keep font/size/color/align/bold/tables/images. */
   private cleanWordPasteHtml(html: string): string {
     let h = String(html || '');
+    // Prefer the actual copied body (Word wraps extra header/footer chrome around it)
+    const fragStart = h.indexOf('<!--StartFragment-->');
+    const fragEnd = h.indexOf('<!--EndFragment-->');
+    if (fragStart >= 0 && fragEnd > fragStart) {
+      const head = h.slice(0, fragStart); // keep <style> from <head>
+      const frag = h.slice(fragStart + '<!--StartFragment-->'.length, fragEnd);
+      h = head + frag;
+    }
     // Word puts most formatting in <style> classes (p.MsoNormal {font-size:12pt; font-family:…}).
     // Copy those onto the elements as inline styles BEFORE the <style> block is stripped.
     h = this.inlineClipboardStyleRules(h);
-    h = h.replace(/<!--\[if[\s\S]*?<!\[endif\]-->/gi, '');
-    h = h.replace(/<!--[\s\S]*?-->/g, '');
+    // NOTE: comments (Word's <!--[if …]> blocks) are removed as DOM comment nodes below.
+    // A regex here could run from one comment to a much later one and delete real content.
     h = h.replace(/<\/?(?:xml|o:p|w:[^>\s]+)[^>]*>/gi, '');
     h = h.replace(/<style[\s\S]*?<\/style>/gi, '');
     h = h.replace(/<script[\s\S]*?<\/script>/gi, '');
@@ -4719,10 +4904,136 @@ ${paginatorScriptTag(paginateCfg)}
 
     try {
       const doc = new DOMParser().parseFromString(h, 'text/html');
+      this.removeCommentNodes(doc.body);
+      this.convertWordPageBreaks(doc.body);
       this.normalizeWordDom(doc.body);
       return this.stripDefaultTabIndent(doc.body.innerHTML);
     } catch (_) {
       return this.stripDefaultTabIndent(h);
+    }
+  }
+
+  /** Remove every comment node (Word conditional comments) without touching real content. */
+  private removeCommentNodes(root: HTMLElement): void {
+    const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_COMMENT);
+    const comments: Node[] = [];
+    while (walker.nextNode()) comments.push(walker.currentNode);
+    comments.forEach((c) => c.parentNode?.removeChild(c));
+  }
+
+  /**
+   * Word / Google Docs page breaks → editor page-break blocks (<div class="page-break">),
+   * which the editor and print paginator treat as "start a new page here".
+   *  - <br style="page-break-before:always"> (Word manual page break)
+   *  - blocks with page-break-before / break-before: page  → break before the block
+   *  - blocks with page-break-after / break-after: page    → break after the block
+   */
+  private convertWordPageBreaks(root: HTMLElement): void {
+    const doc = root.ownerDocument;
+    const isBreak = (v: string | null, side: 'before' | 'after') =>
+      !!v &&
+      new RegExp(`(?:page-break-${side}\\s*:\\s*always|(?:^|;|\\s)break-${side}\\s*:\\s*page)`, 'i').test(v);
+    const topOf = (el: Node): Node => {
+      let n: Node = el;
+      while (n.parentNode && n.parentNode !== root) n = n.parentNode;
+      return n;
+    };
+    const marker = () => {
+      const d = doc.createElement('div');
+      d.className = 'page-break';
+      d.setAttribute('data-page-break', '1');
+      return d;
+    };
+    const isMarker = (n: Node | null) =>
+      !!n && n.nodeType === 1 && (n as HTMLElement).classList.contains('page-break');
+    const isBlankText = (n: Node | null) => !!n && n.nodeType === 3 && !/\S/.test(n.nodeValue || '');
+    const prevReal = (n: Node) => {
+      let p = n.previousSibling;
+      while (isBlankText(p)) p = p!.previousSibling;
+      return p;
+    };
+    const nextReal = (n: Node | null) => {
+      let x = n ? n.nextSibling : null;
+      while (isBlankText(x)) x = x!.nextSibling;
+      return x;
+    };
+    const insertBefore = (top: Node) => {
+      if (isMarker(prevReal(top))) return; // never two breaks in a row (= empty page)
+      root.insertBefore(marker(), top);
+    };
+    const insertAfter = (top: Node) => {
+      if (isMarker(nextReal(top))) return;
+      root.insertBefore(marker(), top.nextSibling);
+    };
+    const isEmptyBlock = (n: Node) =>
+      n.nodeType === 1 &&
+      !(n as HTMLElement).textContent?.replace(/\u00a0/g, ' ').trim() &&
+      !(n as HTMLElement).querySelector('img,table,hr');
+    const stripBreakStyle = (el: HTMLElement) => {
+      ['page-break-before', 'page-break-after', 'break-before', 'break-after'].forEach((p) =>
+        el.style.removeProperty(p),
+      );
+    };
+
+    // 1. <br> page breaks
+    Array.from(root.querySelectorAll<HTMLElement>('br')).forEach((br) => {
+      if (!isBreak(br.getAttribute('style'), 'before')) return;
+      const top = topOf(br);
+      if (top === br) {
+        insertBefore(br);
+        br.remove();
+        return;
+      }
+      // Text before the break inside the same paragraph → break goes after it, else before.
+      const range = doc.createRange();
+      range.setStartBefore(top.firstChild || top);
+      range.setEndBefore(br);
+      const textBefore = range.toString().replace(/\u00a0/g, ' ').trim();
+      const brParent = br.parentElement;
+      br.remove();
+      // Remove the empty wrapper span Word puts around the break
+      if (brParent && brParent !== top && !brParent.textContent?.trim() && !brParent.querySelector('img')) {
+        brParent.remove();
+      }
+      if (textBefore) insertAfter(top);
+      else insertBefore(top);
+      // Word puts the break in its own paragraph — drop it once it is empty,
+      // otherwise it becomes a blank line at the top of the new page.
+      if (top.parentNode === root && isEmptyBlock(top)) root.removeChild(top);
+    });
+
+    // 2. block-level page-break-before / after
+    Array.from(root.querySelectorAll<HTMLElement>('[style]')).forEach((el) => {
+      const st = el.getAttribute('style');
+      if (el.tagName === 'BR' || !st) return;
+      const before = isBreak(st, 'before');
+      const after = isBreak(st, 'after');
+      if (!before && !after) return;
+      const top = topOf(el);
+      if (before) insertBefore(top);
+      if (after) insertAfter(top);
+      stripBreakStyle(el);
+    });
+
+    // Collapse breaks that ended up next to each other, then drop leading / trailing ones
+    Array.from(root.children).forEach((el) => {
+      if (isMarker(el) && isMarker(prevReal(el))) el.remove();
+    });
+    const firstReal = () => (isBlankText(root.firstChild) ? nextReal(root.firstChild) : root.firstChild);
+    let f = firstReal();
+    while (isMarker(f)) {
+      root.removeChild(f!);
+      f = firstReal();
+    }
+    const lastReal = () => {
+      let l = root.lastChild;
+      while (isBlankText(l)) l = l!.previousSibling;
+      return l;
+    };
+    let l = lastReal();
+    while (isMarker(l)) {
+      root.removeChild(l!);
+      l = lastReal();
     }
   }
 
@@ -4820,6 +5131,10 @@ ${paginatorScriptTag(paginateCfg)}
         'text-align',
         'text-decoration',
         'line-height',
+        'page-break-before',
+        'page-break-after',
+        'break-before',
+        'break-after',
       ];
       const ownInline = new WeakMap<HTMLElement, Set<string>>();
       const own = (el: HTMLElement) => {
@@ -4970,13 +5285,13 @@ ${paginatorScriptTag(paginateCfg)}
 
     try {
       this.quill.setText('', 'silent');
-      this.quill.clipboard.dangerouslyPasteHTML(0, safe, 'silent');
+      this.insertHtmlPreservingContent(0, safe, 'silent');
       this.quill.root.classList.remove('ql-blank');
       this.form.bodyHtml = this.stripDefaultTabIndent(
         this.quill.root.innerHTML || safe,
       );
     } catch (e) {
-      console.warn('dangerouslyPasteHTML failed', e);
+      console.warn('insertHtmlPreservingContent failed', e);
       // Stay on Quill — try a simpler paste rather than switching editors
       try {
         this.quill.setText(safe.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim() || '\n', 'silent');
@@ -5795,6 +6110,44 @@ ${paginatorScriptTag(paginateCfg)}
     index = Math.min(index, this.quill.getLength() - 1);
     this.insertAnnexureSlot(index, newPage, moved?.content || null);
     this.form.includeSalaryAnnexure = true;
+  }
+
+  /**
+   * Insert the standard Service Agreement bond-cost bullets with dynamic variables.
+   * On generate: fixed/recruitment/training from monthly CTC; day rates = CTC÷30 and 50%.
+   */
+  insertBondCostClause(): void {
+    const html =
+      '<ul>' +
+      '<li>Fixed cost of <strong>Rs. {{fixed_cost}}</strong> which includes ' +
+      '<strong>Rs. {{recruitment_cost}}</strong> Recruitment cost and ' +
+      '<strong>Rs. {{training_cost}}</strong> Training cost.</li>' +
+      '<li>100% of fixed salary paid by the Company to the Engineer during the FT period, which is calculated at ' +
+      'Rs. <strong>{{salary_per_day}}</strong> per day (Average calendar day per month is considered at ' +
+      '{{calendar_days_month}} days. In case the Engineer resigns in middle of any month, the number of days ' +
+      'worked in that month would be considered for calculation).</li>' +
+      '<li>50% of Total computer time utilized is calculated at Rs. <strong>{{computer_time_per_day}}</strong> per day ' +
+      '(Average working day per month is considered at {{working_days_month}} days. In case the Engineer resigns in ' +
+      'middle of any month, the number of days worked in that month would be considered for the calculation).</li>' +
+      '</ul><p><br></p>';
+
+    if (this.useRichEditor) {
+      this.insertHtmlAtCaret(html);
+      this.notyf.success('Bond cost clause inserted — amounts fill from the employee’s monthly CTC');
+      return;
+    }
+    if (!this.quill) {
+      this.form.bodyHtml = (this.form.bodyHtml || '') + html;
+      this.refreshPrintPreview(false);
+      this.notyf.success('Bond cost clause inserted');
+      return;
+    }
+    const range = this.quill.getSelection(true);
+    const index = range ? range.index : Math.max(0, this.quill.getLength() - 1);
+    this.quill.clipboard.dangerouslyPasteHTML(index, html, 'user');
+    this.form.bodyHtml = this.quill.root.innerHTML;
+    this.refreshPrintPreview(false);
+    this.notyf.success('Bond cost clause inserted — amounts fill from the employee’s monthly CTC');
   }
 
   insertVariable(key: string): void {

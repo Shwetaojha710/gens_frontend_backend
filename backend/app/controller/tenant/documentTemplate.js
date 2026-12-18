@@ -193,6 +193,42 @@ function moneyOrBlank(n) {
   return num ? fmtMoney(num) : BLANK;
 }
 
+/** Plain Indian-format amount for clauses that already say "Rs." (e.g. 12,500). */
+function fmtAmount(n) {
+  const num = Math.round(Number(n || 0));
+  if (!num) return BLANK;
+  return num.toLocaleString('en-IN', { maximumFractionDigits: 0 });
+}
+
+/**
+ * Service / bond cost figures — same rules as the Service Agreement screen:
+ * fixed = monthly CTC; recruitment 40%; training 60%; day rate = CTC/30; computer = half day rate.
+ */
+function buildBondCostVars(monthlyCtc) {
+  const ctc = Math.round(Number(monthlyCtc) || 0);
+  const calendarDays = 30;
+  const workingDays = 22;
+  const recruitment = Math.round(ctc * 0.4);
+  const training = Math.round(ctc * 0.6);
+  const salaryPerDay = ctc ? Math.round(ctc / calendarDays) : 0;
+  const computerPerDay = salaryPerDay ? Math.round(salaryPerDay / 2) : 0;
+  return {
+    calendar_days_month: String(calendarDays),
+    working_days_month: String(workingDays),
+    fixed_cost: ctc ? fmtAmount(ctc) : BLANK,
+    recruitment_cost: recruitment ? fmtAmount(recruitment) : BLANK,
+    training_cost: training ? fmtAmount(training) : BLANK,
+    salary_per_day: salaryPerDay ? fmtAmount(salaryPerDay) : BLANK,
+    computer_time_per_day: computerPerDay ? fmtAmount(computerPerDay) : BLANK,
+    // Raw numbers (no commas) for optional math / tables
+    fixed_cost_num: ctc ? String(ctc) : BLANK,
+    recruitment_cost_num: recruitment ? String(recruitment) : BLANK,
+    training_cost_num: training ? String(training) : BLANK,
+    salary_per_day_num: salaryPerDay ? String(salaryPerDay) : BLANK,
+    computer_time_per_day_num: computerPerDay ? String(computerPerDay) : BLANK,
+  };
+}
+
 /**
  * Active salary setup of an employee, read like getActiveSalaryComponents (salary.js):
  * earnings = basics + allowances, benefits = deductions except plain "deduction" rows.
@@ -443,6 +479,15 @@ exports.getVariableCatalog = async (req, res) => {
       { key: 'guarantor_age', label: 'Guarantor Age' },
       { key: 'guarantor_relation', label: 'Guarantor Relation' },
       { key: 'guarantor_address', label: 'Guarantor Address' },
+    ],
+    bond: [
+      { key: 'fixed_cost', label: 'Fixed cost (monthly CTC)' },
+      { key: 'recruitment_cost', label: 'Recruitment cost (40% of monthly CTC)' },
+      { key: 'training_cost', label: 'Training cost (60% of monthly CTC)' },
+      { key: 'salary_per_day', label: 'Salary per day (monthly CTC ÷ 30)' },
+      { key: 'computer_time_per_day', label: 'Computer time per day (50% of salary/day)' },
+      { key: 'calendar_days_month', label: 'Calendar days / month (30)' },
+      { key: 'working_days_month', label: 'Working days / month (22)' },
     ],
     company: [
       { key: 'company_name', label: 'Company Name' },
@@ -900,6 +945,7 @@ async function buildVariableMap(tenantId, employeeId, hrName, issueDate) {
     salary_annexure: salaryAnnexureHtml(structure, fmtDate(emp.joiningDate)),
     salary_annexure_table: salaryAnnexureHtml(structure, fmtDate(emp.joiningDate), true),
     ...salVars,
+    ...buildBondCostVars(monthlyCtc),
     company_name: tenant?.companyName || BLANK,
     company_address: tenant?.companyAddress || BLANK,
     hr_name: hrName || BLANK,
