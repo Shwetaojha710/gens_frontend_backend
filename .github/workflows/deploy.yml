@@ -370,6 +370,100 @@ jobs:
             pm2 jlist 2>/dev/null | node -e "const raw=require('fs').readFileSync(0,'utf8'); const s=raw.indexOf('['); const e=raw.lastIndexOf(']'); if(s<0||e<0){console.error('No JSON from pm2 jlist:', raw.slice(0,300)); process.exit(1);} const d=JSON.parse(raw.slice(s,e+1)); const p=d.find(x=>x.name===process.argv[1]); if(!p||p.pm2_env.status!=='online'){console.error('PM2 not online', p&&p.pm2_env&&p.pm2_env.status); process.exit(1)}; console.log('PM2 online:', p.name)" "\$PM2_NAME"
           EOF
 
+      # Only gens.demoquaeretech.in (main). Staging uses this workflow too, and gens.in uses deploy-production.yml.
+      - name: Deploy Python FFD service to demo
+        if: github.ref_name == 'main'
+        run: |
+          set -e
+          APP_ROOT="${{ steps.env.outputs.APP_ROOT }}"
+          rsync -avz \
+            --omit-dir-times \
+            --no-perms \
+            --no-owner \
+            --no-group \
+            --exclude=.venv \
+            --exclude=__pycache__ \
+            --exclude='*.pyc' \
+            --exclude=document-layout-studio/data \
+            --exclude='*.log' \
+            python-service/ \
+            ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_HOST }}:${APP_ROOT}/python-service/
+
+          ssh ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_HOST }} bash -s << EOF
+            set -e
+            export NVM_DIR="\$HOME/.nvm"
+            [ -s "\$NVM_DIR/nvm.sh" ] && . "\$NVM_DIR/nvm.sh"
+            export PATH="\$PATH:/usr/local/bin:\$HOME/.nvm/versions/node/\$(ls \$HOME/.nvm/versions/node 2>/dev/null | tail -1)/bin"
+
+            APP_ROOT="${{ steps.env.outputs.APP_ROOT }}"
+            PY_DIR="\$APP_ROOT/python-service"
+            cd "\$PY_DIR"
+
+            if ! command -v python3 >/dev/null 2>&1; then
+              echo "ERROR: python3 is not installed on the demo server"
+              exit 1
+            fi
+            python3 --version
+
+            if [ ! -x "\$PY_DIR/.venv/bin/python" ]; then
+              if ! python3 -m venv "\$PY_DIR/.venv"; then
+                echo "python3 venv unavailable; trying to install python3-venv"
+                sudo -n apt-get update
+                sudo -n apt-get install -y python3-venv
+                python3 -m venv "\$PY_DIR/.venv"
+              fi
+            fi
+            "\$PY_DIR/.venv/bin/python" -m pip install --upgrade pip
+            "\$PY_DIR/.venv/bin/python" -m pip install -r "\$PY_DIR/document-layout-studio/requirements.txt"
+            "\$PY_DIR/.venv/bin/python" -c "import fitz; print('PyMuPDF', fitz.__doc__)"
+
+            if ! command -v soffice >/dev/null 2>&1 && ! command -v libreoffice >/dev/null 2>&1; then
+              echo "LibreOffice not found; installing it for document rendering"
+              sudo -n apt-get update
+              sudo -n DEBIAN_FRONTEND=noninteractive apt-get install -y libreoffice-writer fonts-liberation
+            fi
+            if command -v soffice >/dev/null 2>&1 || command -v libreoffice >/dev/null 2>&1; then
+              echo "LibreOffice available"
+            else
+              echo "ERROR: LibreOffice is not available on the demo server"
+              exit 1
+            fi
+
+            # Use the same internal key as the Node API. Fall back to the application default.
+            FFD_KEY="dev-ffd-local-key"
+            if [ -f "\$APP_ROOT/api/.env" ]; then
+              ENV_KEY=\$(grep -E '^[[:space:]]*FFD_INTERNAL_KEY=' "\$APP_ROOT/api/.env" | tail -1 | cut -d= -f2- | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*\$//' -e 's/^"//' -e 's/"\$//' -e "s/^'//" -e "s/'\$//" || true)
+              if [ -n "\$ENV_KEY" ]; then
+                FFD_KEY="\$ENV_KEY"
+              fi
+            fi
+
+            mkdir -p "\$PY_DIR/document-layout-studio/data"
+            pm2 delete gens-ffd >/dev/null 2>&1 || true
+            FFD_INTERNAL_KEY="\$FFD_KEY" FFD_PORT=5050 pm2 start "\$PY_DIR/ffd_gateway.py" \
+              --name gens-ffd \
+              --interpreter "\$PY_DIR/.venv/bin/python" \
+              --cwd "\$PY_DIR"
+            pm2 save
+
+            ok=0
+            for i in 1 2 3 4 5 6 7 8 9 10; do
+              sleep 2
+              if curl -fsS --max-time 5 -H "X-FFD-Key: \$FFD_KEY" http://127.0.0.1:5050/internal/health > /tmp/ffd-health.json; then
+                ok=1
+                break
+              fi
+            done
+            if [ "\$ok" != "1" ]; then
+              echo "ERROR: Python FFD service did not become healthy on 127.0.0.1:5050"
+              pm2 logs gens-ffd --lines 40 --nostream || true
+              exit 1
+            fi
+            "\$PY_DIR/.venv/bin/python" -c "import json; d=json.load(open('/tmp/ffd-health.json')); print('Python FFD health ok:', d.get('ok'), 'libreoffice:', d.get('libreoffice'), 'port:', d.get('port')); raise SystemExit(0 if d.get('ok') and d.get('libreoffice') else 1)"
+            rm -f /tmp/ffd-health.json
+            pm2 jlist 2>/dev/null | node -e "const raw=require('fs').readFileSync(0,'utf8'); const s=raw.indexOf('['); const e=raw.lastIndexOf(']'); const d=JSON.parse(raw.slice(s,e+1)); const p=d.find(x=>x.name==='gens-ffd'); if(!p||p.pm2_env.status!=='online'){console.error('gens-ffd not online'); process.exit(1)}; console.log('PM2 online:', p.name)"
+          EOF
+
       - name: Post-deploy health check
         run: |
           set -e
