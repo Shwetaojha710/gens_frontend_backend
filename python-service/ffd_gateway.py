@@ -25,10 +25,11 @@ sys.path.insert(0, str(STUDIO))
 os.chdir(STUDIO)
 
 from app import MAX, TOKEN, records, render, validate  # noqa: E402
-from layout import dynamic_check, fill_tokens, sha, transform  # noqa: E402
+from layout import dynamic_check, fill_tokens, sha, transform, validate_mapping  # noqa: E402
 from legacy import prepare_upload  # noqa: E402
 from studio import atomic, escjson, loadmap, record  # noqa: E402
 from letterhead import apply_letterhead  # noqa: E402
+from body_images import apply_body_image, list_body_images  # noqa: E402
 from v12server import FIELDS, GROUPS, V12, employees, model  # noqa: E402
 
 INTERNAL_KEY = os.environ.get("FFD_INTERNAL_KEY", "")
@@ -141,6 +142,63 @@ def _engine_label(raw: str) -> str:
 
 
 class Gateway(V12):
+    def _edit_body_image(self, ident):
+        if not self.allowed():
+            return self.send(b"Invalid host", status=403)
+        try:
+            n = int(self.headers.get("Content-Length", "0"))
+            ct = self.headers.get("Content-Type", "")
+            if not 0 < n <= MAX or not ct.startswith("multipart/form-data;"):
+                raise ValueError("Upload limit 40 MB; multipart required.")
+            msg = BytesParser(policy=default).parsebytes(
+                b"Content-Type: " + ct.encode() + b"\r\nMIME-Version: 1.0\r\n\r\n" + self.rfile.read(n)
+            )
+            fields = {x.get_param("name", header="content-disposition"): x for x in msg.iter_parts()}
+
+            def field(name, default_value=""):
+                if name not in fields:
+                    return default_value
+                return (fields[name].get_payload(decode=True) or b"").decode("utf-8")
+
+            if not secrets.compare_digest(field("token"), TOKEN):
+                raise ValueError("Invalid session")
+            p, r = record(ident)
+            src = p / "master.docx"
+            action = field("action").strip()
+            media = field("imageId").strip()
+            image = fields["image"].get_payload(decode=True) if "image" in fields else None
+            nxt = p / "master.next.docx"
+            outn = p / "output.next.pdf"
+            result = apply_body_image(src, nxt, media, action, image, folder=p)
+            try:
+                render(nxt, outn, r["engine"])
+            except Exception:
+                nxt.unlink(missing_ok=True)
+                outn.unlink(missing_ok=True)
+                raise
+            src.unlink(missing_ok=True)
+            nxt.replace(src)
+            pdf = p / "output.pdf"
+            if pdf.exists():
+                pdf.unlink()
+            outn.replace(pdf)
+            idx = p / "visual-index.json"
+            if idx.exists():
+                idx.unlink()
+            mapping = p / "mapping.json"
+            if mapping.exists():
+                obj = json.loads(mapping.read_text(encoding="utf-8"))
+                obj["source_sha256"] = sha(src)
+                atomic(mapping, obj)
+            nr = validate(src, pdf)
+            r.update(nr)
+            r["source_sha256"] = sha(src)
+            atomic(p / "report.json", r)
+            result.update(ok=True, sha=sha(src))
+            return self.js(result)
+        except Exception as error:
+            return self.js({"error": str(error)}, 400)
+
     def do_GET(self):
         path = urlsplit(self.path).path
         parts = path.strip("/").split("/") if path != "/" else [""]
@@ -411,6 +469,10 @@ class Gateway(V12):
                 original_doc=(p / "original.doc").exists(),
             )
             try:
+                cfg["bodyImages"] = list_body_images(p / "master.docx", p / "output.pdf")
+            except Exception:
+                cfg["bodyImages"] = []
+            try:
                 cfg["rows"] = loadmap(p)
             except Exception:
                 cfg["rows"] = []
@@ -418,8 +480,116 @@ class Gateway(V12):
             return self.send(doc.encode())
         return super().do_GET()
 
+    def _form_fields(self):
+        n = int(self.headers.get("Content-Length", "0"))
+        ct = self.headers.get("Content-Type", "")
+        if not 0 < n <= MAX or not ct.startswith("multipart/form-data;"):
+            raise ValueError("Invalid request body")
+        msg = BytesParser(policy=default).parsebytes(
+            b"Content-Type: " + ct.encode() + b"\r\nMIME-Version: 1.0\r\n\r\n" + self.rfile.read(n)
+        )
+        fields = {x.get_param("name", header="content-disposition"): x for x in msg.iter_parts()}
+
+        def field(name, default_value=""):
+            if name not in fields:
+                return default_value
+            return (fields[name].get_payload(decode=True) or b"").decode("utf-8")
+
+        return field
+
+    def _save_visual_mapping(self, ident):
+        if not self.allowed():
+            return self.send(b"Invalid host", status=403)
+        try:
+            field = self._form_fields()
+            if not secrets.compare_digest(field("token"), TOKEN):
+                raise ValueError("Invalid session")
+            p, _record = record(ident)
+            src = p / "master.docx"
+            # Replacing or removing a signature changes the file hash, while the mapped text stays the same.
+            # The mapping is still checked against the current document text before it is saved.
+            rows = validate_mapping(src, json.loads(field("mapping")))
+            atomic(p / "mapping.json", {"source_sha256": sha(src), "rows": rows})
+            return self.js({"saved": len(rows), "sha": sha(src)})
+        except Exception as error:
+            return self.js({"error": str(error)}, 400)
+
+    def _generate_visual_document(self, ident):
+        if not self.allowed():
+            return self.send(b"Invalid host", status=403)
+        cleanup = None
+        try:
+            field = self._form_fields()
+            if not secrets.compare_digest(field("token"), TOKEN):
+                raise ValueError("Invalid session")
+            p, r = record(ident)
+            src = p / "master.docx"
+            rows = loadmap(p)
+            if not rows:
+                raise ValueError("Save mappings first.")
+            chosen = field("employee").strip()
+            candidates = []
+            emp_file = p / "gens_employees.json"
+            if emp_file.exists():
+                stored = json.loads(emp_file.read_text(encoding="utf-8"))
+                if isinstance(stored, list):
+                    candidates.extend(x for x in stored if isinstance(x, dict))
+            candidates.extend(x for x in employees() if isinstance(x, dict))
+            employee = next(
+                (
+                    e for e in candidates
+                    if chosen and chosen in {str(e.get("Gens_ID") or ""), str(e.get("Employee_ID") or "")}
+                ),
+                None,
+            )
+            if not employee:
+                raise ValueError("Select valid employee.")
+            values = json.loads(field("values"))
+            if not isinstance(values, dict):
+                raise ValueError("Mapped values do not match saved template.")
+            names = list(dict.fromkeys(x["name"] for x in rows if x.get("name")))
+            cleaned = {}
+            missing = []
+            for name in names:
+                value = values.get(name)
+                if value is None or (isinstance(value, str) and not value.strip()):
+                    value = employee.get(name) if isinstance(employee, dict) else ""
+                value = str(value or "").strip()
+                cleaned[name] = value
+                if not value:
+                    missing.append(name)
+            if missing:
+                raise ValueError("Complete all mapped values: " + ", ".join(missing[:12]))
+            jid = str(uuid.uuid4())
+            job = p / "runs" / jid
+            job.mkdir(parents=True)
+            cleanup = job
+            transform(src, job / "generated.docx", rows, cleaned)
+            render(job / "generated.docx", job / "generated.pdf", r["engine"])
+            result = dynamic_check(p / "output.pdf", job / "generated.pdf", rows, cleaned)
+            result.update(
+                id=jid,
+                created=datetime.now().isoformat(timespec="seconds"),
+                source_sha256=sha(src),
+                employee_id=employee.get("Employee_ID") or chosen,
+                employee_name=employee.get("Employee_Name") or "Employee",
+            )
+            atomic(job / "result.json", result)
+            cleanup = None
+            return self.js({"url": f"/run/{ident}/{jid}"})
+        except Exception as error:
+            if cleanup:
+                shutil.rmtree(cleanup, ignore_errors=True)
+            return self.js({"error": str(error)}, 400)
+
     def do_POST(self):
         parts = urlsplit(self.path).path.strip("/").split("/")
+        if parts[0] == "visualimage" and len(parts) == 2:
+            return self._edit_body_image(parts[1])
+        if parts[0] == "visualsave" and len(parts) == 2:
+            return self._save_visual_mapping(parts[1])
+        if parts[0] == "visualgenerate" and len(parts) == 2:
+            return self._generate_visual_document(parts[1])
         if parts[0] != "internal":
             return super().do_POST()
         if not _key_ok(self):

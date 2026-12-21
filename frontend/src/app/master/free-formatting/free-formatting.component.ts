@@ -23,6 +23,7 @@ export class FreeFormattingComponent implements OnInit, OnDestroy {
   templates: any[] = [];
   runs: any[] = [];
   employees: any[] = [];
+  employeeTab: 'active' | 'inactive' = 'active';
   loading = false;
   saving = false;
   serviceOk: boolean | null = null;
@@ -321,7 +322,7 @@ export class FreeFormattingComponent implements OnInit, OnDestroy {
   loadEmployees(): void {
     if (this.employeesLoading) return;
     this.employeesLoading = true;
-    this.master.getemployeeList().subscribe({
+    this.master.getEmployeeListAll().subscribe({
       next: (res: any) => {
         this.employeesLoading = false;
         if (res?.status === true) {
@@ -329,7 +330,9 @@ export class FreeFormattingComponent implements OnInit, OnDestroy {
           this.employees = list
             .filter((e: any) => e && e.value && e.value !== 'All')
             .map((e: any) => {
-              const label = String(e.label || '').trim();
+              const rawLabel = String(e.label || '').trim();
+              const inactive = /\(Inactive\)\s*$/i.test(rawLabel);
+              const label = rawLabel.replace(/\s*\(Inactive\)\s*$/i, '');
               const codeMatch = label.match(/\(([^)]+)\)\s*$/) || label.match(/[-–]\s*([A-Za-z0-9]+)\s*$/);
               const name = label
                 .replace(/\s*\([^)]+\)\s*$/, '')
@@ -342,6 +345,7 @@ export class FreeFormattingComponent implements OnInit, OnDestroy {
                 empCode: codeMatch ? codeMatch[1] : '',
                 firstName: parts[0] || name,
                 lastName: parts.slice(1).join(' '),
+                status: inactive ? 'inactive' : 'active',
               };
             });
         } else {
@@ -1132,6 +1136,20 @@ export class FreeFormattingComponent implements OnInit, OnDestroy {
 
   trackEmp = (_: number, e: any) => e?.id || e?.label;
 
+  employeeCount(status: 'active' | 'inactive'): number {
+    return this.employees.filter((e) => (e.status || 'active') === status).length;
+  }
+
+  setEmployeeTab(tab: 'active' | 'inactive'): void {
+    if (this.employeeTab === tab) return;
+    this.employeeTab = tab;
+    this.empSearch = '';
+    this.genEmployeeId = null;
+    this.genPreview = null;
+    this.visibleEmps = [];
+    this.showEmpList = false;
+  }
+
   onEmpType(term: string): void {
     this.empSearch = term;
     this.genEmployeeId = null;
@@ -1144,7 +1162,9 @@ export class FreeFormattingComponent implements OnInit, OnDestroy {
       return;
     }
     this.empFilterTimer = setTimeout(() => {
-      this.visibleEmps = this.employees.filter((e) => this.searchEmployee(q, e)).slice(0, 8);
+      this.visibleEmps = this.employees
+        .filter((e) => (e.status || 'active') === this.employeeTab && this.searchEmployee(q, e))
+        .slice(0, 8);
       this.showEmpList = true;
     }, 120);
   }

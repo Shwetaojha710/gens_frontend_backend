@@ -47,6 +47,13 @@
   z-index: 2;
 }
 
+.ffd-employee-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
 .ffd-emp-list {
   max-height: 180px;
   overflow-y: auto;
@@ -127,9 +134,16 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 8px;
   padding: 10px 14px;
+}
+
+.ffd-editor-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .ffd-editor-title {
@@ -142,6 +156,21 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
+}
+
+.ffd-icon-actions {
+  flex-wrap: nowrap;
+}
+
+.ffd-icon-actions .ffd-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 34px;
+  padding: 0;
+  flex: 0 0 36px;
+  font-size: 15px;
 }
 
 .ffd-editor-body {
@@ -160,6 +189,16 @@
 
 .ffd-mapper-hint strong {
   color: #185db9;
+}
+
+.ffd-mapper-hint {
+  cursor: help;
+  width: fit-content;
+}
+
+.ffd-mapper-hint .fa-circle-info {
+  color: #64748b;
+  font-size: 13px;
 }
 
 .dt-layout {
@@ -298,8 +337,8 @@
 .ffd-frame {
   display: block;
   width: 100%;
-  height: calc(100vh - 190px);
-  min-height: 560px;
+  height: calc(100dvh - 205px);
+  min-height: 420px;
   border: 1px solid #dee2e6;
   border-radius: 8px;
   background: #e8eaed;
@@ -347,9 +386,22 @@
     flex: 1 1 auto;
   }
 
+  .ffd-icon-actions .ffd-icon-btn {
+    flex: 0 0 36px;
+    width: 36px;
+  }
+
   .ffd-frame {
-    height: calc(100vh - 230px);
-    min-height: 480px;
+    height: calc(100dvh - 205px);
+    min-height: 420px;
+  }
+
+  .ffd-editor-header {
+    padding: 8px 10px;
+  }
+
+  .ffd-editor-title {
+    font-size: 14px;
   }
 
   .ffd-mapped-grid {

@@ -12,6 +12,7 @@ const os = require('os');
 const { execFile } = require('child_process');
 const { pathToFileURL } = require('url');
 const MasterComponents = require('../../models/master_components');
+const { Op, fn, col, where } = require('sequelize');
 
 const HR_VARIABLES = [
   'employee_name', 'first_name', 'last_name', 'employee_id',
@@ -665,10 +666,14 @@ exports.commitDraft = async (req, res) => {
     }
     const name = String(body.name || draft.name || '').trim();
     if (!name || name.length > 120) return Helper.response(false, 'Enter a valid template name', {}, res, 200);
-    let uniqueName = name;
-    for (let n = 2; await FfdTemplate.findOne({ where: { tenantId, name: uniqueName } }); n++) {
-      const suffix = ` (${n})`;
-      uniqueName = `${name.slice(0, 120 - suffix.length)}${suffix}`;
+    const duplicate = await FfdTemplate.findOne({
+      where: {
+        tenantId,
+        [Op.and]: [where(fn('LOWER', fn('TRIM', col('name'))), name.toLowerCase())],
+      },
+    });
+    if (duplicate) {
+      return Helper.response(false, 'Template name already exists. Duplicate name ka data save nahi hoga. Dusra naam use karein.', {}, res, 200);
     }
     const branchIds = Array.isArray(body.branchIds) ? body.branchIds.filter(Boolean) : [];
     const assignAll = body.assignAllBranches !== false && !branchIds.length;
@@ -676,7 +681,7 @@ exports.commitDraft = async (req, res) => {
       tenantId,
       branchId: req.users.branchId && req.users.branchId !== 'null' ? req.users.branchId : null,
       pythonId,
-      name: uniqueName,
+      name,
       originalName: draft.originalName,
       engine: draft.engine,
       status: draft.status,
@@ -755,15 +760,16 @@ exports.downloadDraftFile = async (req, res) => {
 async function studioEmployeeList(tenantId) {
   const rows = await empPersonal.findAll({
     where: { tenantId },
-    attributes: ['id', 'empCode', 'firstName', 'lastName'],
+    attributes: ['id', 'empCode', 'firstName', 'lastName', 'status'],
     order: [['firstName', 'ASC']],
-    limit: 500,
+    limit: 2000,
     raw: true,
   });
   return rows.map((emp) => ({
     Gens_ID: String(emp.id),
     Employee_ID: String(emp.empCode || emp.id),
     Employee_Name: `${emp.firstName || ''} ${emp.lastName || ''}`.trim() || String(emp.empCode || 'Employee'),
+    Status: String(emp.status || 'active').toLowerCase() === 'inactive' ? 'inactive' : 'active',
   }));
 }
 
@@ -870,7 +876,12 @@ exports.createTemplate = async (req, res) => {
       !!ref &&
       (String(ref.originalname || '').toLowerCase().endsWith('.pdf') || String(ref.mimetype || '').includes('pdf'));
     try {
-      const dup = await FfdTemplate.findOne({ where: { tenantId, name } });
+      const dup = await FfdTemplate.findOne({
+        where: {
+          tenantId,
+          [Op.and]: [where(fn('LOWER', fn('TRIM', col('name'))), name.toLowerCase())],
+        },
+      });
       if (dup) return Helper.response(false, 'Template name already exists', {}, res, 200);
       const created = await py.createTemplate({
         name,
@@ -939,9 +950,15 @@ exports.updateTemplate = async (req, res) => {
     if (!row) return Helper.response(false, 'Template not found', {}, res, 200);
     const name = String(body.name || row.name).trim();
     if (!name || name.length > 120) return Helper.response(false, 'Enter a valid template name', {}, res, 200);
-    if (name !== row.name) {
-      const dup = await FfdTemplate.findOne({ where: { tenantId, name } });
-      if (dup && dup.id !== row.id) return Helper.response(false, 'Template name already exists', {}, res, 200);
+    if (name.toLowerCase() !== String(row.name || '').trim().toLowerCase()) {
+      const dup = await FfdTemplate.findOne({
+        where: {
+          tenantId,
+          id: { [Op.ne]: row.id },
+          [Op.and]: [where(fn('LOWER', fn('TRIM', col('name'))), name.toLowerCase())],
+        },
+      });
+      if (dup) return Helper.response(false, 'Template name already exists', {}, res, 200);
     }
     const branchIds = Array.isArray(body.branchIds) ? body.branchIds.filter(Boolean) : [];
     const assignAll = body.assignAllBranches !== false && !branchIds.length;
@@ -1420,7 +1437,7 @@ exports.proxy = async (req, res) => {
       return res.json({ employee });
     }
     let pythonId = null;
-    if (parts[0] === 'designer' || parts[0] === 'edit' || parts[0] === 'view' || parts[0] === 'pageimage' || parts[0] === 'file' || parts[0] === 'visualsave' || parts[0] === 'visualgenerate' || parts[0] === 'visualedit' || parts[0] === 'visualinplace' || parts[0] === 'visualhighlight' || parts[0] === 'employee' || parts[0] === 'openword' || parts[0] === 'revision' || parts[0] === 'mapping' || parts[0] === 'generate' || parts[0] === 'margins') {
+    if (parts[0] === 'designer' || parts[0] === 'edit' || parts[0] === 'view' || parts[0] === 'pageimage' || parts[0] === 'file' || parts[0] === 'visualsave' || parts[0] === 'visualgenerate' || parts[0] === 'visualedit' || parts[0] === 'visualinplace' || parts[0] === 'visualhighlight' || parts[0] === 'visualimage' || parts[0] === 'employee' || parts[0] === 'openword' || parts[0] === 'revision' || parts[0] === 'mapping' || parts[0] === 'generate' || parts[0] === 'margins') {
       pythonId = parts[1];
     } else if (parts[0] === 'run' || parts[0] === 'runfile') {
       pythonId = parts[1];
@@ -1428,6 +1445,10 @@ exports.proxy = async (req, res) => {
     if (pythonId) {
       const owned = await FfdTemplate.findOne({ where: { pythonId, tenantId } });
       if (!owned && !draftOwned(pythonId, tenantId)) return res.status(403).send('Forbidden');
+    }
+    if (req.method === 'GET' && parts[0] === 'designer' && pythonId) {
+      // Refresh the dropdown so active and inactive employees stay separated by current status.
+      await saveStudioEmployees(pythonId, tenantId);
     }
     const headers = {};
     const skip = new Set(['host', 'connection', 'content-length', 'authorization']);

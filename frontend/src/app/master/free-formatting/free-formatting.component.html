@@ -136,30 +136,34 @@
   <div class="card dt-editor-card">
     <div class="card-header ffd-editor-header">
       <span class="ffd-editor-title">{{ isNewDraft ? 'Add Document (Word layout)' : 'Edit Document (Word layout)' }}</span>
-      <div class="ffd-editor-actions">
-        <button type="button" class="btn btn-outline-secondary btn-sm" (click)="settingsOpen = !settingsOpen">
-          <i class="fa-solid fa-sliders"></i> {{ settingsOpen ? 'Hide settings' : 'Template settings' }}
+      <div class="ffd-editor-actions ffd-icon-actions">
+        <button type="button" class="btn btn-outline-secondary btn-sm ffd-icon-btn" (click)="settingsOpen = !settingsOpen"
+          [title]="settingsOpen ? 'Hide settings' : 'Template settings'"
+          [attr.aria-label]="settingsOpen ? 'Hide settings' : 'Template settings'">
+          <i class="fa-solid" [class.fa-xmark]="settingsOpen" [class.fa-sliders]="!settingsOpen"></i>
         </button>
-        <button type="button" class="btn btn-primary btn-sm" [disabled]="saving || (isNewDraft && !draftPythonId)" (click)="saveTemplate()">
-          {{ saving ? 'Saving…' : (isNewDraft ? 'Save Template' : 'Update Template') }}
+        <button type="button" class="btn btn-primary btn-sm ffd-icon-btn" [disabled]="saving || (isNewDraft && !draftPythonId)" (click)="saveTemplate()"
+          [title]="saving ? 'Saving…' : (isNewDraft ? 'Save Template' : 'Update Template')"
+          [attr.aria-label]="saving ? 'Saving' : (isNewDraft ? 'Save Template' : 'Update Template')">
+          <i class="fa-solid" [class.fa-spinner]="saving" [class.fa-spin]="saving" [class.fa-floppy-disk]="!saving"></i>
         </button>
-        <button type="button" class="btn btn-outline-dark btn-sm" (click)="previewTemplate()">
-          <i class="fa-solid fa-eye"></i> Preview
+        <button type="button" class="btn btn-outline-dark btn-sm ffd-icon-btn" (click)="previewTemplate()" title="Preview" aria-label="Preview">
+          <i class="fa-solid fa-eye"></i>
         </button>
-        <button type="button" class="btn btn-outline-secondary btn-sm" (click)="exportTemplate('docx')" title="Download original Word">
-          DOCX
+        <button type="button" class="btn btn-outline-secondary btn-sm ffd-icon-btn" (click)="exportTemplate('docx')" title="Download DOCX" aria-label="Download DOCX">
+          <i class="fa-solid fa-file-word"></i>
         </button>
-        <button type="button" class="btn btn-outline-secondary btn-sm" (click)="exportTemplate('pdf')" title="Download rendered PDF">
-          PDF
+        <button type="button" class="btn btn-outline-secondary btn-sm ffd-icon-btn" (click)="exportTemplate('pdf')" title="Download PDF" aria-label="Download PDF">
+          <i class="fa-solid fa-file-pdf"></i>
         </button>
-        <button type="button" class="btn btn-outline-dark btn-sm" (click)="printTemplate()" title="Print document">
-          <i class="fa-solid fa-print"></i> Print
+        <button type="button" class="btn btn-outline-dark btn-sm ffd-icon-btn" (click)="printTemplate()" title="Print" aria-label="Print">
+          <i class="fa-solid fa-print"></i>
         </button>
-        <button type="button" class="btn btn-outline-primary btn-sm" (click)="startGenerate()">
-          Generate for employee
+        <button type="button" class="btn btn-outline-primary btn-sm ffd-icon-btn" (click)="startGenerate()" title="Generate for employee" aria-label="Generate for employee">
+          <i class="fa-solid fa-file-circle-plus"></i>
         </button>
-        <button type="button" class="btn btn-sm btn-primary" (click)="closeEditor()">
-          <i class="fa-solid fa-arrow-left"></i> Back
+        <button type="button" class="btn btn-sm btn-primary ffd-icon-btn" (click)="closeEditor()" title="Back" aria-label="Back">
+          <i class="fa-solid fa-arrow-left"></i>
         </button>
       </div>
     </div>
@@ -378,93 +382,6 @@
           </div>
 
           <div class="dt-panel-section">
-            <div class="dt-panel-title">Header &amp; footer</div>
-            <small class="text-muted d-block mb-2">Repeats on generated pages. Word headers inside the file are also kept.</small>
-            <div class="dt-hf-part" [class.dt-hf-part--on]="form.headerFooter.header.enabled">
-              <label class="form-check form-switch mb-1">
-                <input type="checkbox" class="form-check-input" [(ngModel)]="form.headerFooter.header.enabled" />
-                <span class="fw-bold">Add header</span>
-              </label>
-              <ng-container *ngIf="form.headerFooter.header.enabled">
-                <textarea class="form-control form-control-sm" rows="2" [(ngModel)]="form.headerFooter.header.text"></textarea>
-                <div class="dt-hf-row">
-                  <div class="btn-group btn-group-sm">
-                    <button type="button" class="btn btn-outline-secondary" [class.active]="form.headerFooter.header.align === 'left'" (click)="setHfAlign('header', 'left')"><i class="fa-solid fa-align-left"></i></button>
-                    <button type="button" class="btn btn-outline-secondary" [class.active]="form.headerFooter.header.align === 'center'" (click)="setHfAlign('header', 'center')"><i class="fa-solid fa-align-center"></i></button>
-                    <button type="button" class="btn btn-outline-secondary" [class.active]="form.headerFooter.header.align === 'right'" (click)="setHfAlign('header', 'right')"><i class="fa-solid fa-align-right"></i></button>
-                  </div>
-                  <select class="form-select form-select-sm dt-hf-size" [(ngModel)]="form.headerFooter.header.fontSize">
-                    <option *ngFor="let sz of hfFontSizes" [ngValue]="sz">{{ sz.replace('pt', '') }} pt</option>
-                  </select>
-                  <button type="button" class="btn btn-sm btn-outline-secondary" [class.active]="form.headerFooter.header.bold"
-                    (click)="form.headerFooter.header.bold = !form.headerFooter.header.bold"><b>B</b></button>
-                </div>
-                <div class="dt-hf-row">
-                  <select #headerVarSel class="form-select form-select-sm" (change)="insertHfVariable('header', headerVarSel.value, headerVarSel)">
-                    <option value="">+ Insert variable</option>
-                    <option *ngFor="let v of studioVariables" [value]="v.key">{{ v.label }}</option>
-                  </select>
-                </div>
-                <div class="dt-hf-row">
-                  <span class="small text-muted">Distance from top</span>
-                  <div class="dt-lh-band-ctrl ms-auto">
-                    <button type="button" class="btn btn-outline-secondary btn-sm" (click)="nudgeHfOffset('header', -1)">−1</button>
-                    <span class="dt-hf-mm">{{ form.headerFooter.header.offsetMm }} mm</span>
-                    <button type="button" class="btn btn-outline-secondary btn-sm" (click)="nudgeHfOffset('header', 1)">+1</button>
-                  </div>
-                </div>
-              </ng-container>
-            </div>
-            <div class="dt-hf-part" [class.dt-hf-part--on]="form.headerFooter.footer.enabled">
-              <label class="form-check form-switch mb-1">
-                <input type="checkbox" class="form-check-input" [(ngModel)]="form.headerFooter.footer.enabled" />
-                <span class="fw-bold">Add footer</span>
-              </label>
-              <ng-container *ngIf="form.headerFooter.footer.enabled">
-                <textarea class="form-control form-control-sm" rows="2" [(ngModel)]="form.headerFooter.footer.text"></textarea>
-                <div class="dt-hf-row">
-                  <div class="btn-group btn-group-sm">
-                    <button type="button" class="btn btn-outline-secondary" [class.active]="form.headerFooter.footer.align === 'left'" (click)="setHfAlign('footer', 'left')"><i class="fa-solid fa-align-left"></i></button>
-                    <button type="button" class="btn btn-outline-secondary" [class.active]="form.headerFooter.footer.align === 'center'" (click)="setHfAlign('footer', 'center')"><i class="fa-solid fa-align-center"></i></button>
-                    <button type="button" class="btn btn-outline-secondary" [class.active]="form.headerFooter.footer.align === 'right'" (click)="setHfAlign('footer', 'right')"><i class="fa-solid fa-align-right"></i></button>
-                  </div>
-                  <select class="form-select form-select-sm dt-hf-size" [(ngModel)]="form.headerFooter.footer.fontSize">
-                    <option *ngFor="let sz of hfFontSizes" [ngValue]="sz">{{ sz.replace('pt', '') }} pt</option>
-                  </select>
-                  <button type="button" class="btn btn-sm btn-outline-secondary" [class.active]="form.headerFooter.footer.bold"
-                    (click)="form.headerFooter.footer.bold = !form.headerFooter.footer.bold"><b>B</b></button>
-                </div>
-                <div class="dt-hf-row">
-                  <select #footerVarSel class="form-select form-select-sm" (change)="insertHfVariable('footer', footerVarSel.value, footerVarSel)">
-                    <option value="">+ Insert variable</option>
-                    <option *ngFor="let v of studioVariables" [value]="v.key">{{ v.label }}</option>
-                  </select>
-                </div>
-                <div class="dt-hf-row">
-                  <span class="small text-muted">Distance from bottom</span>
-                  <div class="dt-lh-band-ctrl ms-auto">
-                    <button type="button" class="btn btn-outline-secondary btn-sm" (click)="nudgeHfOffset('footer', -1)">−1</button>
-                    <span class="dt-hf-mm">{{ form.headerFooter.footer.offsetMm }} mm</span>
-                    <button type="button" class="btn btn-outline-secondary btn-sm" (click)="nudgeHfOffset('footer', 1)">+1</button>
-                  </div>
-                </div>
-                <label class="form-check mb-0 mt-1">
-                  <input type="checkbox" class="form-check-input" [(ngModel)]="form.headerFooter.footer.pageNumber" />
-                  Show page number (Page 1 of 3)
-                </label>
-              </ng-container>
-            </div>
-            <div class="dt-field mt-2" *ngIf="form.headerFooter.header.enabled || form.headerFooter.footer.enabled">
-              <label class="form-label fw-bold">Show on</label>
-              <select class="form-select form-select-sm" [(ngModel)]="form.headerFooter.pages">
-                <option value="all">All pages</option>
-                <option value="first">First page only</option>
-                <option value="notFirst">All pages except the first</option>
-              </select>
-            </div>
-          </div>
-
-          <div class="dt-panel-section">
             <div class="dt-panel-title">Bond / Service costs</div>
             <small class="text-muted d-block mb-2">
               Auto-calculated from the employee’s <b>monthly CTC</b> when you generate:
@@ -481,10 +398,6 @@
         </aside>
 
         <div class="dt-editor-main">
-          <div class="ffd-mapper-hint">
-            <strong>Field mapper</strong>
-            <span>Click a word on the page to select it, then edit it or map it to a variable. Double-click a word to edit it on the page.</span>
-          </div>
           <div class="alert alert-info" *ngIf="isNewDraft && !draftPythonId">
             Upload a Word file from the left panel to see the document here.
           </div>
@@ -515,6 +428,14 @@
     <div class="card-body">
       <div class="row g-3">
         <div class="col-md-6">
+          <div class="ffd-employee-tabs" role="tablist" aria-label="Employee status">
+            <button type="button" class="btn btn-sm" [class.btn-primary]="employeeTab === 'active'" [class.btn-outline-primary]="employeeTab !== 'active'" (click)="setEmployeeTab('active')">
+              Active employees ({{ employeeCount('active') }})
+            </button>
+            <button type="button" class="btn btn-sm" [class.btn-primary]="employeeTab === 'inactive'" [class.btn-outline-primary]="employeeTab !== 'inactive'" (click)="setEmployeeTab('inactive')">
+              Inactive employees ({{ employeeCount('inactive') }})
+            </button>
+          </div>
           <label class="form-label">Employee</label>
           <input
             class="form-control form-control-sm"

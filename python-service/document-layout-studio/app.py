@@ -7,7 +7,23 @@ import json, uuid, html, shutil, os, zipfile, secrets, webbrowser, threading
 from engine import render, validate
 from legacy import prepare_upload
 ROOT=Path(__file__).resolve().parent/'data'; ROOT.mkdir(exist_ok=True)
-TOKEN=secrets.token_hex(24)
+def _session_token():
+    # Keep the editor session across service restarts, so an open page can still save and generate.
+    path = ROOT / '.session-token'
+    try:
+        saved = path.read_text(encoding='ascii').strip()
+        if len(saved) == 48 and all(c in '0123456789abcdef' for c in saved):
+            return saved
+    except OSError:
+        pass
+    token = secrets.token_hex(24)
+    try:
+        path.write_text(token, encoding='ascii')
+    except OSError:
+        pass
+    return token
+
+TOKEN=_session_token()
 H=html.escape
 MAX=40*1024*1024
 CSS='''*{box-sizing:border-box}body{margin:0;background:#f3f6fa;color:#172b43;font:15px system-ui}header{background:white;border-bottom:1px solid #dce4ed;padding:20px 5%;display:flex;justify-content:space-between}main{max-width:1150px;margin:32px auto;padding:0 20px}h1{font-size:28px}h2{font-size:20px}section{background:white;border:1px solid #dce4ed;border-radius:12px;padding:24px;margin:20px 0}label{display:block;font-weight:600;margin:16px 0 6px}input,select{width:100%;padding:12px;border:1px solid #b8c6d6;border-radius:6px;background:white}button,.btn{display:inline-block;background:#1259ab;color:white;padding:12px 18px;border:0;border-radius:6px;text-decoration:none;font:inherit;cursor:pointer;margin:12px 6px 0 0}a{color:#1259ab}small,p{line-height:1.6}table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:12px;border-bottom:1px solid #e4eaf0}iframe{width:100%;height:650px;border:1px solid #cbd5e1}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px}.status{padding:12px;background:#edf3fa;border-radius:6px;font-weight:600}.error{color:#9b2525}pre{white-space:pre-wrap;overflow-wrap:anywhere}'''
