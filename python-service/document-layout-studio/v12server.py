@@ -59,7 +59,7 @@ def clean_employee(obj):
     return out
 def model(p):
     # Cache derived coordinates only, keyed to actual master and actual PDF bytes.
-    path=p/'visual-index.json';key=sha(p/'master.docx')+sha(p/'output.pdf')+':3'
+    path=p/'visual-index.json';key=sha(p/'master.docx')+sha(p/'output.pdf')+':4'
     if path.exists():
         d=json.loads(path.read_text(encoding='utf-8'))
         if d.get('key')==key:return d['model']
@@ -147,9 +147,8 @@ class V12(Studio):
                     if v is None or (isinstance(v,str) and not v.strip()):
                         v=employee.get(nme) if isinstance(employee,dict) else ''
                     v=str(v or '').strip()
+                    if re.fullmatch(r'_+',v):v=''
                     cleaned[nme]=v
-                    if not v:missing.append(nme)
-                if missing:raise ValueError('Complete all mapped values: '+', '.join(missing[:12]))
                 values=cleaned
                 jid=str(uuid.uuid4());j=p/'runs'/jid;j.mkdir(parents=True);cleanup=j
                 transform(src,j/'generated.docx',rows,values);render(j/'generated.docx',j/'generated.pdf',r['engine']);result=dynamic_check(p/'output.pdf',j/'generated.pdf',rows,values)

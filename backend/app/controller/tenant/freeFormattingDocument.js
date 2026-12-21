@@ -281,30 +281,65 @@ function fmtDate(v) {
   return d.toLocaleDateString('en-GB', { day: '2-digit', month: 'long', year: 'numeric' });
 }
 
+function normalizedKey(value) {
+  return String(value || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
+function plainAmount(value) {
+  const text = String(value ?? '').trim();
+  if (/^rs\.?\s*/i.test(text) && /\d/.test(text)) {
+    return text.replace(/^rs\.?\s*/i, '').replace(/\s*\/-\s*$/, '').trim();
+  }
+  return text;
+}
+
 function pickMappedValue(name, src, bag) {
   const read = (obj, key) => {
     if (!obj || obj[key] == null) return '';
-    return String(obj[key]).trim();
+    const text = String(obj[key]).trim();
+    if (/^_+$/.test(text)) return '';
+    return plainAmount(text);
   };
   let v = read(src, name) || read(bag, name);
   if (v) return v;
   const lower = String(name).toLowerCase();
+  const normalized = normalizedKey(name);
   for (const obj of [src, bag]) {
     if (!obj) continue;
-    const match = Object.keys(obj).find((k) => k.toLowerCase() === lower);
+    const match = Object.keys(obj).find((k) => (k.toLowerCase() === lower || normalizedKey(k) === normalized) && read(obj, k));
     if (match) {
       v = read(obj, match);
       if (v) return v;
     }
   }
+  const salaryName = normalized.startsWith('sal') ? normalized.slice(3) : `sal${normalized}`;
+  for (const obj of [src, bag]) {
+    if (!obj) continue;
+    const match = Object.keys(obj).find((k) => normalizedKey(k) === salaryName && normalizedKey(k).startsWith('sal') && read(obj, k));
+    if (match && !normalized.startsWith('sal')) {
+      v = read(obj, match);
+      if (v) return v;
+    }
+  }
   const hrAliases = {
-    employee_id: ['Employee_ID', 'emp_code'],
+    employee_id: ['Employee_ID', 'emp_code', 'empCode'],
+    emp_code: ['Employee_ID', 'employee_id', 'empCode'],
+    empcode: ['Employee_ID', 'employee_id', 'empCode'],
     employee_name: ['Employee_Name'],
-    father_name: ['Father_Name'],
-    permanent_address: ['Address'],
+    reference_number: ['Reference_Number', 'Employee_ID', 'employee_id'],
+    serial_number: ['Reference_Number'],
+    father_name: ['Father_Name', 'fatherName'],
+    permanent_address: ['Address', 'permanentAddress'],
     email: ['Email'],
-    phone: ['Mobile'],
-    date_of_birth: ['Date_of_Birth'],
+    phone: ['Mobile', 'mobile'],
+    mobile: ['phone', 'Mobile'],
+    alternate_phone: ['alternateMobile', 'alternate_phone'],
+    alternatemobile: ['alternate_phone', 'alternateMobile'],
+    aadhaar_no: ['adhaarNo', 'aadhaar_no'],
+    adhaarno: ['aadhaar_no', 'adhaarNo'],
+    marital_status: ['martialStatus', 'marital_status'],
+    martialstatus: ['marital_status', 'martialStatus'],
+    date_of_birth: ['Date_of_Birth', 'dateOfBirth'],
     designation: ['Designation'],
     department: ['Department'],
     joining_date: ['Joining_Date'],
@@ -313,9 +348,11 @@ function pickMappedValue(name, src, bag) {
     issue_date: ['Letter_Date'],
     monthly_ctc: ['Monthly_Salary'],
     annual_ctc: ['Annual_CTC'],
+    monthly_salary: ['Monthly_Salary', 'monthly_ctc'],
     basic_salary: ['Basic_Salary'],
     hra: ['HRA'],
     special_allowance: ['Allowance'],
+    allowance: ['Allowance', 'special_allowance', 'sal_misc_allowance'],
     in_hand_monthly: ['Net_Salary'],
     fixed_cost: ['Fixed_Cost'],
     recruitment_cost: ['Recruitment_Cost'],
@@ -413,6 +450,11 @@ document.addEventListener('click',function(e){
   var id=(here&&here[1])||(linked&&linked[1]);
   if(id)location.href=ffdUrl('/designer/'+id);
 },true);
+function ffdReportLocation(){
+  if(window.parent&&window.parent!==window)window.parent.postMessage({type:'ffd-location',path:location.pathname},'*');
+}
+ffdReportLocation();
+window.addEventListener('pageshow',ffdReportLocation);
 var _fetch=window.fetch;
 window.fetch=function(url,opts){
   if(typeof url==='string' && url.charAt(0)==='/' && url.indexOf(window.FFD.prefix)!==0){
@@ -706,6 +748,18 @@ exports.commitDraft = async (req, res) => {
       createdBy: req.users.id,
     });
     forgetDraft(pythonId);
+    try {
+      await py.applySpacing(pythonId, {
+        topPaddingMm: row.topPaddingMm,
+        bottomPaddingMm: row.bottomPaddingMm,
+        letterheadHeaderMm: row.letterheadHeaderMm,
+        letterheadFooterMm: row.letterheadFooterMm,
+        letterheadBlank: row.letterheadBlank,
+        letterheadPages: row.letterheadPages || 'all',
+      });
+    } catch (spacingError) {
+      return Helper.response(false, `Template saved, but page spacing could not be applied: ${spacingError.message}`, publicRow(row), res, 200);
+    }
     await writeAudit({
       req,
       actionType: 'FFD_TEMPLATE_CREATE',
@@ -812,6 +866,22 @@ async function dynamicEmployeeValues(tenantId, employeeId, hrName) {
     const text = usableValue(merged[k]);
     if (text) employee[k] = text;
   });
+  // Make the employee's stored columns available under their database names too.
+  try {
+    const record = await empPersonal.findOne({ where: { id: employeeId, tenantId }, raw: true });
+    const hidden = new Set([
+      'id', 'tenantId', 'branchId', 'branchIds', 'token', 'webToken', 'deviceId', 'deviceToken',
+      'profileImage', 'profileImageHash', 'password', 'createdBy', 'updatedBy',
+      'designationId', 'departmentId', 'reportingPersonId', 'empType',
+    ]);
+    if (record) {
+      Object.keys(record).forEach((key) => {
+        if (hidden.has(key)) return;
+        const text = usableValue(record[key]);
+        if (text && !employee[key]) employee[key] = text;
+      });
+    }
+  } catch (_) {}
   const studio = studioFieldsFromVars(merged);
   Object.keys(studio).forEach((k) => {
     const text = usableValue(studio[k]);
@@ -982,6 +1052,18 @@ exports.updateTemplate = async (req, res) => {
       bodyHtml: body.bodyHtml != null ? String(body.bodyHtml) : row.bodyHtml,
       updatedBy: req.users.id,
     });
+    try {
+      await py.applySpacing(row.pythonId, {
+        topPaddingMm: row.topPaddingMm,
+        bottomPaddingMm: row.bottomPaddingMm,
+        letterheadHeaderMm: row.letterheadHeaderMm,
+        letterheadFooterMm: row.letterheadFooterMm,
+        letterheadBlank: row.letterheadBlank,
+        letterheadPages: row.letterheadPages || 'all',
+      });
+    } catch (spacingError) {
+      return Helper.response(false, `Template updated, but page spacing could not be applied: ${spacingError.message}`, publicRow(row), res, 200);
+    }
     await writeAudit({
       req,
       actionType: 'FFD_TEMPLATE_UPDATE',
@@ -991,6 +1073,86 @@ exports.updateTemplate = async (req, res) => {
     });
     return Helper.response(true, 'Template updated', publicRow(row), res, 200);
   } catch (error) {
+    return Helper.response(false, error.message, {}, res, 200);
+  }
+};
+
+exports.saveAsNewTemplate = async (req, res) => {
+  let copiedId = '';
+  try {
+    const tenantId = req.users?.tenantId;
+    const body = req.body || {};
+    if (!tenantId) return Helper.response(false, 'Unauthorized', {}, res, 200);
+    const row = await FfdTemplate.findOne({ where: { id: body.id, tenantId } });
+    if (!row) return Helper.response(false, 'Template not found', {}, res, 200);
+    const name = String(body.name || '').trim();
+    if (!name || name.length > 120) return Helper.response(false, 'Enter a valid template name', {}, res, 200);
+    if (name.toLowerCase() === String(row.name || '').trim().toLowerCase()) {
+      return Helper.response(false, 'Enter a different template name to save it as a new template.', {}, res, 200);
+    }
+    const dup = await FfdTemplate.findOne({
+      where: {
+        tenantId,
+        [Op.and]: [where(fn('LOWER', fn('TRIM', col('name'))), name.toLowerCase())],
+      },
+    });
+    if (dup) return Helper.response(false, 'Template name already exists. Duplicate name ka data save nahi hoga. Dusra naam use karein.', {}, res, 200);
+
+    const copied = await py.copyTemplate(row.pythonId, name);
+    copiedId = copied.id;
+    const source = toPlain(row);
+    const branchIds = Array.isArray(body.branchIds) ? body.branchIds.filter(Boolean) : source.branchIds;
+    const created = await FfdTemplate.create({
+      tenantId,
+      branchId: source.branchId || null,
+      pythonId: copied.id,
+      name,
+      originalName: source.originalName,
+      engine: copied.engine || source.engine,
+      status: copied.status || source.status,
+      category: String(body.category || source.category || 'custom').trim() || 'custom',
+      activeStatus: body.activeStatus === 'inactive' ? 'inactive' : (body.activeStatus === 'active' ? 'active' : source.activeStatus),
+      branchIds: branchIds || null,
+      assignAllBranches: body.assignAllBranches !== undefined ? body.assignAllBranches !== false : source.assignAllBranches,
+      letterheadBlank: body.letterheadBlank !== undefined ? !!body.letterheadBlank : !!source.letterheadBlank,
+      letterheadPages: ['1', '2', 'all'].includes(String(body.letterheadPages)) ? String(body.letterheadPages) : (source.letterheadPages || 'all'),
+      letterheadHeaderMm: Number.isFinite(Number(body.letterheadHeaderMm)) ? Number(body.letterheadHeaderMm) : source.letterheadHeaderMm,
+      letterheadFooterMm: Number.isFinite(Number(body.letterheadFooterMm)) ? Number(body.letterheadFooterMm) : source.letterheadFooterMm,
+      pageSize: String(body.pageSize || source.pageSize || 'A4'),
+      topPaddingMm: body.topPaddingMm === undefined ? source.topPaddingMm : (body.topPaddingMm === null || body.topPaddingMm === '' ? null : Number(body.topPaddingMm)),
+      bottomPaddingMm: body.bottomPaddingMm === undefined ? source.bottomPaddingMm : (body.bottomPaddingMm === null || body.bottomPaddingMm === '' ? null : Number(body.bottomPaddingMm)),
+      includeSalaryAnnexure: body.includeSalaryAnnexure !== undefined ? !!body.includeSalaryAnnexure : !!source.includeSalaryAnnexure,
+      headerFooter: body.headerFooter && typeof body.headerFooter === 'object' ? body.headerFooter : source.headerFooter,
+      defaultFontFamily: String(body.defaultFontFamily || source.defaultFontFamily || 'Times New Roman').slice(0, 64),
+      defaultFontSize: String(body.defaultFontSize || source.defaultFontSize || '12pt').slice(0, 16),
+      bodyHtml: body.bodyHtml != null ? String(body.bodyHtml) : source.bodyHtml,
+      pageCount: copied.generated_pages || source.pageCount,
+      hasMapping: !!source.hasMapping,
+      createdBy: req.users.id,
+    });
+    copiedId = '';
+    try {
+      await py.applySpacing(created.pythonId, {
+        topPaddingMm: created.topPaddingMm,
+        bottomPaddingMm: created.bottomPaddingMm,
+        letterheadHeaderMm: created.letterheadHeaderMm,
+        letterheadPages: created.letterheadPages || 'all',
+        letterheadFooterMm: created.letterheadFooterMm,
+        letterheadBlank: created.letterheadBlank,
+      });
+    } catch (_) {}
+    await writeAudit({
+      req,
+      actionType: 'FFD_TEMPLATE_CREATE',
+      referenceId: created.id,
+      newValue: publicRow(created),
+      remarks: `Free-format template saved as new: ${name}`,
+    });
+    return Helper.response(true, 'New template saved', publicRow(created), res, 200);
+  } catch (error) {
+    if (copiedId) {
+      try { await py.deleteTemplate(copiedId); } catch (_) {}
+    }
     return Helper.response(false, error.message, {}, res, 200);
   }
 };
@@ -1074,18 +1236,21 @@ exports.previewValues = async (req, res) => {
     const employeeId = coerceId(req.body?.employeeId);
     if (!tenantId) return Helper.response(false, 'Unauthorized', {}, res, 200);
     if (!employeeId) return Helper.response(false, 'Select an employee', {}, res, 200);
-    const vars = await timed(lightVars(tenantId, employeeId, req.users?.name), 2500);
-    if (!vars) return Helper.response(false, 'Employee not found', {}, res, 200);
+    // Include the employee's saved salary structure, including component values
+    // such as sal_medical_allowance and sal_misc_allowance_annual.
+    const employee = await dynamicEmployeeValues(tenantId, employeeId, req.users?.name);
+    if (!employee) return Helper.response(false, 'Employee not found', {}, res, 200);
     const clean = {};
-    Object.keys(vars).forEach((k) => {
-      const v = vars[k];
-      if (v == null || v === '') return;
-      clean[k] = v instanceof Date
-        ? v.toLocaleDateString('en-GB', { day: '2-digit', month: 'long', year: 'numeric' })
-        : String(v);
+    Object.keys(employee).forEach((k) => {
+      let text = usableValue(employee[k]);
+      if (!text) return;
+      // Salary annexure cells contain the amount only, such as "00 000".
+      if (/^rs\.?\s*/i.test(text) && /\d/.test(text)) {
+        text = text.replace(/^rs\.?\s*/i, '').replace(/\s*\/-\s*$/, '').trim();
+      }
+      if (text) clean[k] = text;
     });
-    const employee = { ...clean, ...studioFieldsFromVars(vars) };
-    return Helper.response(true, 'OK', { employee, mapped: [] }, res, 200);
+    return Helper.response(true, 'OK', { employee: clean, mapped: [] }, res, 200);
   } catch (error) {
     return Helper.response(false, error.message || 'Could not load employee', {}, res, 200);
   }
@@ -1125,6 +1290,21 @@ exports.generate = async (req, res) => {
     if (!String(employee.Employee_Name || employee.Employee_ID || '').trim()) {
       return Helper.response(false, 'Employee values missing', {}, res, 200);
     }
+    try {
+      const record = await empPersonal.findOne({ where: { id: employeeId, tenantId }, raw: true });
+      const hidden = new Set([
+        'id', 'tenantId', 'branchId', 'branchIds', 'token', 'webToken', 'deviceId', 'deviceToken',
+        'profileImage', 'profileImageHash', 'password', 'createdBy', 'updatedBy',
+        'designationId', 'departmentId', 'reportingPersonId', 'empType',
+      ]);
+      if (record) {
+        Object.keys(record).forEach((key) => {
+          if (hidden.has(key)) return;
+          const text = usableValue(record[key]);
+          if (text && !usableValue(employee[key])) employee[key] = text;
+        });
+      }
+    } catch (_) {}
     const meta = await mappedMeta(row.pythonId);
     const filled = {};
     const bag = { ...employee, ...src };
@@ -1132,18 +1312,10 @@ exports.generate = async (req, res) => {
     keys.forEach((n) => {
       filled[n] = pickMappedValue(n, src, bag);
     });
-    if (meta.mappedNames.length) {
-      const missing = meta.mappedNames.filter((n) => !filled[n]);
-      if (missing.length) {
-        return Helper.response(
-          false,
-          `Fill mapped fields: ${missing.join(', ')}`,
-          { missing, mappedNames: meta.mappedNames, mappedFields: meta.mappedFields },
-          res,
-          200,
-        );
-      }
-    }
+    // A mapped key without a database value stays blank and does not stop generation.
+    keys.forEach((n) => {
+      if (filled[n] == null || /^_+$/.test(String(filled[n]).trim())) filled[n] = '';
+    });
     const htmlSource = String(overlayIn?.bodyHtml || row.bodyHtml || '').trim();
     // Word templates keep the uploaded layout. Generate those through the formatting service.
     if (htmlSource && !row.pythonId) {
@@ -1401,12 +1573,21 @@ exports.updateLetterhead = async (req, res) => {
     if (!pythonId) return Helper.response(false, 'Upload a Word document first', {}, res, 404);
 
     const removeFooter = !['0', 'false'].includes(String(req.body?.removeFooter ?? '1'));
+    const requestedPages = String(req.body?.letterheadPages || '').trim();
+    const letterheadPages = ['1', '2', 'all'].includes(requestedPages) ? requestedPages : '';
     const result = await py.updateLetterhead(pythonId, {
       action,
       removeFooter,
       image: req.file?.buffer,
       filename: req.file?.originalname,
+      letterheadPages,
     });
+    if (letterheadPages && templateId && templateId !== 'new') {
+      const saved = await FfdTemplate.findOne({ where: { id: templateId, tenantId } });
+      if (saved && saved.letterheadPages !== letterheadPages) {
+        await saved.update({ letterheadPages });
+      }
+    }
     const messages = {
       remove: 'Letterhead removed from this document',
       replace: 'Letterhead updated on this document',
@@ -1437,7 +1618,7 @@ exports.proxy = async (req, res) => {
       return res.json({ employee });
     }
     let pythonId = null;
-    if (parts[0] === 'designer' || parts[0] === 'edit' || parts[0] === 'view' || parts[0] === 'pageimage' || parts[0] === 'file' || parts[0] === 'visualsave' || parts[0] === 'visualgenerate' || parts[0] === 'visualedit' || parts[0] === 'visualinplace' || parts[0] === 'visualhighlight' || parts[0] === 'visualimage' || parts[0] === 'employee' || parts[0] === 'openword' || parts[0] === 'revision' || parts[0] === 'mapping' || parts[0] === 'generate' || parts[0] === 'margins') {
+    if (parts[0] === 'designer' || parts[0] === 'edit' || parts[0] === 'view' || parts[0] === 'pageimage' || parts[0] === 'file' || parts[0] === 'visualsave' || parts[0] === 'visualgenerate' || parts[0] === 'visualedit' || parts[0] === 'visualinplace' || parts[0] === 'visualhighlight' || parts[0] === 'visualimage' || parts[0] === 'visualspacing' || parts[0] === 'employee' || parts[0] === 'openword' || parts[0] === 'revision' || parts[0] === 'mapping' || parts[0] === 'generate' || parts[0] === 'margins') {
       pythonId = parts[1];
     } else if (parts[0] === 'run' || parts[0] === 'runfile') {
       pythonId = parts[1];

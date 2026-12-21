@@ -176,6 +176,59 @@ const pickAmount = (items, keys) => {
   return found ? Number(found.amount) || 0 : 0;
 };
 
+/** Stable variable key for a salary component name → sal_basic, sal_hra, … */
+function salarySlug(name) {
+  const slug = String(name || '')
+    .toLowerCase()
+    .replace(/&/g, ' and ')
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_|_$/g, '')
+    .replace(/_+/g, '_')
+    .slice(0, 48);
+  return slug || 'component';
+}
+
+function moneyOrBlank(n) {
+  const num = Number(n || 0);
+  return num ? fmtMoney(num) : BLANK;
+}
+
+/** Plain Indian-format amount for clauses that already say "Rs." (e.g. 12,500). */
+function fmtAmount(n) {
+  const num = Math.round(Number(n || 0));
+  if (!num) return BLANK;
+  return num.toLocaleString('en-IN', { maximumFractionDigits: 0 });
+}
+
+/**
+ * Service / bond cost figures — same rules as the Service Agreement screen:
+ * fixed = monthly CTC; recruitment 60%; training 40%; day rate = CTC/30; computer = half day rate.
+ */
+function buildBondCostVars(monthlyCtc) {
+  const ctc = Math.round(Number(monthlyCtc) || 0);
+  const calendarDays = 30;
+  const workingDays = 22;
+  const recruitment = Math.round(ctc * 0.6);
+  const training = Math.round(ctc * 0.4);
+  const salaryPerDay = ctc ? Math.round(ctc / calendarDays) : 0;
+  const computerPerDay = salaryPerDay ? Math.round(salaryPerDay / 2) : 0;
+  return {
+    calendar_days_month: String(calendarDays),
+    working_days_month: String(workingDays),
+    fixed_cost: ctc ? fmtAmount(ctc) : BLANK,
+    recruitment_cost: recruitment ? fmtAmount(recruitment) : BLANK,
+    training_cost: training ? fmtAmount(training) : BLANK,
+    salary_per_day: salaryPerDay ? fmtAmount(salaryPerDay) : BLANK,
+    computer_time_per_day: computerPerDay ? fmtAmount(computerPerDay) : BLANK,
+    // Raw numbers (no commas) for optional math / tables
+    fixed_cost_num: ctc ? String(ctc) : BLANK,
+    recruitment_cost_num: recruitment ? String(recruitment) : BLANK,
+    training_cost_num: training ? String(training) : BLANK,
+    salary_per_day_num: salaryPerDay ? String(salaryPerDay) : BLANK,
+    computer_time_per_day_num: computerPerDay ? String(computerPerDay) : BLANK,
+  };
+}
+
 /**
  * Active salary setup of an employee, read like getActiveSalaryComponents (salary.js):
  * earnings = basics + allowances, benefits = deductions except plain "deduction" rows.
@@ -755,7 +808,14 @@ async function buildVariableMap(tenantId, employeeId, hrName, issueDate) {
   const empPf = pickAmount([...salaryItems, ...deductionItems], ['employee pf', 'pf employee', 'epf']);
   const erPf = pickAmount([...salaryItems, ...deductionItems], ['employer pf', 'pf employer']);
   const monthlyCtc = annualCtc ? Math.round(annualCtc / 12) : salaryItems.reduce((s, i) => s + (i.amount || 0), 0);
+  // Legacy gross chip = Basic + HRA + Special (kept for older templates)
   const gross = basic + hra + special;
+  // Annexure-style totals from the full structure
+  const grossAnnual = structure.earnings.reduce((s, r) => s + (Number(r.annual) || 0), 0);
+  const benefitDeduct = structure.deductions
+    .filter((r) => r.reducesInHand)
+    .reduce((s, r) => s + (Number(r.annual) || 0), 0);
+  const inHandAnnual = Math.max(0, grossAnnual - benefitDeduct);
 
   const salaryTableRows = salaryItems
     .filter((i) => i.amount > 0)
@@ -770,6 +830,18 @@ async function buildVariableMap(tenantId, employeeId, hrName, issueDate) {
         ${salaryTableRows}
       </table>`
     : BLANK;
+
+  // Per-component chips for editable annexure tables: {{sal_basic}}, {{sal_basic_annual}}, …
+  const salVars = {};
+  const pushSal = (name, annual) => {
+    const slug = salarySlug(name);
+    if (!slug) return;
+    const a = Number(annual) || 0;
+    salVars[`sal_${slug}`] = moneyOrBlank(toMonthly(a));
+    salVars[`sal_${slug}_annual`] = moneyOrBlank(a);
+  };
+  structure.earnings.forEach((r) => pushSal(r.name, r.annual));
+  structure.deductions.forEach((r) => pushSal(r.name, r.annual));
 
   return {
     employee_name: `${emp.firstName || ''} ${emp.lastName || ''}`.trim() || BLANK,
@@ -817,6 +889,9 @@ async function buildVariableMap(tenantId, employeeId, hrName, issueDate) {
     hra: hra ? fmtMoney(hra) : BLANK,
     special_allowance: special ? fmtMoney(special) : BLANK,
     gross_salary: gross ? fmtMoney(gross) : BLANK,
+    gross_annual: moneyOrBlank(grossAnnual),
+    in_hand: moneyOrBlank(inHandAnnual),
+    in_hand_monthly: moneyOrBlank(toMonthly(inHandAnnual)),
     monthly_ctc: monthlyCtc ? fmtMoney(monthlyCtc) : BLANK,
     annual_ctc: annualCtc ? fmtMoney(annualCtc) : BLANK,
     employee_pf: empPf ? fmtMoney(empPf) : BLANK,
@@ -825,6 +900,8 @@ async function buildVariableMap(tenantId, employeeId, hrName, issueDate) {
     ctc_in_words: annualCtc ? `${amountInWords(annualCtc)} Only` : BLANK,
     salary_annexure: salaryAnnexureHtml(structure, fmtDate(emp.joiningDate)),
     salary_annexure_table: salaryAnnexureHtml(structure, fmtDate(emp.joiningDate), true),
+    ...salVars,
+    ...buildBondCostVars(monthlyCtc),
     company_name: tenant?.companyName || BLANK,
     company_address: tenant?.companyAddress || BLANK,
     hr_name: hrName || BLANK,

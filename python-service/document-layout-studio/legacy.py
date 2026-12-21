@@ -19,7 +19,11 @@ try {
 """
         with tempfile.TemporaryDirectory() as d:
             ps=Path(d)/'convert.ps1';ps.write_text(script,encoding='utf-8')
-            subprocess.run(['powershell.exe','-NoProfile','-ExecutionPolicy','Bypass','-File',str(ps),str(src),str(dst)],check=True,timeout=180,capture_output=True)
+            try:
+                subprocess.run(['powershell.exe','-NoProfile','-ExecutionPolicy','Bypass','-File',str(ps),str(src),str(dst)],check=True,timeout=180,capture_output=True)
+            except FileNotFoundError:
+                convert_doc(src,dst,'LibreOffice')
+                return
     else:
         candidates=[shutil.which('soffice'),shutil.which('libreoffice'),r'C:\Program Files\LibreOffice\program\soffice.exe',r'C:\Program Files (x86)\LibreOffice\program\soffice.exe']
         exe=next((p for p in candidates if p and Path(p).exists()),None)

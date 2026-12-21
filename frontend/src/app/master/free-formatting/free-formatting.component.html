@@ -147,6 +147,10 @@
           [attr.aria-label]="saving ? 'Saving' : (isNewDraft ? 'Save Template' : 'Update Template')">
           <i class="fa-solid" [class.fa-spinner]="saving" [class.fa-spin]="saving" [class.fa-floppy-disk]="!saving"></i>
         </button>
+        <button type="button" class="btn btn-outline-primary btn-sm ffd-icon-btn" *ngIf="!isNewDraft && editorId" [disabled]="saving" (click)="saveAsNewTemplate()"
+          title="Save as new template" aria-label="Save as new template">
+          <i class="fa-solid fa-copy"></i>
+        </button>
         <button type="button" class="btn btn-outline-dark btn-sm ffd-icon-btn" (click)="previewTemplate()" title="Preview" aria-label="Preview">
           <i class="fa-solid fa-eye"></i>
         </button>
@@ -261,26 +265,6 @@
             <div class="dt-panel-title">Page &amp; letterhead</div>
             <div class="dt-field">
               <label class="form-label fw-bold">Letterhead</label>
-              <label class="form-check mb-1">
-                <input type="radio" class="form-check-input" name="ffdLhMode" value="image"
-                  [(ngModel)]="letterheadMode" (ngModelChange)="syncLetterheadMode()" />
-                Use uploaded letterhead
-              </label>
-              <label class="form-check mb-1">
-                <input type="radio" class="form-check-input" name="ffdLhMode" value="blank"
-                  [(ngModel)]="letterheadMode" (ngModelChange)="syncLetterheadMode()" />
-                Blank top (pre-printed paper)
-              </label>
-              <div class="mt-1 d-flex flex-wrap gap-2 align-items-center">
-                <label class="btn btn-sm btn-outline-secondary mb-0">
-                  {{ uploadingLetterhead ? 'Uploading…' : 'Upload letterhead' }}
-                  <input type="file" accept="image/*" hidden (change)="onLetterheadFile($event)" [disabled]="uploadingLetterhead" />
-                </label>
-                <a class="btn btn-sm btn-link px-0" routerLink="/layout/master/letterhead">Manage letterhead</a>
-              </div>
-              <small class="text-muted d-block" *ngIf="!letterheadUrl && letterheadMode === 'image'">
-                No letterhead yet — upload one or choose blank top.
-              </small>
               <small class="text-muted d-block mt-1">
                 You can remove the letterhead that is already inside the Word file, or replace it with your own image.
               </small>
@@ -303,10 +287,9 @@
                   Restore original letterhead
                 </button>
               </div>
-              <img *ngIf="letterheadUrl" [src]="letterheadUrl" alt="Company letterhead" class="ffd-letterhead-preview mt-2" />
             </div>
 
-            <div class="dt-field" *ngIf="letterheadMode === 'image'">
+            <div class="dt-field">
               <label class="form-label fw-bold">Show letterhead on</label>
               <div class="d-flex flex-wrap gap-3">
                 <label class="form-check mb-0">
@@ -321,26 +304,6 @@
                   <input type="radio" class="form-check-input" name="ffdLhPages" value="all" [(ngModel)]="form.letterheadPages" />
                   All pages
                 </label>
-              </div>
-            </div>
-
-            <div class="dt-field">
-              <label class="form-label fw-bold">Page type</label>
-              <select class="form-select form-select-sm" [(ngModel)]="form.pageSize">
-                <option *ngFor="let p of pageSizeOptions" [ngValue]="p.id">{{ p.label }}</option>
-              </select>
-              <small class="text-muted d-block mt-1">Recorded with the template. The Word file still owns the printed page size.</small>
-            </div>
-
-            <div class="dt-field">
-              <label class="form-label fw-bold">Default font</label>
-              <div class="d-flex gap-2">
-                <select class="form-select form-select-sm" [(ngModel)]="form.defaultFontFamily">
-                  <option *ngFor="let f of fontFamilies" [ngValue]="f">{{ f }}</option>
-                </select>
-                <select class="form-select form-select-sm" style="max-width:88px" [(ngModel)]="form.defaultFontSize">
-                  <option *ngFor="let s of fontSizes" [ngValue]="s">{{ s }}</option>
-                </select>
               </div>
             </div>
 
@@ -406,6 +369,7 @@
           </div>
           <iframe
             *ngIf="editorUrl && !(isNewDraft && !draftPythonId)"
+            #ffdFrame
             class="ffd-frame"
             [src]="editorUrl"
             title="Free formatting visual editor"
@@ -462,7 +426,7 @@
         </div>
       </div>
       <div class="ffd-mapped-wrap mt-3" *ngIf="genEmployeeId && genFields.length">
-        <div class="small fw-semibold mb-2">Mapped values — empty fields need a value</div>
+        <div class="small fw-semibold mb-2">Mapped values — available data is filled automatically; unavailable values stay blank</div>
         <div class="ffd-mapped-grid">
           <div class="ffd-mapped-item" *ngFor="let f of genFields; trackBy: trackField">
             <label class="form-label mb-1">{{ f.label }}</label>
@@ -470,8 +434,7 @@
               class="form-control form-control-sm"
               [(ngModel)]="f.value"
               [name]="'mf_' + f.key"
-              [placeholder]="f.original || 'Enter value'"
-              [class.is-invalid]="!f.value"
+              placeholder=""
             />
             <div class="text-muted ffd-mapped-orig" *ngIf="f.original">Word: {{ f.original }}</div>
           </div>

@@ -50,6 +50,31 @@ def visual_model(src,pdf):
         if len(texts)==1:
             x['choice']=x['candidates'][0]
             x['duplicates']=[{'part':c[0]['part'],'index':c[0]['index']} for c in x['candidates']]
+    # Repeated table values, such as salary amounts "00 000", appear many times.
+    # Give each visible occurrence its own paragraph when the visible occurrences
+    # and the matching paragraphs occur in the same order and have the same count.
+    repeated = defaultdict(list)
+    for x in found:
+        if x['candidates'] and (not x['choice'] or x.get('duplicates')):
+            repeated[x['key']].append(x)
+    for key, occurrences in repeated.items():
+        exact = []
+        seen = set()
+        for candidate in occurrences[0]['candidates']:
+            paragraph = candidate[0]
+            identity = (paragraph['part'], paragraph['index'])
+            if identity in seen or paragraph['part'] != 'word/document.xml':
+                continue
+            if compact(paragraph['text'])[0] != key:
+                continue
+            seen.add(identity)
+            exact.append(candidate)
+        exact.sort(key=lambda candidate: candidate[0]['index'])
+        if len(exact) == len(occurrences) and len(exact) > 1:
+            for occurrence, candidate in zip(occurrences, exact):
+                occurrence['choice'] = candidate
+                occurrence.pop('duplicates', None)
+
     # Resolve repeated lines only within a pair of unambiguous document-body anchors.
     # Equal counts in the bounded range and matching occurrence order are required.
     unique=[i for i,x in enumerate(found) if x['choice'] and x['choice'][0]['part']=='word/document.xml']

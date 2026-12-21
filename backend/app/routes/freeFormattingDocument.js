@@ -28,6 +28,7 @@ router.post(
   ctrl.createTemplate,
 );
 router.post('/ffd/templates/update', Admin, ctrl.updateTemplate);
+router.post('/ffd/templates/save-as-new', Admin, ctrl.saveAsNewTemplate);
 router.post('/ffd/letterhead', Admin, uploadFfdLetterhead.single('image'), ctrl.updateLetterhead);
 router.post(
   '/ffd/drafts',

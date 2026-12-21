@@ -19,7 +19,8 @@ def loadmap(p):
     f=p/'mapping.json'
     if not f.exists():return []
     obj=json.loads(f.read_text(encoding='utf-8'))
-    if obj['source_sha256']!=sha(p/'master.docx'):raise ValueError('Master changed; mappings need review.')
+    # Letterhead or spacing changes can alter the file hash while the mapped text
+    # stays at the same place. Keep those mappings when every mapped text still matches.
     return validate_mapping(p/'master.docx',obj['rows'])
 def table_sections(src):
     def mm(v):
@@ -49,7 +50,7 @@ const ps={escjson(ps)}, rows={escjson(rows)}, $=x=>document.getElementById(x);
 function list(){{const q=$('search').value.toLowerCase(); $('para').replaceChildren();ps.forEach((p,i)=>{{if(!p.text.toLowerCase().includes(q))return;let o=new Option((p.editable?'':'[Word only] ')+p.part.replace('word/','')+' #'+(p.index+1)+' — '+p.text.slice(0,100),i);$('para').add(o)}});pick()}}
 function pick(){{const p=ps[$('para').value];$('txt').value=p?p.text:'';$('assign').disabled=!p||!p.editable}}
 function draw(){{$('mapping').value=JSON.stringify(rows);const box=$('rows');box.replaceChildren();rows.forEach((r,i)=>{{const div=document.createElement('div');div.style.padding='8px';div.style.borderBottom='1px solid #ddd';div.textContent=r.name+' ← '+r.original+' · '+r.part+' #'+(r.index+1)+' ';const b=document.createElement('button');b.type='button';b.textContent='Remove';b.onclick=()=>{{rows.splice(i,1);draw()}};div.append(b);box.append(div)}});if(!rows.length)box.textContent='No variables assigned.'}}
-$('search').oninput=list;$('para').onchange=pick;$('assign').onclick=()=>{{const p=ps[$('para').value],t=$('txt'),a=Array.from(t.value.slice(0,t.selectionStart)).length,b=Array.from(t.value.slice(0,t.selectionEnd)).length,name=$('var').value.trim();const old=Array.from(p.text).slice(a,b).join('');if(!old.trim()||/[\\t\\n]/.test(old)||!(/^[A-Za-z_][A-Za-z0-9_.-]{{0,79}}$/).test(name)){{$('notice').textContent='Select single-line text and enter a valid variable name.';return}}if(rows.some(r=>r.part===p.part&&r.index===p.index&&a<r.end&&b>r.start)){{$('notice').textContent='Selection overlaps a mapped field.';return}}rows.push({{part:p.part,index:p.index,start:a,end:b,name:name,original:old}});draw();$('notice').textContent='Assigned. Click Save variable mapping.'}};list();draw();
+$('search').oninput=list;$('para').onchange=pick;$('assign').onclick=()=>{{const p=ps[$('para').value],t=$('txt'),a=Array.from(t.value.slice(0,t.selectionStart)).length,b=Array.from(t.value.slice(0,t.selectionEnd)).length,name=$('var').value.trim().replace(/\\s+/g,'_');const old=Array.from(p.text).slice(a,b).join('');if(!old.trim()||/[\\t\\n]/.test(old)||!(/^[A-Za-z_][A-Za-z0-9_.-]{{0,79}}$/).test(name)){{$('notice').textContent='Select single-line text and enter a valid variable name.';return}}if(rows.some(r=>r.part===p.part&&r.index===p.index&&a<r.end&&b>r.start)){{$('notice').textContent='Selection overlaps a mapped field.';return}}rows.push({{part:p.part,index:p.index,start:a,end:b,name:name,original:old}});draw();$('notice').textContent='Assigned. Click Save variable mapping.'}};list();draw();
 </script>''')
 def result_page(p,r,job):
     id=r['id']; jid=job['id']; base=f'/runfile/{id}/{jid}/'

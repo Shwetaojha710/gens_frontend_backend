@@ -9,6 +9,19 @@ def saved_pages(src):
             return int(next(x.text for x in root if x.tag.endswith('}Pages')))
     except Exception: return None
 
+_LO_LOCK = threading.Lock()
+_LO_PROFILE = Path(tempfile.gettempdir()) / 'gens-ffd-libreoffice-profile'
+
+
+def _convert_with_libreoffice(exe, src, outdir, profile_uri):
+    subprocess.run(
+        [exe, '-env:UserInstallation=' + profile_uri, '--headless', '--norestore', '--convert-to', 'pdf', '--outdir', str(outdir), str(src)],
+        check=True,
+        timeout=180,
+        capture_output=True,
+    )
+
+
 def render(src,out,engine):
     if engine=='Microsoft Word (Windows)':
         script='''param([string]$Source,[string]$Target)
@@ -22,13 +35,29 @@ try {
 '''
         with tempfile.TemporaryDirectory() as tmp:
             p=Path(tmp)/'render.ps1'; p.write_text(script,encoding='utf-8')
-            subprocess.run(['powershell.exe','-NoProfile','-ExecutionPolicy','Bypass','-File',str(p),str(src),str(out)],check=True,timeout=180,capture_output=True)
+            try:
+                subprocess.run(['powershell.exe','-NoProfile','-ExecutionPolicy','Bypass','-File',str(p),str(src),str(out)],check=True,timeout=180,capture_output=True)
+            except FileNotFoundError:
+                # Linux servers, including the demo server, do not have powershell.exe.
+                # Render with LibreOffice so a Microsoft Word upload can still complete.
+                render(src,out,'LibreOffice')
+                return
     else:
         candidates=[shutil.which('soffice'),shutil.which('libreoffice'),r'C:\Program Files\LibreOffice\program\soffice.exe',r'C:\Program Files (x86)\LibreOffice\program\soffice.exe']
         exe=next((p for p in candidates if p and Path(p).exists()),None)
         if not exe: raise RuntimeError('LibreOffice not found. Install LibreOffice or choose Microsoft Word.')
         with tempfile.TemporaryDirectory() as tmp:
-            t=Path(tmp); subprocess.run([exe,'-env:UserInstallation='+ (t/'profile').as_uri(),'--headless','--convert-to','pdf','--outdir',tmp,str(src)],check=True,timeout=180,capture_output=True)
+            t=Path(tmp)
+            # Reuse one LibreOffice profile. Creating a new profile for every
+            # conversion spends several seconds starting LibreOffice.
+            with _LO_LOCK:
+                try:
+                    _LO_PROFILE.mkdir(parents=True, exist_ok=True)
+                    _convert_with_libreoffice(exe, src, t, _LO_PROFILE.as_uri())
+                except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError):
+                    shutil.rmtree(_LO_PROFILE, ignore_errors=True)
+                    with tempfile.TemporaryDirectory() as fresh:
+                        _convert_with_libreoffice(exe, src, t, (Path(fresh) / 'profile').as_uri())
             shutil.copyfile(t/(src.stem+'.pdf'),out)
     if not out.exists(): raise RuntimeError('Renderer did not produce a PDF.')
 

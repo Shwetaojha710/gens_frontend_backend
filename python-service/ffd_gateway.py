@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import secrets
 import shutil
 import sys
@@ -29,6 +30,9 @@ from layout import dynamic_check, fill_tokens, sha, transform, validate_mapping 
 from legacy import prepare_upload  # noqa: E402
 from studio import atomic, escjson, loadmap, record  # noqa: E402
 from letterhead import apply_letterhead  # noqa: E402
+from page_spacing import apply_page_spacing  # noqa: E402
+from paragraph_spacing import change_paragraph_spacing  # noqa: E402
+from letterhead_pages import apply_letterhead_pages  # noqa: E402
 from body_images import apply_body_image, list_body_images  # noqa: E402
 from v12server import FIELDS, GROUPS, V12, employees, model  # noqa: E402
 
@@ -196,6 +200,112 @@ class Gateway(V12):
             atomic(p / "report.json", r)
             result.update(ok=True, sha=sha(src))
             return self.js(result)
+        except Exception as error:
+            return self.js({"error": str(error)}, 400)
+
+    def _change_spacing(self, ident):
+        if not self.allowed():
+            return self.send(b"Invalid host", status=403)
+        try:
+            n = int(self.headers.get("Content-Length", "0"))
+            ct = self.headers.get("Content-Type", "")
+            if not 0 < n <= MAX or not ct.startswith("multipart/form-data;"):
+                raise ValueError("Invalid request")
+            msg = BytesParser(policy=default).parsebytes(
+                b"Content-Type: " + ct.encode() + b"\r\nMIME-Version: 1.0\r\n\r\n" + self.rfile.read(n)
+            )
+            fields = {x.get_param("name", header="content-disposition"): x for x in msg.iter_parts()}
+
+            def field(name, default_value=""):
+                if name not in fields:
+                    return default_value
+                return (fields[name].get_payload(decode=True) or b"").decode("utf-8")
+
+            if not secrets.compare_digest(field("token"), TOKEN):
+                raise ValueError("Invalid session")
+            p, r = record(ident)
+            src = p / "master.docx"
+            if field("source_sha256") != sha(src):
+                raise ValueError("Master changed. Reopen template.")
+            selection = json.loads(field("selection"))
+            nxt = p / "master.next.docx"
+            outn = p / "output.next.pdf"
+            kind = field("kind").strip()
+            direction = int(field("direction"))
+            part = str(selection.get("part") or "word/document.xml")
+            if selection.get("blank"):
+                # Blank space is made of empty paragraphs. Change the height of every
+                # empty paragraph inside the selected blank area.
+                indexes = selection.get("indexes") or [selection.get("index")]
+                indexes = [int(i) for i in indexes]
+                import zipfile
+                from xml.dom import minidom
+                with zipfile.ZipFile(src) as archive:
+                    paragraph_dom = minidom.parseString(archive.read(part if part in archive.namelist() else "word/document.xml"))
+                paragraph_nodes = paragraph_dom.getElementsByTagNameNS("http://schemas.openxmlformats.org/wordprocessingml/2006/main", "p")
+                empty = []
+                for paragraph_index in indexes:
+                    if 0 <= paragraph_index < len(paragraph_nodes):
+                        text = "".join(
+                            node.firstChild.data
+                            for node in paragraph_nodes[paragraph_index].getElementsByTagNameNS("http://schemas.openxmlformats.org/wordprocessingml/2006/main", "t")
+                            if node.firstChild is not None and node.firstChild.data
+                        )
+                        if not text.strip():
+                            empty.append(paragraph_index)
+                if empty:
+                    indexes = empty
+                current = src
+                changed = False
+                temps = []
+                for n_index, paragraph_index in enumerate(indexes):
+                    target = p / f"master.blank-{n_index}.docx"
+                    temps.append(target)
+                    result = change_paragraph_spacing(current, target, part, paragraph_index, "line", direction)
+                    changed = changed or bool(result.get("changed"))
+                    current = target
+                if current != src:
+                    shutil.copyfile(current, nxt)
+                for temp in temps:
+                    temp.unlink(missing_ok=True)
+                result = {"changed": changed, "kind": kind}
+            else:
+                result = change_paragraph_spacing(
+                    src,
+                    nxt,
+                    part,
+                    int(selection.get("index")),
+                    kind,
+                    direction,
+                )
+            if not result.get("changed"):
+                nxt.unlink(missing_ok=True)
+                return self.js({"ok": True, "changed": False})
+            try:
+                render(nxt, outn, r["engine"])
+            except Exception:
+                nxt.unlink(missing_ok=True)
+                outn.unlink(missing_ok=True)
+                raise
+            src.unlink(missing_ok=True)
+            nxt.replace(src)
+            pdf = p / "output.pdf"
+            if pdf.exists():
+                pdf.unlink()
+            outn.replace(pdf)
+            idx = p / "visual-index.json"
+            if idx.exists():
+                idx.unlink()
+            mapping = p / "mapping.json"
+            if mapping.exists():
+                obj = json.loads(mapping.read_text(encoding="utf-8"))
+                obj["source_sha256"] = sha(src)
+                atomic(mapping, obj)
+            nr = validate(src, pdf)
+            r.update(nr)
+            r["source_sha256"] = sha(src)
+            atomic(p / "report.json", r)
+            return self.js({"ok": True, "changed": True, "sha": sha(src)})
         except Exception as error:
             return self.js({"error": str(error)}, 400)
 
@@ -578,11 +688,9 @@ class Gateway(V12):
                 if value is None or (isinstance(value, str) and not value.strip()):
                     value = employee.get(name) if isinstance(employee, dict) else ""
                 value = str(value or "").strip()
+                if re.fullmatch(r"_+", value):
+                    value = ""
                 cleaned[name] = value
-                if not value:
-                    missing.append(name)
-            if missing:
-                raise ValueError("Complete all mapped values: " + ", ".join(missing[:12]))
             jid = str(uuid.uuid4())
             job = p / "runs" / jid
             job.mkdir(parents=True)
@@ -609,6 +717,8 @@ class Gateway(V12):
         parts = urlsplit(self.path).path.strip("/").split("/")
         if parts[0] == "visualimage" and len(parts) == 2:
             return self._edit_body_image(parts[1])
+        if parts[0] == "visualspacing" and len(parts) == 2:
+            return self._change_spacing(parts[1])
         if parts[0] == "visualsave" and len(parts) == 2:
             return self._save_visual_mapping(parts[1])
         if parts[0] == "visualgenerate" and len(parts) == 2:
@@ -723,6 +833,22 @@ class Gateway(V12):
                 r.update(nr)
                 r["source_sha256"] = sha(src)
                 atomic(p / "report.json", r)
+                state_file = p / "gens-letterhead-pages.json"
+                requested_pages = field("letterheadPages").strip()
+                if choice != "remove" and (state_file.exists() or requested_pages in ("1", "2", "all")):
+                    saved_pages = "all"
+                    if state_file.exists():
+                        try:
+                            saved_pages = json.loads(state_file.read_text(encoding="utf-8")).get("pages") or "all"
+                        except ValueError:
+                            saved_pages = "all"
+                    if requested_pages in ("1", "2", "all"):
+                        saved_pages = requested_pages
+                    if apply_letterhead_pages(p, saved_pages):
+                        render(src, p / "output.pdf", r.get("engine") or "LibreOffice")
+                        idx = p / "visual-index.json"
+                        if idx.exists():
+                            idx.unlink()
                 result.update(ok=True, sha=sha(src), canRestore=(p / "master.original-letterhead.docx").exists())
                 return self.js(result)
 
@@ -766,13 +892,9 @@ class Gateway(V12):
                     missing = []
                     for nme in names:
                         v = str(merged.get(nme) or emp.get(nme) or values.get(nme) or "").strip()
+                        if re.fullmatch(r"_+", v):
+                            v = ""
                         filled_map[nme] = v
-                        if not v:
-                            missing.append(nme)
-                    if missing:
-                        raise ValueError(
-                            "Complete all mapped values: " + ", ".join(missing[:12])
-                        )
                     transform(src, j / "generated.docx", rows, filled_map)
                     values = filled_map
                 else:
@@ -811,6 +933,70 @@ class Gateway(V12):
                 atomic(j / "result.json", result)
                 cleanup = None
                 return self.js({"id": jid, "url": f"/run/{ident}/{jid}", "status": result.get("status"), "pass": result.get("pass")})
+
+            if action == "spacing" and ident:
+                raw = self.rfile.read(n) if n else b"{}"
+                settings = json.loads(raw.decode("utf-8") or "{}")
+                p, r = record(ident)
+                spacing_changed = apply_page_spacing(p, settings)
+                changed = spacing_changed
+                engine = r.get("engine") or "LibreOffice"
+                pages_changed = False
+                rendered_after_spacing = False
+                if spacing_changed and "letterheadPages" in settings:
+                    # Letterhead page selection uses the rendered page positions.
+                    render(p / "master.docx", p / "output.pdf", engine)
+                    rendered_after_spacing = True
+                    idx = p / "visual-index.json"
+                    if idx.exists():
+                        idx.unlink()
+                if "letterheadPages" in settings:
+                    pages_changed = apply_letterhead_pages(
+                        p,
+                        str(settings.get("letterheadPages") or "all"),
+                        bool(settings.get("letterheadBlank")),
+                    )
+                    if pages_changed:
+                        changed = True
+                if changed and not (rendered_after_spacing and not pages_changed):
+                    render(p / "master.docx", p / "output.pdf", engine)
+                    idx = p / "visual-index.json"
+                    if idx.exists():
+                        idx.unlink()
+                if changed:
+                    mf = p / "mapping.json"
+                    if mf.exists():
+                        obj = json.loads(mf.read_text(encoding="utf-8"))
+                        obj["source_sha256"] = sha(p / "master.docx")
+                        atomic(mf, obj)
+                    nr = validate(p / "master.docx", p / "output.pdf")
+                    r.update(nr)
+                    r["source_sha256"] = sha(p / "master.docx")
+                    atomic(p / "report.json", r)
+                return self.js({"ok": True, "changed": changed, "sha": sha(p / "master.docx")})
+
+            if action == "copy" and ident:
+                raw = self.rfile.read(n) if n else b"{}"
+                body = json.loads(raw.decode("utf-8") or "{}")
+                name = " ".join(str(body.get("name") or "").split())
+                if not name or len(name) > 120:
+                    raise ValueError("Enter a valid template name")
+                p, r = record(ident)
+                nid = str(uuid.uuid4())
+                np = ROOT / nid
+                cleanup = np
+                shutil.copytree(p, np, ignore=shutil.ignore_patterns("runs", "gens_draft.json"))
+                nr = dict(r)
+                nr.update(id=nid, name=name, name_key=name.casefold(), parent_id=ident)
+                (np / "report.json").write_text(json.dumps(nr, indent=2), encoding="utf-8")
+                cleanup = None
+                return self.js({
+                    "id": nid,
+                    "name": name,
+                    "status": nr.get("status"),
+                    "generated_pages": nr.get("generated_pages"),
+                    "engine": nr.get("engine"),
+                })
 
             if action == "delete" and ident:
                 if n:

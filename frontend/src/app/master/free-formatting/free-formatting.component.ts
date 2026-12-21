@@ -1,5 +1,5 @@
 import { CommonModule } from '@angular/common';
-import { Component, OnDestroy, OnInit, ViewChild } from '@angular/core';
+import { Component, ElementRef, OnDestroy, OnInit, ViewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
@@ -19,6 +19,9 @@ import { FreeFormattingService } from './free-formatting.service';
 })
 export class FreeFormattingComponent implements OnInit, OnDestroy {
   @ViewChild('bodyEditor') bodyEditor?: DocumentTemplateComponent;
+  @ViewChild('ffdFrame') ffdFrame?: ElementRef<HTMLIFrameElement>;
+  private framePath = '';
+  private pendingEditWait: ((ok: boolean) => void) | null = null;
   notyf = new Notyf();
   templates: any[] = [];
   runs: any[] = [];
@@ -426,6 +429,18 @@ export class FreeFormattingComponent implements OnInit, OnDestroy {
   }
 
   private onMapperMessage = (event: MessageEvent): void => {
+    if (event?.data?.type === 'ffd-location') {
+      this.framePath = String(event.data.path || '');
+      return;
+    }
+    if (event?.data?.type === 'ffd-pending-applied') {
+      if (this.pendingEditWait) {
+        const done = this.pendingEditWait;
+        this.pendingEditWait = null;
+        done(event.data.ok !== false);
+      }
+      return;
+    }
     if (event?.data?.type !== 'ffd-template-saved') return;
     if (!this.isNewDraft || !this.draftPythonId) return;
     if (event.data.id && String(event.data.id) !== this.draftPythonId) return;
@@ -635,6 +650,17 @@ export class FreeFormattingComponent implements OnInit, OnDestroy {
   }
 
   closeEditor(): void {
+    const frame = this.ffdFrame?.nativeElement;
+    const settings = this.framePath.match(/\/edit\/([0-9a-f-]{36})/i);
+    if (frame && settings) {
+      const current = frame.getAttribute('src') || frame.src || '';
+      const next = current.replace(/\/edit\/[0-9a-f-]{36}/i, `/designer/${settings[1]}`);
+      if (next && next !== current) {
+        this.framePath = next;
+        frame.src = next;
+        return;
+      }
+    }
     this.discardUnsavedDraft();
     this.isNewDraft = false;
     this.editorUrl = null;
@@ -645,12 +671,34 @@ export class FreeFormattingComponent implements OnInit, OnDestroy {
     this.loadTemplates();
   }
 
-  saveTemplate(): void {
+  private applyPendingEditorChanges(): Promise<boolean> {
+    const frame = this.ffdFrame?.nativeElement;
+    if (!frame?.contentWindow || /\/edit\//i.test(this.framePath)) return Promise.resolve(true);
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        this.pendingEditWait = null;
+        resolve(true);
+      }, 15000);
+      this.pendingEditWait = (ok) => {
+        clearTimeout(timer);
+        resolve(ok);
+      };
+      frame.contentWindow?.postMessage({ type: 'ffd-apply-pending' }, '*');
+    });
+  }
+
+  async saveTemplate(): Promise<void> {
     if (!this.form.name?.trim()) {
       this.notyf.error('Enter a template name');
       return;
     }
     this.saving = true;
+    const pendingOk = await this.applyPendingEditorChanges();
+    if (!pendingOk) {
+      this.saving = false;
+      this.notyf.error('The edited text could not be saved. Check the document editor.');
+      return;
+    }
     this.form.letterheadBlank = this.letterheadMode === 'blank';
     const bodyHtml = this.bodyEditor?.getBodyHtml() || this.form.bodyHtml || '';
     this.form.bodyHtml = bodyHtml;
@@ -727,11 +775,65 @@ export class FreeFormattingComponent implements OnInit, OnDestroy {
           if (res?.status === true) {
             this.notyf.success('Template updated');
             this.applyTemplate({ ...this.form, ...res.data });
+            this.reloadEditorFrame();
           } else this.notyf.error(res?.message || 'Update failed');
         },
         error: () => {
           this.saving = false;
           this.notyf.error('Update failed');
+        },
+      });
+  }
+
+  async saveAsNewTemplate(): Promise<void> {
+    const name = String(this.form.name || '').trim();
+    if (!name) {
+      this.notyf.error('Enter a template name');
+      return;
+    }
+    if (!this.editorId || this.isNewDraft) return;
+    this.saving = true;
+    const pendingOk = await this.applyPendingEditorChanges();
+    if (!pendingOk) {
+      this.saving = false;
+      this.notyf.error('The edited text could not be saved. Check the document editor.');
+      return;
+    }
+    this.form.letterheadBlank = this.letterheadMode === 'blank';
+    const bodyHtml = this.bodyEditor?.getBodyHtml() || this.form.bodyHtml || '';
+    this.ffd
+      .saveAsNewTemplate({
+        id: this.editorId,
+        name,
+        bodyHtml,
+        category: this.form.category,
+        activeStatus: this.form.activeStatus,
+        branchIds: this.form.assignAllBranches ? [] : this.form.branchIds,
+        assignAllBranches: this.form.assignAllBranches,
+        letterheadBlank: this.form.letterheadBlank,
+        letterheadPages: this.form.letterheadPages,
+        letterheadHeaderMm: this.form.letterheadHeaderMm,
+        letterheadFooterMm: this.form.letterheadFooterMm,
+        pageSize: this.form.pageSize,
+        topPaddingMm: this.form.topPaddingMm,
+        bottomPaddingMm: this.form.bottomPaddingMm,
+        includeSalaryAnnexure: this.form.includeSalaryAnnexure,
+        headerFooter: this.form.headerFooter,
+        defaultFontFamily: this.form.defaultFontFamily,
+        defaultFontSize: this.form.defaultFontSize,
+      })
+      .subscribe({
+        next: (res) => {
+          this.saving = false;
+          if (res?.status === true && res.data?.id) {
+            this.notyf.success('New template saved');
+            this.router.navigate(['/layout/master/free-formatting/editor', res.data.id]);
+            this.loadTemplates();
+          } else this.notyf.error(res?.message || 'New template could not be saved');
+        },
+        error: () => {
+          this.saving = false;
+          this.notyf.error('New template could not be saved');
         },
       });
   }
@@ -1012,6 +1114,7 @@ export class FreeFormattingComponent implements OnInit, OnDestroy {
     const form = new FormData();
     form.append('action', action);
     form.append('removeFooter', this.removeFooterLetterhead ? '1' : '0');
+    form.append('letterheadPages', ['1', '2', 'all'].includes(String(this.form.letterheadPages)) ? String(this.form.letterheadPages) : 'all');
     if (this.isNewDraft && this.draftPythonId) form.append('pythonId', this.draftPythonId);
     else if (this.editorId && this.editorId !== 'new') form.append('id', this.editorId);
     if (this.form?.pythonId) form.append('pythonId', this.form.pythonId);
@@ -1195,7 +1298,7 @@ export class FreeFormattingComponent implements OnInit, OnDestroy {
         const extra: Record<string, string> = {};
         Object.keys(res.data.employee).forEach((k) => {
           const v = res.data.employee[k];
-          if (v != null && String(v).trim() && !/<[a-z][\s\S]*>/i.test(String(v))) extra[k] = String(v).trim();
+          if (v != null && String(v).trim() && !/^_+$/.test(String(v).trim()) && !/<[a-z][\s\S]*>/i.test(String(v))) extra[k] = String(v).trim();
         });
         this.genPreview = { ...(this.genPreview || {}), ...extra };
         this.applyEmpToFields(this.genPreview);
@@ -1278,11 +1381,6 @@ export class FreeFormattingComponent implements OnInit, OnDestroy {
     this.genFields.forEach((f) => {
       values[f.key] = String(f.value || '').trim();
     });
-    const missing = this.genFields.filter((f) => !String(f.value || '').trim());
-    if (this.genMapped.length && missing.length) {
-      this.notyf.error('Fill mapped fields: ' + missing.map((f) => f.label).join(', '));
-      return;
-    }
     this.generating = true;
     this.ffd
       .generate(this.genTemplateId, this.genEmployeeId, values, {
@@ -1508,21 +1606,47 @@ export class FreeFormattingComponent implements OnInit, OnDestroy {
   }
 
   private valueForField(key: string, bag: Record<string, string>): string {
-    if (bag[key]) return bag[key];
+    if (bag[key] && !/^_+$/.test(String(bag[key]).trim())) return bag[key];
     const lower = String(key).toLowerCase();
-    const same = Object.keys(bag).find((k) => k.toLowerCase() === lower && String(bag[k] || '').trim());
+    const normalized = lower.replace(/[^a-z0-9]/g, '');
+    const same = Object.keys(bag).find((k) =>
+      (k.toLowerCase() === lower || k.toLowerCase().replace(/[^a-z0-9]/g, '') === normalized)
+      && String(bag[k] || '').trim()
+      && !/^_+$/.test(String(bag[k]).trim()),
+    );
     if (same) return bag[same];
+    if (!normalized.startsWith('sal')) {
+      const salaryKey = Object.keys(bag).find((k) =>
+        k.toLowerCase().replace(/[^a-z0-9]/g, '') === 'sal' + normalized
+        && String(bag[k] || '').trim()
+        && !/^_+$/.test(String(bag[k]).trim()),
+      );
+      if (salaryKey) return bag[salaryKey];
+    }
     const aliases: Record<string, string[]> = {
-      emp_code: ['Employee_ID'],
-      employee_id: ['Employee_ID'],
+      emp_code: ['Employee_ID', 'employee_id', 'empCode'],
+      empcode: ['Employee_ID', 'employee_id', 'empCode'],
+      employee_id: ['Employee_ID', 'empCode'],
       employee_name: ['Employee_Name'],
       serial_number: ['Reference_Number'],
       reference_number: ['Employee_ID', 'employee_id'],
-      father_name: ['Father_Name'],
-      permanent_address: ['Address'],
+      father_name: ['Father_Name', 'fatherName'],
+      permanent_address: ['Address', 'permanentAddress'],
+      phone: ['Mobile', 'mobile'],
+      mobile: ['phone', 'Mobile'],
+      alternate_phone: ['alternateMobile'],
+      alternatemobile: ['alternate_phone'],
+      aadhaar_no: ['adhaarNo'],
+      adhaarno: ['aadhaar_no'],
+      marital_status: ['martialStatus'],
+      martialstatus: ['marital_status'],
       s_o_or_d_o: ['relation'],
+      allowance: ['special_allowance', 'sal_misc_allowance'],
+      special_allowance: ['Allowance'],
+      annual_ctc: ['Annual_CTC'],
+      monthly_salary: ['Monthly_Salary', 'monthly_ctc'],
     };
-    for (const a of aliases[key] || []) {
+    for (const a of aliases[key] || aliases[lower] || []) {
       if (bag[a]) return bag[a];
     }
     if (key.toLowerCase() === 'year') return String(new Date().getFullYear());

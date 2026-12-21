@@ -119,7 +119,7 @@ async function generate(pythonId, payload) {
   });
 }
 
-async function updateLetterhead(pythonId, { action, removeFooter, image, filename }) {
+async function updateLetterhead(pythonId, { action, removeFooter, image, filename, letterheadPages }) {
   const boundary = `----ffdlh${Date.now()}`;
   const chunks = [];
   const pushField = (n, v) => {
@@ -127,6 +127,7 @@ async function updateLetterhead(pythonId, { action, removeFooter, image, filenam
   };
   pushField('action', action);
   pushField('removeFooter', removeFooter ? '1' : '0');
+  if (letterheadPages) pushField('letterheadPages', letterheadPages);
   if (image && image.length) {
     const safeName = String(filename || 'letterhead.png').replace(/"/g, '');
     chunks.push(
@@ -147,6 +148,24 @@ async function updateLetterhead(pythonId, { action, removeFooter, image, filenam
     }),
     body,
     timeout: 180000,
+  });
+}
+
+async function applySpacing(pythonId, settings) {
+  const body = JSON.stringify(settings || {});
+  return ffdJson(`/internal/spacing/${pythonId}`, {
+    method: 'POST',
+    headers: internalHeaders({ 'Content-Type': 'application/json' }),
+    body,
+  });
+}
+
+async function copyTemplate(pythonId, name) {
+  const body = JSON.stringify({ name });
+  return ffdJson(`/internal/copy/${pythonId}`, {
+    method: 'POST',
+    headers: internalHeaders({ 'Content-Type': 'application/json' }),
+    body,
   });
 }
 
@@ -184,6 +203,8 @@ module.exports = {
   setEmployees,
   generate,
   updateLetterhead,
+  applySpacing,
+  copyTemplate,
   deleteTemplate,
   getFile,
   getRunFile,

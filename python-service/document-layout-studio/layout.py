@@ -42,8 +42,13 @@ def validate_mapping(src, rows):
         key=(r['part'],int(r['index'])); p=ps.get(key)
         if not p or not p['editable']:raise ValueError('This paragraph contains special Word controls; edit it in Word instead.')
         a,b=int(r['start']),int(r['end']); name=r['name'].strip()
+        name=re.sub(r'\s+','_',name)
         if not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_.-]{0,79}',name):raise ValueError('Variable names: letters, numbers, underscore, dot or dash; start with a letter/underscore.')
-        if not 0<=a<b<=len(p['text']) or not p['text'][a:b].strip() or any(c in p['text'][a:b] for c in '\t\n'):raise ValueError('Select actual text.')
+        paragraph_edit = name == 'Static_Edit' and r.get('paragraph') is True
+        # Background removal can cover a whole paragraph, including its line breaks.
+        highlight_selection = name == 'Highlight'
+        blocked_chars = '\t' if paragraph_edit or highlight_selection else '\t\n'
+        if not 0<=a<b<=len(p['text']) or not p['text'][a:b].strip() or any(c in p['text'][a:b] for c in blocked_chars):raise ValueError('Select actual text.')
         if p['text'][a:b]!=r['original']:raise ValueError('Mapping is stale. Select the text again.')
         if any(a<y and b>x for x,y in ranges.get(key,[])):raise ValueError('Mappings overlap.')
         ranges.setdefault(key,[]).append((a,b))
@@ -51,6 +56,7 @@ def validate_mapping(src, rows):
         fmt=str(r.get('dateFormat') or '').strip()
         if fmt in DATE_FORMATS:item['dateFormat']=fmt
         if r.get('removeHighlight') in (True,'true','1',1):item['removeHighlight']=True
+        if paragraph_edit:item['paragraph']=True
         clean.append(item)
     return clean
 
@@ -245,6 +251,9 @@ def transform(src,dst,rows,values):
                             s=content(n); end=pos+len(s)
                             if pos<b and end>a:
                                 touched.append((n,max(0,a-pos),min(len(s),b-pos)))
+                                if not unchanged and r.get('paragraph') and n.localName in ('br','cr'):
+                                    if n.parentNode:n.parentNode.removeChild(n)
+                                    continue
                                 if not unchanged:
                                     left=max(0,a-pos); right=min(len(s),b-pos)
                                     new=s[:left]+(v if first else '')+s[right:]

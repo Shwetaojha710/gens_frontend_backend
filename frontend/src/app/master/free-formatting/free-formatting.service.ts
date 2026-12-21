@@ -40,6 +40,9 @@ export class FreeFormattingService {
   updateLetterhead(form: FormData) {
     return this.http.post<any>(`${this.base}ffd/letterhead`, form).pipe(timeout(180000));
   }
+  saveAsNewTemplate(body: any) {
+    return this.http.post<any>(`${this.base}ffd/templates/save-as-new`, body);
+  }
   updateTemplate(body: any) {
     return this.http.post<any>(`${this.base}ffd/templates/update`, body);
   }
@@ -54,7 +57,7 @@ export class FreeFormattingService {
     return this.http.post<any>(`${this.base}ffd/open-editor`, { id, employees });
   }
   previewValues(id: string, employeeId: string) {
-    return this.http.post<any>(`${this.base}ffd/preview-values`, { id, employeeId }).pipe(timeout(8000));
+    return this.http.post<any>(`${this.base}ffd/preview-values`, { id, employeeId }).pipe(timeout(15000));
   }
   generate(id: string, employeeId: string, values?: Record<string, string>, overlay?: any) {
     return this.http
