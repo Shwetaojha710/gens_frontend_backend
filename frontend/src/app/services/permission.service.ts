@@ -147,6 +147,7 @@ export const DEFAULT_PERMISSIONS: PermissionSection[] = [
       { key: 'master.department',   label: 'Department Master',  roles: ['admin', 'superadmin'] },
       { key: 'master.emptype',      label: 'Employment Type',    roles: ['admin', 'superadmin'] },
       { key: 'master.docs',         label: 'Documents',          roles: ['admin', 'superadmin'] },
+      { key: 'master.freeFormat',   label: 'Free Formatting Document', roles: ['admin', 'superadmin', 'hr'] },
       { key: 'master.holidaytype',  label: 'Holiday Types',      roles: ['admin', 'superadmin'] },
       { key: 'master.salary',       label: 'Salary Component',   roles: ['admin', 'superadmin'] },
       { key: 'master.payslip',      label: 'Pay Slip Setup',     roles: ['admin', 'superadmin'] },
@@ -251,7 +252,7 @@ export class PermissionService {
   private readonly ROLE_PERM_KEY   = 'app_role_permissions';
   private readonly USER_PERM_KEY   = 'custom_user_permissions';
   // Bump this version whenever DEFAULT_PERMISSIONS changes — forces a fresh load
-  private readonly PERM_VERSION    = 'v13';
+  private readonly PERM_VERSION    = 'v14';
   private readonly VERSION_KEY     = 'app_role_permissions_version';
 
   // ── Role-based permissions (admin configures per role) ──────────────────

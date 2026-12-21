@@ -166,6 +166,7 @@ export const APP_MENU_ITEMS: MenuItem[] = [
       { title: 'Employment Type',    icon: 'ri-briefcase-4-line', link: '/layout/master/employment-type',  permKey: 'master.emptype' },
       { title: 'Documents',          icon: 'ri-file-text-line',   link: '/layout/master/documents',        permKey: 'master.docs' },
       { title: 'HR Templates',       icon: 'ri-file-list-3-line', link: '/layout/master/document-templates', permKey: 'master.docs' },
+      { title: 'Free Formatting Document', icon: 'ri-layout-masonry-line', link: '/layout/master/free-formatting', permKey: 'master.freeFormat' },
       { title: 'Holiday Types',      icon: 'ri-suitcase-line',    link: '/layout/master/holiday-type',     permKey: 'master.holidaytype' },
       { title: 'Salary Component',   icon: 'ri-wallet-2-line',    link: '/layout/master/salary-component', permKey: 'master.salary' },
       { title: 'Pay Slip Setup',     icon: 'ri-file-pdf-2-line',  link: '/layout/master/pay-slip',         permKey: 'master.payslip' },

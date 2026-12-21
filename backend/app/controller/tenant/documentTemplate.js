@@ -1842,3 +1842,6 @@ exports.getGeneratedDocument = async (req, res) => {
     return Helper.response(false, error.message, {}, res, 500);
   }
 };
+
+exports.buildVariableMap = buildVariableMap;
+exports.fillTemplate = fillTemplate;

@@ -203,6 +203,10 @@
   align-items: start;
 }
 
+.dt-layout--embed {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .dt-settings-panel {
   position: sticky;
   top: 80px;

@@ -613,6 +613,24 @@ export const layoutRoutes: Routes = [
           ),
       },
       {
+        path: 'master/free-formatting',
+        canActivate: [PermissionGuard],
+        data: { permKey: 'master.freeFormat' },
+        loadComponent: () =>
+          import('../master/free-formatting/free-formatting.component').then(
+            (m) => m.FreeFormattingComponent,
+          ),
+      },
+      {
+        path: 'master/free-formatting/editor/:id',
+        canActivate: [PermissionGuard],
+        data: { permKey: 'master.freeFormat' },
+        loadComponent: () =>
+          import('../master/free-formatting/free-formatting.component').then(
+            (m) => m.FreeFormattingComponent,
+          ),
+      },
+      {
         path: 'master/holiday-type',
         canActivate: [PermissionGuard],
         data: { permKey: 'master.holidaytype' },

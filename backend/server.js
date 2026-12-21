@@ -16,6 +16,8 @@ const round_type = require('./app/models/round_type');
 const UserPermission = require('./app/models/userPermission');
 const DocumentTemplate = require('./app/models/documentTemplate');
 const GeneratedDocument = require('./app/models/generatedDocument');
+const FfdTemplate = require('./app/models/ffdTemplate');
+const FfdRun = require('./app/models/ffdRun');
 const employeeOldSalary = require('./app/models/employeeOldSalary');
 // employeeOldSalary.sync({ alter: false }).catch(err =>
 //   console.error('employeeOldSalary sync error:', err)
@@ -33,6 +35,12 @@ DocumentTemplate.sync({ alter: false }).catch(err =>
 );
 GeneratedDocument.sync({ alter: false }).catch(err =>
   console.error('GeneratedDocument sync error:', err)
+);
+FfdTemplate.sync({ alter: false }).catch(err =>
+  console.error('FfdTemplate sync error:', err)
+);
+FfdRun.sync({ alter: false }).catch(err =>
+  console.error('FfdRun sync error:', err)
 );
 
 // Performance, expense, project/timesheet and asset tables — create if missing
@@ -113,6 +121,7 @@ app.use(cors({
   origin: (origin, callback) => callback(null, origin || true),
   credentials: true
 }));
+app.use(cookieParser());
 
 
 // Capture raw body for WhatsApp webhook signature verification (X-Hub-Signature-256)

@@ -3,7 +3,8 @@
    selector — inert everywhere else in this app. Preflight is disabled there,
    so a small hand-written reset for the marketing subtree lives below. */
 
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap');
+/* Google Fonts @import removed — it blocked every admin page until fonts.googleapis.com
+   connected or timed out (net::ERR_CONNECTION_TIMED_OUT). Use system UI fonts instead. */
 
 @tailwind base;
 @tailwind components;

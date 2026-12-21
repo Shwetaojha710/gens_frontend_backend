@@ -1,6 +1,6 @@
 export const environment = {
   production: false,
-  apiUrl:  'http://192.168.1.4:3002/api/',
+  apiUrl:  'http://192.168.1.18:3002/api/',
   // apiUrl:  'http://192.168.1.20:3002/api/',
   // apiUrl:  'http://192.168.1.190:3002/api/',
   //  apiUrl: 'https://gens.demoquaeretech.in/api/api/',
