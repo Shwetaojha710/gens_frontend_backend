@@ -76,7 +76,7 @@
 
 .ffd-emp-item:hover,
 .ffd-emp-item:focus {
-  background: #eef5ff;
+  background: rgba(0, 180, 166, 0.10);
 }
 
 .ffd-run-preview {
@@ -188,7 +188,7 @@
 }
 
 .ffd-mapper-hint strong {
-  color: #185db9;
+  color: var(--bs-primary, #00b4a6);
 }
 
 .ffd-mapper-hint {
@@ -253,7 +253,7 @@
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  color: #0d6efd;
+  color: var(--bs-primary, #00b4a6);
 }
 
 .dt-field {
@@ -305,8 +305,8 @@
 }
 
 .dt-hf-part--on {
-  border-color: #b6d4fe;
-  background: #f5f9ff;
+  border-color: #9edfd8;
+  background: #f3fbfa;
 }
 
 .dt-hf-row {

@@ -444,14 +444,37 @@ class Gateway(V12):
                 "hr_name": "HR Name",
                 "issue_date": "Issue Date",
             }
-            left_order = list(labels.keys())
+            # Each variable is shown once. These HR names are the same variable as the
+            # original names above them, and both names still fill the same employee value.
+            duplicate_names = {
+                "employee_name", "employee_id", "father_name", "permanent_address", "email",
+                "phone", "date_of_birth", "designation", "department", "joining_date",
+                "work_location", "reporting_manager", "issue_date", "monthly_ctc", "annual_ctc",
+                "basic_salary", "hra", "special_allowance", "in_hand_monthly", "fixed_cost",
+                "recruitment_cost", "training_cost", "salary_per_day", "computer_time_per_day",
+                "calendar_days_month", "working_days_month", "company_name", "company_address",
+                "hr_name",
+            }
+            left_order = [n for n in labels.keys() if n not in duplicate_names]
             ordered = {"Map variables": left_order}
+            shown = set(left_order)
+            shown_labels = {str(labels[n]).strip().lower() for n in left_order}
             for group, items in groups.items():
-                rest = [n for n in items if n not in labels]
+                rest = []
+                for n in items:
+                    if n in labels or n in duplicate_names or n in shown:
+                        continue
+                    label = str(n).replace("_", " ").strip().lower()
+                    if label in shown_labels:
+                        continue
+                    rest.append(n)
+                    shown.add(n)
+                    shown_labels.add(label)
                 if rest:
                     ordered[group] = rest
+            all_names = list(dict.fromkeys(list(labels.keys()) + [n for items in groups.values() for n in items]))
             groups = ordered
-            fields = list(dict.fromkeys([n for items in groups.values() for n in items]))
+            fields = all_names
             cfg = dict(
                 labels=labels,
                 history=history,
