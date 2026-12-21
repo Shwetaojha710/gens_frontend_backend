@@ -37,6 +37,9 @@ export class FreeFormattingService {
   openDraftEditor(pythonId: string) {
     return this.http.post<any>(`${this.base}ffd/drafts/open-editor`, { pythonId });
   }
+  updateLetterhead(form: FormData) {
+    return this.http.post<any>(`${this.base}ffd/letterhead`, form).pipe(timeout(180000));
+  }
   updateTemplate(body: any) {
     return this.http.post<any>(`${this.base}ffd/templates/update`, body);
   }

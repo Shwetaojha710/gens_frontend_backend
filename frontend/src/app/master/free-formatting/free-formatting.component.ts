@@ -70,6 +70,10 @@ export class FreeFormattingComponent implements OnInit, OnDestroy {
   letterheadMode: 'image' | 'blank' = 'image';
   letterheadUrl: string | null = null;
   uploadingLetterhead = false;
+  letterheadBusy = false;
+  removeFooterLetterhead = true;
+  private editorUrlRaw = '';
+  private companyLetterheadBase64 = '';
 
   branchList: { id: string; name: string }[] = [];
 
@@ -387,7 +391,10 @@ export class FreeFormattingComponent implements OnInit, OnDestroy {
   loadLetterhead(): void {
     this.master.getLetterhead().subscribe({
       next: (res: any) => {
-        if (res?.status) this.letterheadUrl = res.data?.url || null;
+        if (res?.status) {
+          this.letterheadUrl = res.data?.url || null;
+          this.companyLetterheadBase64 = res.data?.base64 || '';
+        }
       },
       error: () => {},
     });
@@ -508,7 +515,8 @@ export class FreeFormattingComponent implements OnInit, OnDestroy {
     this.ffd.openDraftEditor(pythonId).subscribe({
       next: (res) => {
         if (res?.status === true && res.data?.editorPath) {
-          this.editorUrl = this.sanitizer.bypassSecurityTrustResourceUrl(this.ffd.editorSrc(res.data.editorPath));
+          this.editorUrlRaw = this.ffd.editorSrc(res.data.editorPath);
+          this.editorUrl = this.sanitizer.bypassSecurityTrustResourceUrl(this.editorUrlRaw);
         }
       },
       error: () => {},
@@ -591,6 +599,7 @@ export class FreeFormattingComponent implements OnInit, OnDestroy {
       next: (res) => {
         if (res?.status === true && res.data?.editorPath) {
           const url = this.ffd.editorSrc(res.data.editorPath);
+          this.editorUrlRaw = url;
           this.editorUrl = this.sanitizer.bypassSecurityTrustResourceUrl(url);
         }
       },
@@ -788,6 +797,141 @@ export class FreeFormattingComponent implements OnInit, OnDestroy {
     });
   }
 
+  private printFrame: HTMLIFrameElement | null = null;
+  private printObjectUrl: string | null = null;
+
+  printTemplate(): void {
+    if (this.isNewDraft && !this.draftPythonId) {
+      this.notyf.error('Upload a Word document first');
+      return;
+    }
+    const source = this.isNewDraft && this.draftPythonId
+      ? this.ffd.downloadDraftFile(this.draftPythonId, 'pdf', true)
+      : this.editorId && this.editorId !== 'new'
+        ? this.ffd.downloadTemplateFile(this.editorId, 'pdf', true)
+        : null;
+    if (!source) return;
+    source.subscribe({
+      next: (blob) => this.printPdfBlob(blob),
+      error: () => this.notyf.error('Print failed — is the formatting service running?'),
+    });
+  }
+
+  printListTemplate(t: any): void {
+    if (!t?.id) return;
+    this.ffd.downloadTemplateFile(t.id, 'pdf', true).subscribe({
+      next: (blob) => this.printPdfBlob(blob),
+      error: () => this.notyf.error('Print failed — is the formatting service running?'),
+    });
+  }
+
+  printRun(run: any): void {
+    if (!run) return;
+    const html = run.filledHtml || (run.status === 'html' ? run.html : '');
+    if (html && !run.id) {
+      this.printHtml(html);
+      return;
+    }
+    if (!run.id) {
+      if (html) this.printHtml(html);
+      return;
+    }
+    this.ffd.download(run.id, 'pdf').subscribe({
+      next: async (blob) => {
+        if (!blob || blob.type.includes('json') || blob.size < 5) {
+          if (run.filledHtml) {
+            this.printHtml(run.filledHtml);
+            return;
+          }
+          this.notyf.error('Print not available');
+          return;
+        }
+        const head = await blob.slice(0, 4).text();
+        if (!head.startsWith('%PDF')) {
+          if (run.filledHtml) {
+            this.printHtml(run.filledHtml);
+            return;
+          }
+          this.notyf.error('Print not available');
+          return;
+        }
+        this.printPdfBlob(blob);
+      },
+      error: () => {
+        if (run.filledHtml) {
+          this.printHtml(run.filledHtml);
+          return;
+        }
+        this.notyf.error('Print failed');
+      },
+    });
+  }
+
+  printOpenPreview(which: 'list' | 'run'): void {
+    const selector = which === 'list'
+      ? 'iframe.ffd-run-preview-frame[title="Template preview"]'
+      : 'iframe.ffd-run-preview-frame[title="Generated document preview"]';
+    const frame = document.querySelector(selector) as HTMLIFrameElement | null;
+    try {
+      if (frame?.contentWindow) {
+        frame.contentWindow.focus();
+        frame.contentWindow.print();
+        return;
+      }
+    } catch (_) {}
+    this.notyf.error('Open the preview before printing');
+  }
+
+  private printHtml(html: string): void {
+    const page = `<!doctype html><html><head><meta charset="utf-8"><style>body{font-family:'Times New Roman',serif;margin:16mm}</style></head><body>${html}</body></html>`;
+    this.openPrintFrame(URL.createObjectURL(new Blob([page], { type: 'text/html' })));
+  }
+
+  private async printPdfBlob(blob: Blob): Promise<void> {
+    if (!blob || blob.type.includes('json') || blob.size < 5) {
+      this.notyf.error('Print not available');
+      return;
+    }
+    const head = await blob.slice(0, 4).text();
+    if (!head.startsWith('%PDF')) {
+      this.notyf.error('Print not available');
+      return;
+    }
+    const pdf = blob.type === 'application/pdf' ? blob : new Blob([blob], { type: 'application/pdf' });
+    this.openPrintFrame(URL.createObjectURL(pdf));
+  }
+
+  private openPrintFrame(url: string): void {
+    if (this.printFrame) {
+      this.printFrame.remove();
+      this.printFrame = null;
+    }
+    if (this.printObjectUrl) URL.revokeObjectURL(this.printObjectUrl);
+    this.printObjectUrl = url;
+    const frame = document.createElement('iframe');
+    frame.setAttribute('title', 'Print document');
+    frame.style.position = 'fixed';
+    frame.style.right = '0';
+    frame.style.bottom = '0';
+    frame.style.width = '1px';
+    frame.style.height = '1px';
+    frame.style.opacity = '0';
+    frame.style.border = '0';
+    frame.onload = () => {
+      setTimeout(() => {
+        try {
+          frame.contentWindow?.focus();
+          frame.contentWindow?.print();
+        } catch (_) {
+          window.open(url, '_blank');
+        }
+      }, 500);
+    };
+    frame.src = url;
+    document.body.appendChild(frame);
+    this.printFrame = frame;
+  }
+
   exportTemplate(kind: 'pdf' | 'docx'): void {
     const source = this.isNewDraft && this.draftPythonId
       ? this.ffd.downloadDraftFile(this.draftPythonId, kind)
@@ -828,6 +972,76 @@ export class FreeFormattingComponent implements OnInit, OnDestroy {
 
   syncLetterheadMode(): void {
     this.form.letterheadBlank = this.letterheadMode === 'blank';
+  }
+
+  get letterheadTargetReady(): boolean {
+    return !!(this.draftPythonId || (this.editorId && this.editorId !== 'new') || this.form?.pythonId);
+  }
+
+  onTemplateLetterheadFile(ev: Event): void {
+    const input = ev.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    this.changeDocumentLetterhead('replace', file);
+  }
+
+  useCompanyLetterhead(): void {
+    if (!this.companyLetterheadBase64) {
+      this.notyf.error('No company letterhead is uploaded yet');
+      return;
+    }
+    const [meta, data] = this.companyLetterheadBase64.split(',');
+    const mime = /data:([^;]+)/.exec(meta || '')?.[1] || 'image/png';
+    const binary = atob(data || '');
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    const ext = mime.includes('jpeg') || mime.includes('jpg') ? 'jpg' : 'png';
+    this.changeDocumentLetterhead('replace', new File([bytes], `company-letterhead.${ext}`, { type: mime }));
+  }
+
+  changeDocumentLetterhead(action: 'remove' | 'replace' | 'restore', file?: File): void {
+    if (!this.letterheadTargetReady) {
+      this.notyf.error('Upload a Word document first');
+      return;
+    }
+    const form = new FormData();
+    form.append('action', action);
+    form.append('removeFooter', this.removeFooterLetterhead ? '1' : '0');
+    if (this.isNewDraft && this.draftPythonId) form.append('pythonId', this.draftPythonId);
+    else if (this.editorId && this.editorId !== 'new') form.append('id', this.editorId);
+    if (this.form?.pythonId) form.append('pythonId', this.form.pythonId);
+    if (file) form.append('image', file, file.name);
+    this.letterheadBusy = true;
+    this.ffd.updateLetterhead(form).subscribe({
+      next: (res) => {
+        this.letterheadBusy = false;
+        if (res?.status) {
+          this.notyf.success(res.message || 'Letterhead updated');
+          if (action === 'remove') {
+            this.letterheadMode = 'blank';
+            this.form.letterheadBlank = true;
+          } else if (action === 'replace') {
+            this.letterheadMode = 'image';
+            this.form.letterheadBlank = false;
+          }
+          this.reloadEditorFrame();
+        } else {
+          this.notyf.error(res?.message || 'Letterhead could not be updated');
+        }
+      },
+      error: (err) => {
+        this.letterheadBusy = false;
+        this.notyf.error(err?.error?.message || 'Letterhead could not be updated');
+      },
+    });
+  }
+
+  private reloadEditorFrame(): void {
+    if (!this.editorUrlRaw) return;
+    const base = this.editorUrlRaw.replace(/([?&])lh=\d+/, '').replace(/[?&]$/, '');
+    const url = `${base}${base.includes('?') ? '&' : '?'}lh=${Date.now()}`;
+    this.editorUrl = this.sanitizer.bypassSecurityTrustResourceUrl(url);
   }
 
   toggleAssignAllBranches(all: boolean): void {

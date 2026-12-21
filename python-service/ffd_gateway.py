@@ -28,6 +28,7 @@ from app import MAX, TOKEN, records, render, validate  # noqa: E402
 from layout import dynamic_check, fill_tokens, sha, transform  # noqa: E402
 from legacy import prepare_upload  # noqa: E402
 from studio import atomic, escjson, loadmap, record  # noqa: E402
+from letterhead import apply_letterhead  # noqa: E402
 from v12server import FIELDS, GROUPS, V12, employees, model  # noqa: E402
 
 INTERNAL_KEY = os.environ.get("FFD_INTERNAL_KEY", "")
@@ -479,6 +480,58 @@ class Gateway(V12):
                         "engine": engine,
                     }
                 )
+
+            if action == "letterhead" and ident:
+                if not 0 < n <= MAX or not ct.startswith("multipart/form-data;"):
+                    raise ValueError("Upload limit 40 MB; multipart required.")
+                msg = BytesParser(policy=default).parsebytes(
+                    b"Content-Type: " + ct.encode() + b"\r\nMIME-Version: 1.0\r\n\r\n" + self.rfile.read(n)
+                )
+                fields = {x.get_param("name", header="content-disposition"): x for x in msg.iter_parts()}
+
+                def field(k, default_value=""):
+                    if k not in fields:
+                        return default_value
+                    return (fields[k].get_payload(decode=True) or b"").decode("utf-8")
+
+                choice = field("action").strip()
+                remove_footer = field("removeFooter", "1") not in ("0", "false", "False")
+                image = fields["image"].get_payload(decode=True) if "image" in fields else None
+                p, r = record(ident)
+                src = p / "master.docx"
+                nxt = p / "master.next.docx"
+                outn = p / "output.next.pdf"
+                result = apply_letterhead(src, nxt, p, choice, image, remove_footer)
+                try:
+                    render(nxt, outn, r["engine"])
+                except Exception:
+                    nxt.unlink(missing_ok=True)
+                    outn.unlink(missing_ok=True)
+                    raise
+                src.unlink(missing_ok=True)
+                nxt.replace(src)
+                pdf = p / "output.pdf"
+                if pdf.exists():
+                    pdf.unlink()
+                outn.replace(pdf)
+                idx = p / "visual-index.json"
+                if idx.exists():
+                    idx.unlink()
+                mf = p / "mapping.json"
+                if mf.exists():
+                    obj = json.loads(mf.read_text(encoding="utf-8"))
+                    rows = obj.get("rows") or []
+                    if remove_footer and choice in ("remove", "replace"):
+                        rows = [row for row in rows if not str(row.get("part", "")).startswith("word/footer")]
+                    obj["rows"] = rows
+                    obj["source_sha256"] = sha(src)
+                    atomic(mf, obj)
+                nr = validate(src, pdf)
+                r.update(nr)
+                r["source_sha256"] = sha(src)
+                atomic(p / "report.json", r)
+                result.update(ok=True, sha=sha(src), canRestore=(p / "master.original-letterhead.docx").exists())
+                return self.js(result)
 
             if action == "employees" and ident:
                 body = json.loads(self.rfile.read(n).decode("utf-8") or "{}")

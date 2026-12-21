@@ -218,17 +218,49 @@ async function mappedNamesFor(pythonId) {
 const tickets = new Map();
 const TICKET_MS = 4 * 60 * 60 * 1000;
 const PUBLIC_PREFIX = process.env.FFD_PUBLIC_PREFIX || '/api/ffd/proxy';
+// Keep editor tickets across backend restarts. Otherwise an open editor loses its
+// ticket and the iframe shows {"status":"expired","message":"Token not provided"}.
+const ticketFile = path.join(os.tmpdir(), 'gens-ffd-tickets.json');
+
+function loadTickets() {
+  try {
+    const saved = JSON.parse(fs.readFileSync(ticketFile, 'utf8'));
+    const now = Date.now();
+    for (const [ticket, row] of Object.entries(saved || {})) {
+      if (row && row.tenantId && row.exp > now) tickets.set(ticket, row);
+    }
+  } catch (_) {}
+}
+
+function saveTickets() {
+  try {
+    const now = Date.now();
+    const saved = {};
+    for (const [ticket, row] of tickets.entries()) {
+      if (row.exp > now) saved[ticket] = row;
+      else tickets.delete(ticket);
+    }
+    fs.writeFileSync(ticketFile, JSON.stringify(saved), 'utf8');
+  } catch (_) {}
+}
+
+loadTickets();
 
 function issueTicket(tenantId) {
   const ticket = crypto.randomBytes(24).toString('hex');
   tickets.set(ticket, { tenantId, exp: Date.now() + TICKET_MS });
+  saveTickets();
   return ticket;
 }
 
 function readTicket(req) {
   const t = req.query?.t || req.headers['x-ffd-ticket'] || req.cookies?.ffd_ticket;
   if (!t) return null;
-  const row = tickets.get(String(t));
+  let row = tickets.get(String(t));
+  if (!row) {
+    loadTickets();
+    row = tickets.get(String(t));
+  }
   if (!row || row.exp < Date.now()) {
     tickets.delete(String(t));
     return null;
@@ -366,6 +398,20 @@ function ffdUrl(path){
   if(window.FFD.t) u+= (u.indexOf('?')>=0?'&':'?')+'t='+encodeURIComponent(window.FFD.t);
   return u;
 }
+document.addEventListener('click',function(e){
+  var a=e.target&&e.target.closest?e.target.closest('a[href]'):null;
+  if(!a)return;
+  var target;
+  try{target=new URL(a.getAttribute('href'),location.href);}catch(_){return;}
+  var path=target.pathname;
+  while(path.length>1 && path.charAt(path.length-1)==='/')path=path.slice(0,-1);
+  if(path!=='/' && path!==window.FFD.prefix)return;
+  e.preventDefault();
+  var here=location.pathname.match(/\\/(?:designer|edit|view)\\/([0-9a-f-]{36})/i);
+  var linked=document.documentElement.innerHTML.match(/\\/designer\\/([0-9a-f-]{36})/i);
+  var id=(here&&here[1])||(linked&&linked[1]);
+  if(id)location.href=ffdUrl('/designer/'+id);
+},true);
 var _fetch=window.fetch;
 window.fetch=function(url,opts){
   if(typeof url==='string' && url.charAt(0)==='/' && url.indexOf(window.FFD.prefix)!==0){
@@ -379,10 +425,46 @@ window.fetch=function(url,opts){
   s = s.replace("$('advanced').href='/edit/'+cfg.id", "$('advanced').href=ffdUrl('/edit/'+cfg.id)");
   s = s.replace("$('master').href='/file/'+cfg.id+'/master.docx'", "$('master').href=ffdUrl('/file/'+cfg.id+'/master.docx')");
   s = s.replace("$('library').href='/'", "$('library').href='#'");
+  // Links to the standalone template library used to leave the embedded editor and
+  // could land on the backend root, which responds with "Cannot GET /".
+  // Send those links back to this document's visual editor instead.
+  const designerMatch = s.match(/\/designer\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i);
+  if (designerMatch) {
+    const back = `/designer/${designerMatch[1]}`;
+    s = s.replace(/(<a\b[^>]*\bhref=)(["'])\/\2/gi, `$1$2${back}$2`);
+    // The original preview uses an unquoted link: <a href=/>← Template library</a>
+    s = s.replace(/(<a\b[^>]*\bhref=)\/(?=[\s>])/gi, `$1"${back}"`);
+  } else {
+    s = s.replace(/(<a\b[^>]*\bhref=)(["'])\/\2/gi, '$1$2#$2');
+    s = s.replace(/(<a\b[^>]*\bhref=)\/(?=[\s>])/gi, '$1"#"');
+  }
   s = s.replace("a.href='/run/'+cfg.id+'/'+r.id", "a.href=ffdUrl('/run/'+cfg.id+'/'+r.id)");
   s = s.replace("a.href='/file/'+cfg.id+'/original.doc'", "a.href=ffdUrl('/file/'+cfg.id+'/original.doc')");
-  s = s.replace("location.href=r.url", "location.href=ffdUrl(r.url)");
-  s = s.replace(/(href|src|action)="\/(?!\/)/g, `$1="${prefix}/`);
+  s = s.replaceAll("location.href=r.url", "location.href=ffdUrl(r.url)");
+  // Iframe navigation and embedded PDF requests cannot send the Angular Authorization header.
+  // Keep the editor ticket on every link, form and frame so those requests stay signed in.
+  s = s.replace(/(href|src|action)="\/(?!\/)([^"]*)"/g, (_match, attr, path) => {
+    let url = `${prefix}/${path}`;
+    if (ticket && !/[?&]t=/.test(url)) {
+      url += `${url.includes('?') ? '&' : '?'}t=${encodeURIComponent(ticket)}`;
+    }
+    return `${attr}="${url}"`;
+  });
+  s = s.replace(/(href|src|action)='\/(?!\/)([^']*)'/g, (_match, attr, path) => {
+    let url = `${prefix}/${path}`;
+    if (ticket && !/[?&]t=/.test(url)) {
+      url += `${url.includes('?') ? '&' : '?'}t=${encodeURIComponent(ticket)}`;
+    }
+    return `${attr}='${url}'`;
+  });
+  // Unquoted attributes such as action=/create and href=/designer/... also leave the proxy.
+  s = s.replace(/(\s(?:href|src|action)=)\/(?!\/)([^\s>"']*)/gi, (_match, attr, path) => {
+    let url = `${prefix}/${path}`;
+    if (ticket && !/[?&]t=/.test(url)) {
+      url += `${url.includes('?') ? '&' : '?'}t=${encodeURIComponent(ticket)}`;
+    }
+    return `${attr}"${url}"`;
+  });
   if (s.includes('<script>')) s = s.replace('<script>', `${bridge}<script>`);
   else s = bridge + s;
   return s;
@@ -1275,6 +1357,50 @@ exports.deleteRun = async (req, res) => {
   }
 };
 
+exports.updateLetterhead = async (req, res) => {
+  try {
+    const tenantId = req.users?.tenantId;
+    if (!tenantId) return Helper.response(false, 'Unauthorized', {}, res, 401);
+
+    const action = String(req.body?.action || '').trim();
+    if (!['remove', 'replace', 'restore'].includes(action)) {
+      return Helper.response(false, 'Choose remove, replace or restore for the letterhead', {}, res, 400);
+    }
+    if (action === 'replace' && !req.file) {
+      return Helper.response(false, 'Choose a letterhead image to upload', {}, res, 400);
+    }
+
+    const templateId = String(req.body?.id || '').trim();
+    const requestedPythonId = String(req.body?.pythonId || '').trim();
+    let pythonId = '';
+    if (templateId && templateId !== 'new') {
+      const row = await FfdTemplate.findOne({ where: { id: templateId, tenantId } });
+      if (row) pythonId = row.pythonId;
+    }
+    if (!pythonId && requestedPythonId) {
+      const row = await FfdTemplate.findOne({ where: { pythonId: requestedPythonId, tenantId } });
+      if (row || draftOwned(requestedPythonId, tenantId)) pythonId = requestedPythonId;
+    }
+    if (!pythonId) return Helper.response(false, 'Upload a Word document first', {}, res, 404);
+
+    const removeFooter = !['0', 'false'].includes(String(req.body?.removeFooter ?? '1'));
+    const result = await py.updateLetterhead(pythonId, {
+      action,
+      removeFooter,
+      image: req.file?.buffer,
+      filename: req.file?.originalname,
+    });
+    const messages = {
+      remove: 'Letterhead removed from this document',
+      replace: 'Letterhead updated on this document',
+      restore: 'Original letterhead restored',
+    };
+    return Helper.response(true, messages[action], result, res, 200);
+  } catch (error) {
+    return Helper.response(false, error.message || 'Letterhead could not be updated', {}, res, 200);
+  }
+};
+
 exports.proxy = async (req, res) => {
   try {
     const ticket = readTicket(req);
@@ -1294,7 +1420,7 @@ exports.proxy = async (req, res) => {
       return res.json({ employee });
     }
     let pythonId = null;
-    if (parts[0] === 'designer' || parts[0] === 'edit' || parts[0] === 'view' || parts[0] === 'pageimage' || parts[0] === 'file' || parts[0] === 'visualsave' || parts[0] === 'visualgenerate' || parts[0] === 'visualedit' || parts[0] === 'visualinplace' || parts[0] === 'visualhighlight' || parts[0] === 'employee') {
+    if (parts[0] === 'designer' || parts[0] === 'edit' || parts[0] === 'view' || parts[0] === 'pageimage' || parts[0] === 'file' || parts[0] === 'visualsave' || parts[0] === 'visualgenerate' || parts[0] === 'visualedit' || parts[0] === 'visualinplace' || parts[0] === 'visualhighlight' || parts[0] === 'employee' || parts[0] === 'openword' || parts[0] === 'revision' || parts[0] === 'mapping' || parts[0] === 'generate' || parts[0] === 'margins') {
       pythonId = parts[1];
     } else if (parts[0] === 'run' || parts[0] === 'runfile') {
       pythonId = parts[1];

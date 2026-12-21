@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const { Admin } = require('../middleware/auth');
 const uploadFfd = require('../middleware/uploadFfd');
+const uploadFfdLetterhead = require('../middleware/uploadFfdLetterhead');
 const ctrl = require('../controller/tenant/freeFormattingDocument');
 
 router.use((req, res, next) => {
@@ -27,6 +28,7 @@ router.post(
   ctrl.createTemplate,
 );
 router.post('/ffd/templates/update', Admin, ctrl.updateTemplate);
+router.post('/ffd/letterhead', Admin, uploadFfdLetterhead.single('image'), ctrl.updateLetterhead);
 router.post(
   '/ffd/drafts',
   Admin,

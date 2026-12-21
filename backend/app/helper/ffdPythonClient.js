@@ -119,6 +119,37 @@ async function generate(pythonId, payload) {
   });
 }
 
+async function updateLetterhead(pythonId, { action, removeFooter, image, filename }) {
+  const boundary = `----ffdlh${Date.now()}`;
+  const chunks = [];
+  const pushField = (n, v) => {
+    chunks.push(Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="${n}"\r\n\r\n${v}\r\n`));
+  };
+  pushField('action', action);
+  pushField('removeFooter', removeFooter ? '1' : '0');
+  if (image && image.length) {
+    const safeName = String(filename || 'letterhead.png').replace(/"/g, '');
+    chunks.push(
+      Buffer.from(
+        `--${boundary}\r\nContent-Disposition: form-data; name="image"; filename="${safeName}"\r\nContent-Type: application/octet-stream\r\n\r\n`,
+      ),
+    );
+    chunks.push(image);
+    chunks.push(Buffer.from('\r\n'));
+  }
+  chunks.push(Buffer.from(`--${boundary}--\r\n`));
+  const body = Buffer.concat(chunks);
+  return ffdJson(`/internal/letterhead/${pythonId}`, {
+    method: 'POST',
+    headers: internalHeaders({
+      'Content-Type': `multipart/form-data; boundary=${boundary}`,
+      'Content-Length': String(body.length),
+    }),
+    body,
+    timeout: 180000,
+  });
+}
+
 async function deleteTemplate(pythonId) {
   return ffdJson(`/internal/delete/${pythonId}`, { method: 'POST', headers: internalHeaders() });
 }
@@ -152,6 +183,7 @@ module.exports = {
   report,
   setEmployees,
   generate,
+  updateLetterhead,
   deleteTemplate,
   getFile,
   getRunFile,
