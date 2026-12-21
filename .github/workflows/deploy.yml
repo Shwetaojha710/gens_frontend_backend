@@ -405,29 +405,77 @@ jobs:
             fi
             python3 --version
 
-            if [ ! -x "\$PY_DIR/.venv/bin/python" ]; then
-              if ! python3 -m venv "\$PY_DIR/.venv"; then
-                echo "python3 venv unavailable; trying to install python3-venv"
-                sudo -n apt-get update
-                sudo -n apt-get install -y python3-venv
-                python3 -m venv "\$PY_DIR/.venv"
+            echo "Server: \$(uname -s) \$(uname -m)"
+            PYTHON_BIN=""
+            PYTHONPATH_EXTRA=""
+            if [ -x "\$PY_DIR/.venv/bin/python" ] || python3 -m venv "\$PY_DIR/.venv"; then
+              if [ -x "\$PY_DIR/.venv/bin/python" ]; then
+                PYTHON_BIN="\$PY_DIR/.venv/bin/python"
+                if ! "\$PYTHON_BIN" -m pip --version >/dev/null 2>&1; then
+                  "\$PYTHON_BIN" -m ensurepip --upgrade || true
+                fi
+                "\$PYTHON_BIN" -m pip install -r "\$PY_DIR/document-layout-studio/requirements.txt"
               fi
             fi
-            "\$PY_DIR/.venv/bin/python" -m pip install --upgrade pip
-            "\$PY_DIR/.venv/bin/python" -m pip install -r "\$PY_DIR/document-layout-studio/requirements.txt"
-            "\$PY_DIR/.venv/bin/python" -c "import fitz; print('PyMuPDF', fitz.__doc__)"
+            if [ -z "\$PYTHON_BIN" ] || ! "\$PYTHON_BIN" -c "import fitz" >/dev/null 2>&1; then
+              echo "Using a local Python package directory because the virtual environment is unavailable"
+              rm -rf "\$PY_DIR/.venv"
+              mkdir -p "\$PY_DIR/.pylibs"
+              PYTHON_BIN="\$(command -v python3)"
+              if ! python3 -m pip --version >/dev/null 2>&1; then
+                curl -fsSL https://bootstrap.pypa.io/get-pip.py -o "\$PY_DIR/get-pip.py"
+                python3 "\$PY_DIR/get-pip.py" --user
+              fi
+              python3 -m pip install --upgrade --target "\$PY_DIR/.pylibs" -r "\$PY_DIR/document-layout-studio/requirements.txt"
+              PYTHONPATH_EXTRA="\$PY_DIR/.pylibs"
+            fi
+            PYTHONPATH="\$PYTHONPATH_EXTRA" "\$PYTHON_BIN" -c "import fitz; print('PyMuPDF import OK')"
 
-            if ! command -v soffice >/dev/null 2>&1 && ! command -v libreoffice >/dev/null 2>&1; then
-              echo "LibreOffice not found; installing it for document rendering"
-              sudo -n apt-get update
-              sudo -n DEBIAN_FRONTEND=noninteractive apt-get install -y libreoffice-writer fonts-liberation
-            fi
-            if command -v soffice >/dev/null 2>&1 || command -v libreoffice >/dev/null 2>&1; then
-              echo "LibreOffice available"
+            LO_BIN_DIR=""
+            if command -v soffice >/dev/null 2>&1; then
+              LO_BIN_DIR="\$(dirname "\$(command -v soffice)")"
+            elif command -v libreoffice >/dev/null 2>&1; then
+              LO_BIN_DIR="\$(dirname "\$(command -v libreoffice)")"
             else
-              echo "ERROR: LibreOffice is not available on the demo server"
-              exit 1
+              EXISTING_LO=\$(find "\$PY_DIR/.libreoffice" -type f -name soffice -perm -u+x 2>/dev/null | head -1 || true)
+              if [ -z "\$EXISTING_LO" ]; then
+                echo "LibreOffice not found; downloading a user-level copy"
+                case "\$(uname -m)" in
+                  x86_64|amd64) LO_ARCH=x86_64; LO_FILE=LibreOffice_25.8.7_Linux_x86-64_deb.tar.gz ;;
+                  aarch64|arm64) LO_ARCH=aarch64; LO_FILE=LibreOffice_25.8.7_Linux_aarch64_deb.tar.gz ;;
+                  *) echo "ERROR: unsupported architecture \$(uname -m)"; exit 1 ;;
+                esac
+                LO_DIR="\$PY_DIR/.libreoffice"
+                mkdir -p "\$LO_DIR/download" "\$LO_DIR/extracted"
+                curl -fL --retry 3 -o "\$LO_DIR/download/\$LO_FILE" "https://download.documentfoundation.org/libreoffice/stable/25.8.7/deb/\$LO_ARCH/\$LO_FILE"
+                tar -xzf "\$LO_DIR/download/\$LO_FILE" -C "\$LO_DIR/download"
+                DEBS_DIR=\$(find "\$LO_DIR/download" -type d -name DEBS | head -1)
+                if [ -z "\$DEBS_DIR" ]; then
+                  echo "ERROR: LibreOffice package directory was not found"
+                  exit 1
+                fi
+                for deb in "\$DEBS_DIR"/*.deb; do
+                  dpkg-deb -x "\$deb" "\$LO_DIR/extracted"
+                done
+                rm -rf "\$LO_DIR/download"
+                EXISTING_LO=\$(find "\$LO_DIR/extracted" -type f -name soffice -perm -u+x | head -1 || true)
+              fi
+              if [ -z "\$EXISTING_LO" ]; then
+                echo "ERROR: LibreOffice executable was not found after extraction"
+                exit 1
+              fi
+              LO_BIN_DIR="\$(dirname "\$EXISTING_LO")"
             fi
+            export PATH="\$LO_BIN_DIR:\$PATH"
+            if ! soffice --version; then
+              if command -v libreoffice >/dev/null 2>&1; then
+                libreoffice --version
+              else
+                echo "ERROR: LibreOffice could not start"
+                exit 1
+              fi
+            fi
+            echo "LibreOffice directory: \$LO_BIN_DIR"
 
             # Use the same internal key as the Node API. Fall back to the application default.
             FFD_KEY="dev-ffd-local-key"
@@ -440,10 +488,11 @@ jobs:
 
             mkdir -p "\$PY_DIR/document-layout-studio/data"
             pm2 delete gens-ffd >/dev/null 2>&1 || true
-            FFD_INTERNAL_KEY="\$FFD_KEY" FFD_PORT=5050 pm2 start "\$PY_DIR/ffd_gateway.py" \
+            FFD_INTERNAL_KEY="\$FFD_KEY" FFD_PORT=5050 PATH="\$LO_BIN_DIR:\$PATH" PYTHONPATH="\$PYTHONPATH_EXTRA" pm2 start "\$PY_DIR/ffd_gateway.py" \
               --name gens-ffd \
-              --interpreter "\$PY_DIR/.venv/bin/python" \
-              --cwd "\$PY_DIR"
+              --interpreter "\$PYTHON_BIN" \
+              --cwd "\$PY_DIR" \
+              --update-env
             pm2 save
 
             ok=0
@@ -459,8 +508,20 @@ jobs:
               pm2 logs gens-ffd --lines 40 --nostream || true
               exit 1
             fi
-            "\$PY_DIR/.venv/bin/python" -c "import json; d=json.load(open('/tmp/ffd-health.json')); print('Python FFD health ok:', d.get('ok'), 'libreoffice:', d.get('libreoffice'), 'port:', d.get('port')); raise SystemExit(0 if d.get('ok') and d.get('libreoffice') else 1)"
+            PYTHONPATH="\$PYTHONPATH_EXTRA" "\$PYTHON_BIN" -c "import json; d=json.load(open('/tmp/ffd-health.json')); print('Python FFD health ok:', d.get('ok'), 'libreoffice:', d.get('libreoffice'), 'port:', d.get('port')); raise SystemExit(0 if d.get('ok') and d.get('libreoffice') else 1)"
             rm -f /tmp/ffd-health.json
+
+            # Confirm LibreOffice can convert a Word document to PDF.
+            RENDER_DIR=\$(mktemp -d)
+            PYTHONPATH="\$PYTHONPATH_EXTRA" "\$PYTHON_BIN" -c 'import sys, zipfile; z = zipfile.ZipFile(sys.argv[1], "w"); z.writestr("[Content_Types].xml", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>"""); z.writestr("_rels/.rels", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>"""); z.writestr("word/document.xml", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Free Formatting Document render check</w:t></w:r></w:p></w:body></w:document>"""); z.close()' "\$RENDER_DIR/check.docx"
+            soffice -env:UserInstallation="file://\$RENDER_DIR/profile" --headless --convert-to pdf --outdir "\$RENDER_DIR" "\$RENDER_DIR/check.docx"
+            if [ ! -s "\$RENDER_DIR/check.pdf" ]; then
+              echo "ERROR: LibreOffice did not produce a PDF"
+              rm -rf "\$RENDER_DIR"
+              exit 1
+            fi
+            echo "LibreOffice PDF conversion OK"
+            rm -rf "\$RENDER_DIR"
             pm2 jlist 2>/dev/null | node -e "const raw=require('fs').readFileSync(0,'utf8'); const s=raw.indexOf('['); const e=raw.lastIndexOf(']'); const d=JSON.parse(raw.slice(s,e+1)); const p=d.find(x=>x.name==='gens-ffd'); if(!p||p.pm2_env.status!=='online'){console.error('gens-ffd not online'); process.exit(1)}; console.log('PM2 online:', p.name)"
           EOF
 
