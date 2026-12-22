@@ -17,6 +17,7 @@ const deduction = require("../../models/deductions");
 const document = require("../../models/documents");
 const bankAccnt = require("../../models/bankAccnt");
 const leave_balance = require("../../models/leaveBalance");
+const { assignInitialCasualLeave } = require("../../helper/initialCasualLeave");
 const Designation = require("../../models/designation");
 const Tenant = require("../../models/tenant");
 const Subscription = require("../../models/subscription");
@@ -722,6 +723,16 @@ exports.createEmp = async (req, res) => {
         await newEmp.save();
       }
     }
+    try {
+      await assignInitialCasualLeave({
+        employeeId: newEmp.id,
+        tenantId,
+        branchId: newEmp.branchId || branchId,
+        createdBy: req.users && req.users.id,
+      });
+    } catch (leaveError) {
+      console.error("Initial CL could not be assigned:", leaveError?.message || leaveError);
+    }
     await writeAudit({
       req,
       actionType: "EMP_CREATE",
@@ -1333,8 +1344,25 @@ exports.updateEmp = async (req, res) => {
     if (hourlyRate !== undefined) updateData.hourlyRate = hourlyRate;
     // updateEmp — before save, capture old:
     const oldEmp = toPlain(existingEmp);
+    const wasPending = String(existingEmp.emp_status || "").toLowerCase() === "pending";
     const newEmp = toPlain(existingEmp);
     await existingEmp.update(updateData);
+    const becameApproved =
+      isPendingAction &&
+      wasPending &&
+      String(existingEmp.emp_status || "").toLowerCase() === "approved";
+    if (becameApproved) {
+      try {
+        await assignInitialCasualLeave({
+          employeeId: existingEmp.id,
+          tenantId,
+          branchId: existingEmp.branchId || branchId,
+          createdBy: req.users && req.users.id,
+        });
+      } catch (leaveError) {
+        console.error("Initial CL could not be assigned:", leaveError?.message || leaveError);
+      }
+    }
     await writeAudit({
       req,
       actionType: "EMP_UPDATE",
@@ -1735,6 +1763,17 @@ exports.approveAllPendingEmp = async (req, res) => {
           });
         } catch (_) {
           /* optional cascade */
+        }
+
+        try {
+          await assignInitialCasualLeave({
+            employeeId: emp.id,
+            tenantId,
+            branchId,
+            createdBy: req.users && req.users.id,
+          });
+        } catch (leaveError) {
+          console.error("Initial CL could not be assigned:", leaveError?.message || leaveError);
         }
 
         await writeAudit({
