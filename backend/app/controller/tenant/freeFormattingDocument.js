@@ -325,6 +325,7 @@ function pickMappedValue(name, src, bag) {
     employee_id: ['Employee_ID', 'emp_code', 'empCode'],
     emp_code: ['Employee_ID', 'employee_id', 'empCode'],
     empcode: ['Employee_ID', 'employee_id', 'empCode'],
+    employee_code: ['Employee_Code', 'Employee_ID', 'employee_id', 'empCode'],
     employee_name: ['Employee_Name'],
     reference_number: ['Reference_Number', 'Employee_ID', 'employee_id'],
     serial_number: ['Reference_Number'],
@@ -405,6 +406,7 @@ function studioFieldsFromVars(vars) {
   return {
     Employee_Name: vars.employee_name || '',
     Employee_ID: vars.employee_id || '',
+    Employee_Code: vars.employee_id || vars.empCode || '',
     Father_Name: vars.father_name || '',
     Address: vars.permanent_address || vars.current_address || '',
     Email: vars.email || '',
@@ -427,7 +429,7 @@ function studioFieldsFromVars(vars) {
     Recruitment_Cost: moneyIn(rec),
     Training_Cost: moneyIn(train),
     Salary_Per_Day: salaryDay ? moneyIn(salaryDay) : '',
-    Computer_Time_Per_Day: salaryDay ? moneyIn(Math.round(Math.round(salaryDay) / 2)) : '',
+    Computer_Time_Per_Day: salaryDay ? moneyIn(Math.floor(Math.round(salaryDay) / 2)) : '',
     Calendar_Days_Per_Month: String(cal),
     Working_Days_Per_Month: '22',
     Company_Name: vars.company_name || '',
@@ -1281,12 +1283,74 @@ exports.previewValues = async (req, res) => {
   }
 };
 
+function runIdentity(run) {
+  if (run.employeeId) return `id:${run.employeeId}`;
+  return `name:${String(run.employeeName || '').trim().toLowerCase()}`;
+}
+
+async function removeGeneratedRunFiles(run) {
+  if (run.pythonRunId) {
+    const tmpl = await FfdTemplate.findOne({
+      where: { id: run.templateId, tenantId: run.tenantId },
+    });
+    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (tmpl?.pythonId && uuid.test(String(tmpl.pythonId)) && uuid.test(String(run.pythonRunId))) {
+      const runDir = path.join(
+        __dirname,
+        '../../../../python-service/document-layout-studio/data',
+        String(tmpl.pythonId),
+        'runs',
+        String(run.pythonRunId),
+      );
+      fs.rmSync(runDir, { recursive: true, force: true });
+    }
+  }
+  fs.rmSync(path.join(os.tmpdir(), 'ffd-html-runs', String(run.id)), { recursive: true, force: true });
+}
+
+// Keep only the newest generated document for the same employee and the same template.
+async function removeOlderDuplicateRuns(tenantId, templateId, employeeId, employeeName, keepId) {
+  const where = { tenantId, templateId };
+  if (employeeId) where.employeeId = employeeId;
+  const rows = await FfdRun.findAll({ where, order: [['createdAt', 'DESC'], ['id', 'DESC']] });
+  const identity = employeeId
+    ? `id:${employeeId}`
+    : `name:${String(employeeName || '').trim().toLowerCase()}`;
+  const same = rows.filter((run) => runIdentity(run) === identity && String(run.id) !== String(keepId || ''));
+  for (const run of same) {
+    try {
+      await removeGeneratedRunFiles(run);
+    } catch (_) {}
+    await run.destroy();
+  }
+  return same.length;
+}
+
+async function removeExistingDuplicateRuns(rows) {
+  const seen = new Set();
+  const kept = [];
+  for (const run of rows) {
+    const key = `${run.templateId}|${runIdentity(run)}`;
+    if (seen.has(key)) {
+      try {
+        await removeGeneratedRunFiles(run);
+      } catch (_) {}
+      await run.destroy();
+      continue;
+    }
+    seen.add(key);
+    kept.push(run);
+  }
+  return kept;
+}
+
 exports.generate = async (req, res) => {
   try {
     const tenantId = req.users?.tenantId;
     const id = coerceId(req.body?.id);
     const employeeId = coerceId(req.body?.employeeId);
     const { values, overlay: overlayIn } = req.body || {};
+    const previewOnly = req.body?.preview === true;
     if (!tenantId) return Helper.response(false, 'Unauthorized', {}, res, 200);
     if (!id || !employeeId) return Helper.response(false, 'Select an employee', {}, res, 200);
     const row = await FfdTemplate.findOne({ where: { id, tenantId } });
@@ -1378,6 +1442,15 @@ exports.generate = async (req, res) => {
         department: employee.Department,
       };
       const html = fillTemplate(htmlSource, merged);
+      if (previewOnly) {
+        return Helper.response(
+          true,
+          'Preview ready',
+          { html, employeeName: employee.Employee_Name, mode: 'html', preview: true },
+          res,
+          200,
+        );
+      }
       const run = await FfdRun.create({
         tenantId,
         templateId: row.id,
@@ -1388,6 +1461,7 @@ exports.generate = async (req, res) => {
         filledHtml: html,
         createdBy: req.users.id,
       });
+      await removeOlderDuplicateRuns(tenantId, row.id, employeeId, employee.Employee_Name, run.id);
       await writeAudit({
         req,
         actionType: 'FFD_GENERATE',
@@ -1417,6 +1491,30 @@ exports.generate = async (req, res) => {
       },
     };
     const result = await py.generate(row.pythonId, payload);
+    if (previewOnly) {
+      const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+      let pdf = null;
+      try {
+        const file = await py.getRunFile(row.pythonId, result.id, 'generated.pdf');
+        if (file.status < 400 && isValidDocument(file.buf, 'pdf')) pdf = file.buf;
+      } finally {
+        if (uuid.test(String(row.pythonId)) && uuid.test(String(result.id || ''))) {
+          const runDir = path.join(
+            __dirname,
+            '../../../../python-service/document-layout-studio/data',
+            String(row.pythonId),
+            'runs',
+            String(result.id),
+          );
+          fs.rmSync(runDir, { recursive: true, force: true });
+        }
+      }
+      if (!pdf) return Helper.response(false, 'Preview not available', {}, res, 200);
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', 'inline; filename="preview.pdf"');
+      res.setHeader('X-FFD-Preview', '1');
+      return res.send(pdf);
+    }
     const run = await FfdRun.create({
       tenantId,
       templateId: row.id,
@@ -1426,6 +1524,7 @@ exports.generate = async (req, res) => {
       status: result.status || 'generated',
       createdBy: req.users.id,
     });
+    await removeOlderDuplicateRuns(tenantId, row.id, employeeId, employee.Employee_Name, run.id);
     await row.update({ hasMapping: true });
     await writeAudit({
       req,
@@ -1454,8 +1553,25 @@ exports.listRuns = async (req, res) => {
     if (!tenantId) return Helper.response(false, 'Unauthorized', {}, res, 200);
     const where = { tenantId };
     if (templateId) where.templateId = templateId;
-    const rows = await FfdRun.findAll({ where, order: [['createdAt', 'DESC']], limit: 200 });
-    return Helper.response(true, 'OK', rows.map((r) => toPlain(r)), res, 200);
+    const rows = await FfdRun.findAll({ where, order: [['createdAt', 'DESC'], ['id', 'DESC']] });
+    const unique = await removeExistingDuplicateRuns(rows);
+    const visible = unique.slice(0, 200);
+    const templateIds = [...new Set(visible.map((r) => r.templateId).filter(Boolean))];
+    const templates = templateIds.length
+      ? await FfdTemplate.findAll({
+          where: { tenantId, id: { [Op.in]: templateIds } },
+          attributes: ['id', 'name'],
+          raw: true,
+        })
+      : [];
+    const names = Object.fromEntries(templates.map((t) => [String(t.id), t.name]));
+    return Helper.response(
+      true,
+      'OK',
+      visible.map((r) => ({ ...toPlain(r), templateName: names[String(r.templateId)] || '' })),
+      res,
+      200,
+    );
   } catch (error) {
     return Helper.response(false, error.message, {}, res, 500);
   }
@@ -1545,7 +1661,9 @@ exports.downloadRun = async (req, res) => {
     }
     if (!buf && run.filledHtml) buf = await convertHtmlRun(run, kind);
     if (!buf) return Helper.response(false, 'File not available', {}, res, 404);
-    const safe = `${(run.employeeName || 'document').replace(/[^\w\-]+/g, '_')}.${kind}`;
+    const docName = String(tmpl.name || '').replace(/[^\w\-]+/g, '_').replace(/^_|_$/g, '');
+    const empName = String(run.employeeName || 'document').replace(/[^\w\-]+/g, '_').replace(/^_|_$/g, '');
+    const safe = `${[docName, empName].filter(Boolean).join('_')}.${kind}`;
     const ct = kind === 'docx'
       ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
       : 'application/pdf';

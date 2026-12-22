@@ -306,42 +306,6 @@
                 </label>
               </div>
             </div>
-
-            <div class="dt-field">
-              <label class="form-label fw-bold">Top space</label>
-              <select class="form-select form-select-sm" [(ngModel)]="form.topPaddingMm">
-                <option [ngValue]="null">Auto ({{ effectiveTopPadMm }} mm)</option>
-                <option *ngFor="let mm of topPadOptions" [ngValue]="mm">{{ mm }} mm</option>
-              </select>
-            </div>
-            <div class="dt-field">
-              <label class="form-label fw-bold">Bottom space</label>
-              <select class="form-select form-select-sm" [(ngModel)]="form.bottomPaddingMm">
-                <option [ngValue]="null">Auto ({{ autoBottomPadMm }} mm)</option>
-                <option *ngFor="let mm of bottomPadOptions" [ngValue]="mm">{{ mm }} mm</option>
-              </select>
-            </div>
-
-            <div class="dt-field" *ngIf="letterheadMode === 'image'">
-              <label class="form-label fw-bold">Letterhead header height</label>
-              <div class="dt-lh-band-ctrl">
-                <button type="button" class="btn btn-outline-secondary btn-sm" (click)="nudgeLhBand('header', -1)">−1</button>
-                <select class="form-select form-select-sm" [(ngModel)]="form.letterheadHeaderMm">
-                  <option *ngFor="let mm of lhBandOptions" [ngValue]="mm">{{ mm }} mm</option>
-                </select>
-                <button type="button" class="btn btn-outline-secondary btn-sm" (click)="nudgeLhBand('header', 1)">+1</button>
-              </div>
-            </div>
-            <div class="dt-field" *ngIf="letterheadMode === 'image'">
-              <label class="form-label fw-bold">Letterhead footer height</label>
-              <div class="dt-lh-band-ctrl">
-                <button type="button" class="btn btn-outline-secondary btn-sm" (click)="nudgeLhBand('footer', -1)">−1</button>
-                <select class="form-select form-select-sm" [(ngModel)]="form.letterheadFooterMm">
-                  <option *ngFor="let mm of lhBandOptions" [ngValue]="mm">{{ mm }} mm</option>
-                </select>
-                <button type="button" class="btn btn-outline-secondary btn-sm" (click)="nudgeLhBand('footer', 1)">+1</button>
-              </div>
-            </div>
           </div>
 
           <div class="dt-panel-section">
@@ -386,7 +350,7 @@
 <ng-template #generateCard>
   <div class="card mb-3 ffd-generate-card" *ngIf="showGenerate">
     <h5 class="card-header d-flex justify-content-between align-items-center">
-      <span>Generate for employee</span>
+      <span>Generate for employee<span *ngIf="generateDocumentName"> — {{ generateDocumentName }}</span></span>
       <button type="button" class="btn btn-sm btn-outline-secondary" (click)="showGenerate = false">Close</button>
     </h5>
     <div class="card-body">
@@ -445,7 +409,7 @@
           (click)="runGenerate()">
           {{ generating ? 'Generating…' : 'Save & generate DOCX + PDF' }}
         </button>
-        <button type="button" class="btn btn-outline-dark btn-sm" [disabled]="previewLoading || (!lastGenerated && !runs.length)"
+        <button type="button" class="btn btn-outline-dark btn-sm" [disabled]="previewLoading || generating || !genEmployeeId"
           (click)="previewGenerated()">
           <i class="fa-solid fa-eye"></i> {{ previewLoading ? 'Opening…' : 'Preview' }}
         </button>
@@ -470,6 +434,7 @@
           <thead>
             <tr>
               <th>Employee</th>
+              <th>Document</th>
               <th>Status</th>
               <th>Generated</th>
               <th>Actions</th>
@@ -478,6 +443,7 @@
           <tbody>
             <tr *ngFor="let r of runs">
               <td>{{ r.employeeName }}</td>
+              <td>{{ r.templateName || generateDocumentName }}</td>
               <td>{{ r.status }}</td>
               <td class="text-nowrap">{{ r.createdAt | date:'short' }}</td>
               <td class="text-nowrap">
@@ -492,7 +458,7 @@
                 </div>
               </td>
             </tr>
-            <tr *ngIf="!runs.length"><td colspan="4" class="text-center text-muted">No generated files yet.</td></tr>
+            <tr *ngIf="!runs.length"><td colspan="5" class="text-center text-muted">No generated files yet.</td></tr>
           </tbody>
         </table>
       </div>

@@ -48,6 +48,10 @@ router.get('/ffd/templates/:id/file/:kind', Admin, ctrl.downloadTemplateFile);
 router.post('/ffd/open-editor', Admin, ctrl.openEditor);
 router.post('/ffd/preview-values', Admin, ctrl.previewValues);
 router.post('/ffd/generate', Admin, ctrl.generate);
+router.post('/ffd/preview-document', Admin, (req, res) => {
+  req.body = { ...(req.body || {}), preview: true };
+  return ctrl.generate(req, res);
+});
 router.post('/ffd/runs/list', Admin, ctrl.listRuns);
 router.get('/ffd/download/:id/:kind', Admin, ctrl.downloadRun);
 router.post('/ffd/runs/delete', Admin, ctrl.deleteRun);

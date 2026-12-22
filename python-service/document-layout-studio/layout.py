@@ -32,7 +32,10 @@ def paragraphs(src):
                 blocked=any(p.getElementsByTagNameNS(W,x) for x in ('fldChar','instrText','fldSimple','drawing','object','del','ins','moveFrom','moveTo','sym','footnoteReference','endnoteReference','noBreakHyphen','softHyphen','ptab'))
                 unsafe=any(p.getElementsByTagNameNS(W,x) for x in ('fldChar','instrText','fldSimple','object','del','ins','moveFrom','moveTo','sym','footnoteReference','endnoteReference','noBreakHyphen','softHyphen','ptab'))
                 textbox=bool(p.getElementsByTagNameNS(W,'drawing')) and any(n.localName=='txbxContent' for n in p.getElementsByTagName('*'))
+                in_cell = p.parentNode is not None and p.parentNode.nodeType == Node.ELEMENT_NODE and p.parentNode.localName == 'tc'
                 if t:result.append({'part':part,'index':i,'text':t,'editable':not blocked or (textbox and not unsafe)})
+                elif in_cell and part == 'word/document.xml' and not blocked:
+                    result.append({'part':part,'index':i,'text':'','editable':True,'emptyCell':True})
     return result
 def validate_mapping(src, rows):
     if not isinstance(rows,list) or len(rows)>150:raise ValueError('Maximum 150 mappings.')
@@ -48,6 +51,12 @@ def validate_mapping(src, rows):
         # Background removal can cover a whole paragraph, including its line breaks.
         highlight_selection = name == 'Highlight'
         blocked_chars = '\t' if paragraph_edit or highlight_selection else '\t\n'
+        empty_cell = p.get('emptyCell') is True and r.get('emptyCell') is True and a == 0 and b == 0
+        if empty_cell:
+            if key in ranges:raise ValueError('Mappings overlap.')
+            ranges.setdefault(key, []).append((0, 0))
+            clean.append(dict(part=key[0],index=key[1],start=0,end=0,name=name,original='',emptyCell=True))
+            continue
         if not 0<=a<b<=len(p['text']) or not p['text'][a:b].strip() or any(c in p['text'][a:b] for c in blocked_chars):raise ValueError('Select actual text.')
         if p['text'][a:b]!=r['original']:raise ValueError('Mapping is stale. Select the text again.')
         if any(a<y and b>x for x,y in ranges.get(key,[])):raise ValueError('Mappings overlap.')
@@ -243,6 +252,25 @@ def transform(src,dst,rows,values):
                 for idx, edits in grouped[item.filename].items():
                     ns=nodes(ps[idx])
                     for r,v in sorted(edits,key=lambda a:a[0]['start'],reverse=True):
+                        if r.get('emptyCell') and not ns:
+                            if not v:
+                                continue
+                            paragraph = ps[idx]
+                            run = dom.createElementNS(W, 'w:r')
+                            props = None
+                            for child in paragraph.childNodes:
+                                if child.nodeType == Node.ELEMENT_NODE and child.namespaceURI == W and child.localName == 'pPr':
+                                    for prop in child.childNodes:
+                                        if prop.nodeType == Node.ELEMENT_NODE and prop.namespaceURI == W and prop.localName == 'rPr':
+                                            props = prop.cloneNode(True)
+                            if props is not None:
+                                run.appendChild(props)
+                            text_node = dom.createElementNS(W, 'w:t')
+                            text_node.setAttributeNS(XML, 'xml:space', 'preserve')
+                            text_node.appendChild(dom.createTextNode(v))
+                            run.appendChild(text_node)
+                            paragraph.appendChild(run)
+                            continue
                         a,b=r['start'],r['end']; pos=0; first=True
                         inserted=None
                         touched=[]
@@ -308,7 +336,10 @@ def dynamic_check(baseline,output,rows,values):
             if old!=new:pairs[(old,new)]=pairs.get((old,new),0)+1
         for (old,new),count in pairs.items():
             if not new.strip():issues.append('Empty field: visual verification requires manual review.');continue
-            hits=lambda pdf,s:[(i,x) for i,p in enumerate(pdf) for x in p.search_for(s)]
+            # An empty table cell has no original text to locate on the page.
+            if not str(old or '').strip():
+                continue
+            hits=lambda pdf,s:[(i,x) for i,p in enumerate(pdf) for x in (p.search_for(s) or [])]
             x,y=hits(a,old),hits(b,new)
             if len(x)!=count or len(y)!=count:
                 issues.append(f'Field match ambiguous: {old!r}. Review manually.');continue

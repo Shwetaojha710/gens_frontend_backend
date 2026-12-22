@@ -59,7 +59,7 @@ def clean_employee(obj):
     return out
 def model(p):
     # Cache derived coordinates only, keyed to actual master and actual PDF bytes.
-    path=p/'visual-index.json';key=sha(p/'master.docx')+sha(p/'output.pdf')+':4'
+    path=p/'visual-index.json';key=sha(p/'master.docx')+sha(p/'output.pdf')+':5'
     if path.exists():
         d=json.loads(path.read_text(encoding='utf-8'))
         if d.get('key')==key:return d['model']

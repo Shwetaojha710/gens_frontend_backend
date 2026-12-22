@@ -4185,7 +4185,13 @@ exports.PrintBill = async (req, res) => {
 
     const earnings = data.filter((d) => d.pay_code === "PAY");
     const deductionsData = data.filter((d) => d.pay_code === "DED");
-    const currentDate = new Date().toLocaleDateString("en-GB");
+    // Pay Period follows the salary month and year of this payslip.
+    const payMonth = Number(month);
+    const payYear = Number(year);
+    const payPeriod =
+      Number.isInteger(payMonth) && payMonth >= 1 && payMonth <= 12 && Number.isInteger(payYear) && payYear > 0
+        ? `01/${String(payMonth).padStart(2, "0")}/${payYear} - ${String(new Date(payYear, payMonth, 0).getDate()).padStart(2, "0")}/${String(payMonth).padStart(2, "0")}/${payYear}`
+        : "";
 
     // const grossSalary = earnings.reduce(
     //   (sum, e) => sum + parseFloat(e.finalAmount),
@@ -4366,7 +4372,7 @@ exports.PrintBill = async (req, res) => {
               ],
               [
                 { text: `Contact No : ${employee.mobile || "NA"}` },
-                { text: `Pay Period : ${currentDate}` },
+                { text: `Pay Period : ${payPeriod}` },
               ],
               [
                 { text: `UAN No.: ${employee.uan_no || "NA"}` },

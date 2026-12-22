@@ -64,6 +64,11 @@ export class FreeFormattingService {
       .post<any>(`${this.base}ffd/generate`, { id, employeeId, values, overlay })
       .pipe(timeout(120000));
   }
+  previewDocument(id: string, employeeId: string, values?: Record<string, string>, overlay?: any): Observable<Blob> {
+    return this.http
+      .post(`${this.base}ffd/preview-document`, { id, employeeId, values, overlay }, { responseType: 'blob' })
+      .pipe(timeout(120000));
+  }
   listRuns(templateId?: string) {
     return this.http.post<any>(`${this.base}ffd/runs/list`, templateId ? { templateId } : {});
   }

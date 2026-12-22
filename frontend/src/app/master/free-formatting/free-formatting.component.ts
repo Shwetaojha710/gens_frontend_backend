@@ -107,6 +107,7 @@ export class FreeFormattingComponent implements OnInit, OnDestroy {
   studioVariables = [
     { key: 'Employee_Name', label: 'Employee name' },
     { key: 'Employee_ID', label: 'Employee ID' },
+    { key: 'Employee_Code', label: 'Employee code' },
     { key: 'Father_Name', label: 'Father name' },
     { key: 'Address', label: 'Address' },
     { key: 'Email', label: 'Email' },
@@ -128,7 +129,7 @@ export class FreeFormattingComponent implements OnInit, OnDestroy {
     { key: 'Recruitment_Cost', label: 'Recruitment cost (60%)' },
     { key: 'Training_Cost', label: 'Training cost (40%)' },
     { key: 'Salary_Per_Day', label: 'Salary per day' },
-    { key: 'Computer_Time_Per_Day', label: 'Computer time / day' },
+    { key: 'Computer_Time_Per_Day', label: 'Computer time per day (50%)' },
     { key: 'Company_Name', label: 'Company name' },
     { key: 'Company_Address', label: 'Company address' },
     { key: 'Authorized_Signatory', label: 'HR / signatory' },
@@ -1212,6 +1213,14 @@ export class FreeFormattingComponent implements OnInit, OnDestroy {
     });
   }
 
+  get generateDocumentName(): string {
+    const row = this.templates.find((t: any) => String(t.id) === String(this.genTemplateId));
+    if (row?.name) return row.name;
+    if (this.editorId && String(this.editorId) === String(this.genTemplateId) && this.form?.name) return this.form.name;
+    const fromRun = this.runs.find((r: any) => r.templateName);
+    return fromRun?.templateName || '';
+  }
+
   startGenerate(row?: any): void {
     this.previewSub?.unsubscribe();
     this.genTemplateId = row?.id || this.editorId;
@@ -1423,16 +1432,54 @@ export class FreeFormattingComponent implements OnInit, OnDestroy {
   }
 
   previewGenerated(): void {
-    const run = this.lastGenerated?.id || this.lastGenerated?.html ? this.lastGenerated : this.runs[0];
-    if (!run) {
-      this.notyf.error('Generate a document first, then preview it');
+    if (!this.genTemplateId || !this.genEmployeeId) {
+      this.notyf.error('Select employee');
       return;
     }
-    if (run.html) {
-      this.showHtmlPreview(run.html, run.employeeName || this.empSearch);
-      return;
-    }
-    this.previewRun(run);
+    const values: Record<string, string> = { ...(this.genPreview || {}) };
+    this.genFields.forEach((f) => {
+      values[f.key] = String(f.value || '').trim();
+    });
+    this.previewLoading = true;
+    this.ffd
+      .previewDocument(this.genTemplateId, this.genEmployeeId, values, {
+        letterheadBlank: this.letterheadMode === 'blank',
+        letterheadPages: this.form.letterheadPages,
+        headerFooter: this.form.headerFooter,
+        bodyHtml: this.bodyEditor?.getBodyHtml() || this.form.bodyHtml || '',
+      })
+      .subscribe({
+        next: async (blob) => {
+          this.previewLoading = false;
+          if (!blob) {
+            this.notyf.error('Preview not available');
+            return;
+          }
+          const head = await blob.slice(0, 5).text();
+          if (head.startsWith('%PDF')) {
+            this.closeRunPreview();
+            const pdf = new Blob([blob], { type: 'application/pdf' });
+            this.runPreviewObjectUrl = URL.createObjectURL(pdf);
+            this.runPreviewUrl = this.sanitizer.bypassSecurityTrustResourceUrl(this.runPreviewObjectUrl);
+            this.runPreviewName = this.empSearch || '';
+            return;
+          }
+          try {
+            const data = JSON.parse(await blob.text());
+            if (data?.status === true && data?.data?.html) {
+              this.showHtmlPreview(data.data.html, data.data.employeeName || this.empSearch);
+              return;
+            }
+            this.notyf.error(data?.message || 'Preview not available');
+          } catch (_) {
+            this.notyf.error('Preview not available');
+          }
+        },
+        error: () => {
+          this.previewLoading = false;
+          this.notyf.error('Preview failed');
+        },
+      });
   }
 
   previewRun(run: any): void {
@@ -1511,7 +1558,9 @@ export class FreeFormattingComponent implements OnInit, OnDestroy {
           this.notyf.error(`Downloaded ${kind.toUpperCase()} is not a valid document`);
           return;
         }
-        this.saveBlob(blob, `${(run.employeeName || 'document').replace(/\s+/g, '_')}.${kind}`);
+        const docName = String(run.templateName || this.generateDocumentName || '').replace(/\s+/g, '_');
+        const empName = String(run.employeeName || 'document').replace(/\s+/g, '_');
+        this.saveBlob(blob, `${[docName, empName].filter(Boolean).join('_')}.${kind}`);
       },
       error: () => this.notyf.error('Download failed'),
     });
@@ -1626,6 +1675,8 @@ export class FreeFormattingComponent implements OnInit, OnDestroy {
     const aliases: Record<string, string[]> = {
       emp_code: ['Employee_ID', 'employee_id', 'empCode'],
       empcode: ['Employee_ID', 'employee_id', 'empCode'],
+      employee_code: ['Employee_Code', 'Employee_ID', 'employee_id', 'empCode'],
+      employeecode: ['Employee_Code', 'Employee_ID', 'employee_id', 'empCode'],
       employee_id: ['Employee_ID', 'empCode'],
       employee_name: ['Employee_Name'],
       serial_number: ['Reference_Number'],

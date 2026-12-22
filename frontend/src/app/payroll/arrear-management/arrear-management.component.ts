@@ -106,16 +106,20 @@ export class ArrearManagementComponent {
     const today = new Date();
     this.obj = {
       employeeId: 'All',
-      fromYear: today.getFullYear(),
+      fromYear: String(today.getFullYear()),
       fromMonth: null,
-      toYear: today.getFullYear(),
+      toYear: String(today.getFullYear()),
       toMonth: null,
       percentage: null,
-      payoutYear: today.getFullYear(),
+      payoutYear: String(today.getFullYear()),
       payoutMonth: null,
-      effectiveDate: today.toISOString().split('T')[0],
+      effectiveDate: this.localDate(today),
       remark: '',
     };
+  }
+
+  private localDate(date: Date) {
+    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
   }
 
   async ngOnInit() {
@@ -166,14 +170,14 @@ export class ArrearManagementComponent {
     const today = new Date();
     this.obj = {
       employeeId: 'All',
-      fromYear: today.getFullYear(),
+      fromYear: String(today.getFullYear()),
       fromMonth: null,
-      toYear: today.getFullYear(),
+      toYear: String(today.getFullYear()),
       toMonth: null,
       percentage: null,
-      payoutYear: today.getFullYear(),
+      payoutYear: String(today.getFullYear()),
       payoutMonth: null,
-      effectiveDate: today.toISOString().split('T')[0],
+      effectiveDate: this.localDate(today),
       remark: '',
     };
   }
@@ -240,18 +244,28 @@ export class ArrearManagementComponent {
         if (status === true) {
           const emps = (response.data?.employees || []).map((e: any) => ({
             ...e,
-            percentage: e.percentage ?? this.obj.percentage,
+            percentage: e.percentage ?? this.obj.percentage ?? e.appraisalPercent ?? null,
             isSelected: false,
           }));
+          if (
+            (this.obj.percentage == null || this.obj.percentage === '') &&
+            emps.length === 1 &&
+            emps[0].percentage != null
+          ) {
+            this.obj.percentage = emps[0].percentage;
+          }
           this.salaryOriginal = emps;
           this.salaryRows = [...emps];
           this.salarySearchTerm = '';
           this.applySalarySearch();
           this.masterSelected = false;
           if (response.data?.period) {
-            this.obj.payoutYear = response.data.period.payoutYear;
+            this.obj.payoutYear = response.data.period.payoutYear != null
+              ? String(response.data.period.payoutYear)
+              : this.obj.payoutYear;
             this.obj.payoutMonth = response.data.period.payoutMonth;
           }
+          this.applyAppraisalEffectiveDate(emps);
           this.notyf.success(response.message || 'Salary list loaded');
         } else if (status == 'expired') {
           this.router.navigate(['login']);
@@ -265,6 +279,23 @@ export class ArrearManagementComponent {
         this.notyf.error(err.error?.message || 'Failed to load salary list');
       },
     });
+  }
+
+  /** Use the appraisal effective date while the field still has its default value of today. */
+  private applyAppraisalEffectiveDate(rows: any[]) {
+    const dates = [...new Set(
+      (rows || [])
+        .map((row: any) => String(row.appraisalEffectiveDate || '').slice(0, 10))
+        .filter((date: string) => /^\d{4}-\d{2}-\d{2}$/.test(date)),
+    )];
+    if (dates.length !== 1) return;
+    if ((rows || []).length !== 1 && this.obj.employeeId === 'All') return;
+
+    const today = new Date();
+    const todayText = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+    if (!this.obj.effectiveDate || this.obj.effectiveDate === todayText) {
+      this.obj.effectiveDate = dates[0];
+    }
   }
 
   /** Apply global % and recompute arrears from backend salary list. */
@@ -315,26 +346,57 @@ export class ArrearManagementComponent {
       });
   }
 
-  /** Recalc one row: (Salary × %) × monthCount */
+  /** Recalc one row: (Previous Salary × %) × monthCount */
   onRowPercentageChange(row: any) {
     const pct = Number(row.percentage || 0);
-    const monthlySalary = Number(row.monthlySalary || 0);
+    let previousSalary = Number(row.previousSalary ?? row.monthlySalary ?? 0);
     const monthCount = (row.months || []).length || Number(row.monthCount || 0);
-    const monthlyIncrement = parseFloat(((monthlySalary * pct) / 100).toFixed(2));
-    const totalArrear = parseFloat((monthlyIncrement * monthCount).toFixed(2));
+    const heads = Array.isArray(row.appraisalHeads) ? row.appraisalHeads : [];
+    const currentAnnual = heads.reduce(
+      (sum: number, head: any) => sum + Math.round(Number(head.currentAmount) || 0),
+      0,
+    );
 
+    // Same head-wise rounding as the appraisal screen, for a higher or lower percentage.
+    let revisedAfterHike: number;
+    let monthlyIncrement: number;
+    let fromAppraisal = false;
+    if (heads.length && currentAnnual > 0) {
+      const factor = 1 + pct / 100;
+      const newAnnual = heads.reduce((sum: number, head: any) => {
+        const currentAmount = Math.round(Number(head.currentAmount) || 0);
+        const newAmount = head.included === false || pct === 0
+          ? currentAmount
+          : Math.round(currentAmount * factor);
+        return sum + newAmount;
+      }, 0);
+      previousSalary = parseFloat((currentAnnual / 12).toFixed(2));
+      revisedAfterHike = parseFloat((newAnnual / 12).toFixed(2));
+      monthlyIncrement = parseFloat((revisedAfterHike - previousSalary).toFixed(2));
+      fromAppraisal = true;
+    } else {
+      monthlyIncrement = parseFloat(((previousSalary * pct) / 100).toFixed(2));
+      revisedAfterHike = parseFloat((previousSalary + monthlyIncrement).toFixed(2));
+    }
+    const totalArrear = parseFloat((monthlyIncrement * monthCount).toFixed(2));
+    const sameAsAppraisal = fromAppraisal;
+
+    row.previousSalary = previousSalary;
+    row.monthlySalary = previousSalary;
     row.monthlyIncrement = monthlyIncrement;
-    row.revisedAfterHike = parseFloat((monthlySalary + monthlyIncrement).toFixed(2));
+    row.revisedAfterHike = revisedAfterHike;
     row.monthCount = monthCount;
     row.totalArrear = totalArrear;
     row.percentage = pct;
-    row.formula = `(${monthlySalary} × ${pct}% = ${monthlyIncrement}) × ${monthCount} months = ${totalArrear}`;
+    row.formula = sameAsAppraisal
+      ? `(After Hike ${revisedAfterHike.toFixed(2)} − Previous ${previousSalary.toFixed(2)} = ${monthlyIncrement.toFixed(2)}) × ${monthCount} months = ${totalArrear.toFixed(2)}`
+      : `(Previous ${previousSalary.toFixed(2)} × ${pct}% = ${monthlyIncrement.toFixed(2)}) × ${monthCount} months = ${totalArrear.toFixed(2)}`;
     row.months = (row.months || []).map((m: any) => ({
       ...m,
-      actualPaid: monthlySalary,
+      actualPaid: previousSalary,
       arrearAmount: monthlyIncrement,
       monthlyIncrement,
-      revisedSalary: parseFloat((monthlySalary + monthlyIncrement).toFixed(2)),
+      revisedSalary: revisedAfterHike,
     }));
   }
 
@@ -347,7 +409,7 @@ export class ArrearManagementComponent {
         const hay = [
           item.employeeName,
           item.empCode,
-          item.monthlySalary,
+          item.previousSalary ?? item.monthlySalary,
           item.percentage,
           item.monthlyIncrement,
           item.revisedAfterHike,
@@ -397,7 +459,7 @@ export class ArrearManagementComponent {
       return;
     }
     const missingPct = selected.some(
-      (r) => r.percentage == null || r.percentage === '' || Number(r.percentage) < 0,
+      (r) => r.percentage == null || r.percentage === '' || Number.isNaN(Number(r.percentage)),
     );
     if (missingPct) {
       this.notyf.error('Please enter percentage for selected employees');

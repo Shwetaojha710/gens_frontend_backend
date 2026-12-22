@@ -34,6 +34,15 @@ from page_spacing import apply_page_spacing  # noqa: E402
 from paragraph_spacing import change_paragraph_spacing  # noqa: E402
 from letterhead_pages import apply_letterhead_pages  # noqa: E402
 from body_images import apply_body_image, list_body_images  # noqa: E402
+from table_areas import apply_table_area, list_table_areas  # noqa: E402
+from removed_pages import (  # noqa: E402
+    change_page,
+    filter_docx_bytes,
+    filter_docx_file,
+    filter_pdf_bytes,
+    filter_pdf_file,
+    removed_indexes,
+)
 from v12server import FIELDS, GROUPS, V12, employees, model  # noqa: E402
 
 INTERNAL_KEY = os.environ.get("FFD_INTERNAL_KEY", "")
@@ -203,6 +212,56 @@ class Gateway(V12):
         except Exception as error:
             return self.js({"error": str(error)}, 400)
 
+    def _edit_table_area(self, ident):
+        if not self.allowed():
+            return self.send(b"Invalid host", status=403)
+        try:
+            field = self._form_fields()
+            if not secrets.compare_digest(field("token"), TOKEN):
+                raise ValueError("Invalid session")
+            p, r = record(ident)
+            src = p / "master.docx"
+            if field("source_sha256") != sha(src):
+                raise ValueError("Master changed. Reopen template.")
+            index = int(field("index"))
+            action = field("action").strip()
+            cells = json.loads(field("cells")) if field("cells") else None
+            location = None
+            area = next((item for item in list_table_areas(p) if item["index"] == index), None)
+            if area:
+                location = {"box": area["box"], "page": area["page"]}
+            nxt = p / "master.next.docx"
+            outn = p / "output.next.pdf"
+            result = apply_table_area(p, src, nxt, index, action, cells, location)
+            try:
+                render(nxt, outn, r["engine"])
+            except Exception:
+                nxt.unlink(missing_ok=True)
+                outn.unlink(missing_ok=True)
+                raise
+            src.unlink(missing_ok=True)
+            nxt.replace(src)
+            pdf = p / "output.pdf"
+            if pdf.exists():
+                pdf.unlink()
+            outn.replace(pdf)
+            idx = p / "visual-index.json"
+            if idx.exists():
+                idx.unlink()
+            mapping = p / "mapping.json"
+            if mapping.exists():
+                obj = json.loads(mapping.read_text(encoding="utf-8"))
+                obj["source_sha256"] = sha(src)
+                atomic(mapping, obj)
+            nr = validate(src, pdf)
+            r.update(nr)
+            r["source_sha256"] = sha(src)
+            atomic(p / "report.json", r)
+            result.update(sha=sha(src))
+            return self.js(result)
+        except Exception as error:
+            return self.js({"error": str(error)}, 400)
+
     def _change_spacing(self, ident):
         if not self.allowed():
             return self.send(b"Invalid host", status=403)
@@ -309,9 +368,41 @@ class Gateway(V12):
         except Exception as error:
             return self.js({"error": str(error)}, 400)
 
+    def _change_removed_page(self, ident):
+        if not self.allowed():
+            return self.send(b"Invalid host", status=403)
+        try:
+            field = self._form_fields()
+            if not secrets.compare_digest(field("token"), TOKEN):
+                raise ValueError("Invalid session")
+            p, _record = record(ident)
+            try:
+                page = int(field("page"))
+            except ValueError:
+                raise ValueError("Choose a valid page.")
+            removed = change_page(p, page, field("action").strip())
+            return self.js({"ok": True, "removedPages": removed})
+        except Exception as error:
+            return self.js({"error": str(error)}, 400)
+
     def do_GET(self):
         path = urlsplit(self.path).path
         parts = path.strip("/").split("/") if path != "/" else [""]
+        if parts[0] == "file" and len(parts) == 3 and parts[2] in ("master.docx", "output.pdf"):
+            try:
+                p, _record = record(parts[1])
+                fp = p / parts[2]
+                if fp.exists() and removed_indexes(p):
+                    data = fp.read_bytes()
+                    if parts[2] == "master.docx":
+                        data = filter_docx_bytes(p, data)
+                        content_type = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                    else:
+                        data = filter_pdf_bytes(p, data)
+                        content_type = "application/pdf"
+                    return self.send(data, content_type, attachment=parts[2])
+            except Exception:
+                pass
         if parts[0] == "internal":
             if not _key_ok(self):
                 return self.js({"error": "forbidden"}, 403)
@@ -369,7 +460,12 @@ class Gateway(V12):
                 fp = p / fn
                 if not fp.exists():
                     return self.js({"error": "Not found"}, 404)
-                return self.send(fp.read_bytes(), types[fn], attachment=fn)
+                data = fp.read_bytes()
+                if fn == "master.docx":
+                    data = filter_docx_bytes(p, data)
+                elif fn == "output.pdf":
+                    data = filter_pdf_bytes(p, data)
+                return self.send(data, types[fn], attachment=fn)
             if len(parts) == 5 and parts[1] == "runfile":
                 p, r = record(parts[2])
                 j = p / "runs" / str(uuid.UUID(parts[3]))
@@ -462,6 +558,7 @@ class Gateway(V12):
             labels = {
                 "Employee_Name": "Employee name",
                 "Employee_ID": "Employee ID",
+                "Employee_Code": "Employee code",
                 "Father_Name": "Father name",
                 "Address": "Address",
                 "Email": "Email",
@@ -483,7 +580,7 @@ class Gateway(V12):
                 "Recruitment_Cost": "Recruitment cost (60%)",
                 "Training_Cost": "Training cost (40%)",
                 "Salary_Per_Day": "Salary per day",
-                "Computer_Time_Per_Day": "Computer time / day",
+                "Computer_Time_Per_Day": "Computer time per day (50%)",
                 "Company_Name": "Company name",
                 "Company_Address": "Company address",
                 "Authorized_Signatory": "HR / signatory",
@@ -600,11 +697,16 @@ class Gateway(V12):
                 legacy=r.get("legacy_conversion"),
                 revisionCheck=r.get("revision_layout_check"),
                 original_doc=(p / "original.doc").exists(),
+                removedPages=removed_indexes(p),
             )
             try:
                 cfg["bodyImages"] = list_body_images(p / "master.docx", p / "output.pdf")
             except Exception:
                 cfg["bodyImages"] = []
+            try:
+                cfg["tableAreas"] = list_table_areas(p)
+            except Exception:
+                cfg["tableAreas"] = []
             try:
                 cfg["rows"] = loadmap(p)
             except Exception:
@@ -698,6 +800,10 @@ class Gateway(V12):
             transform(src, job / "generated.docx", rows, cleaned)
             render(job / "generated.docx", job / "generated.pdf", r["engine"])
             result = dynamic_check(p / "output.pdf", job / "generated.pdf", rows, cleaned)
+            filter_pdf_file(p, job / "generated.pdf")
+            filter_docx_file(p, job / "generated.docx")
+            with __import__("fitz").open(job / "generated.pdf") as generated_pdf:
+                result["generated_pages"] = len(generated_pdf)
             result.update(
                 id=jid,
                 created=datetime.now().isoformat(timespec="seconds"),
@@ -717,12 +823,16 @@ class Gateway(V12):
         parts = urlsplit(self.path).path.strip("/").split("/")
         if parts[0] == "visualimage" and len(parts) == 2:
             return self._edit_body_image(parts[1])
+        if parts[0] == "visualtable" and len(parts) == 2:
+            return self._edit_table_area(parts[1])
         if parts[0] == "visualspacing" and len(parts) == 2:
             return self._change_spacing(parts[1])
         if parts[0] == "visualsave" and len(parts) == 2:
             return self._save_visual_mapping(parts[1])
         if parts[0] == "visualgenerate" and len(parts) == 2:
             return self._generate_visual_document(parts[1])
+        if parts[0] == "visualpage" and len(parts) == 2:
+            return self._change_removed_page(parts[1])
         if parts[0] != "internal":
             return super().do_POST()
         if not _key_ok(self):
@@ -913,6 +1023,8 @@ class Gateway(V12):
                     _stamp_run_pdf(j / "generated.pdf", overlay, merged)
                 except Exception:
                     pass
+                filter_pdf_file(p, j / "generated.pdf")
+                filter_docx_file(p, j / "generated.docx")
                 result = (
                     dynamic_check(p / "output.pdf", j / "generated.pdf", rows, values)
                     if rows
@@ -930,6 +1042,9 @@ class Gateway(V12):
                     employee_id=emp.get("Employee_ID") or body.get("employeeId") or "",
                     employee_name=emp.get("Employee_Name") or body.get("employeeName") or "Employee",
                 )
+                import fitz
+                with fitz.open(j / "generated.pdf") as generated_pdf:
+                    result["generated_pages"] = len(generated_pdf)
                 atomic(j / "result.json", result)
                 cleanup = None
                 return self.js({"id": jid, "url": f"/run/{ident}/{jid}", "status": result.get("status"), "pass": result.get("pass")})

@@ -639,8 +639,16 @@ export class GeneratedSalaryComponent {
   async generatePayslip(data: any[], employee: any) {
     const earnings = data.filter((d: any) => d.pay_code == 'PAY');
     const deductions = data.filter((d: any) => d.pay_code == 'DED');
-    const currentDate = new Date().toLocaleDateString('en-GB');
     let MonthName = this.monthList.filter((item: any) => item.value == employee.month)[0]
+    // Pay Period follows the salary month and year of this payslip.
+    const monthText = String(employee?.month ?? data?.[0]?.month ?? '').trim();
+    const namedMonth = this.monthList.find((item: any) => item.label.toLowerCase() === monthText.toLowerCase());
+    const payMonth = namedMonth ? Number(namedMonth.value) : Number(monthText);
+    const payYear = Number(employee?.year ?? data?.[0]?.year);
+    const payPeriod =
+      Number.isInteger(payMonth) && payMonth >= 1 && payMonth <= 12 && Number.isInteger(payYear) && payYear > 0
+        ? `01/${String(payMonth).padStart(2, '0')}/${payYear} - ${String(new Date(payYear, payMonth, 0).getDate()).padStart(2, '0')}/${String(payMonth).padStart(2, '0')}/${payYear}`
+        : '';
     const grossSalary = earnings.reduce((sum: any, e: any) => sum + parseFloat(e.finalAmount), 0);
     const totalDeductions = deductions.reduce((sum: any, d: any) => sum + parseFloat(d.finalAmount), 0);
     const netSalary = grossSalary - totalDeductions;
@@ -732,7 +740,7 @@ export class GeneratedSalaryComponent {
 
           [
             { text: `Contact No : ${employee?.phone || 'NA'}` },
-            { text: `Pay Period : ${currentDate}` }
+            { text: `Pay Period : ${payPeriod}` }
           ],
           [
             { text: `UAN No.: ${employee?.uan_no || 'NA'}` },
