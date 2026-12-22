@@ -385,8 +385,19 @@ function pickMappedValue(name, src, bag) {
   return '';
 }
 
+function parseMoneyAmount(value) {
+  const text = String(value ?? '')
+    .replace(/rs\.?/gi, '')
+    .replace(/₹/g, '')
+    .replace(/\/-/g, '')
+    .replace(/,/g, '')
+    .trim();
+  const match = text.match(/-?\d+(?:\.\d+)?/);
+  return match ? Number(match[0]) || 0 : 0;
+}
+
 function studioFieldsFromVars(vars) {
-  const monthly = Number(String(vars.monthly_ctc || '').replace(/[^\d.-]/g, '')) || 0;
+  const monthly = parseMoneyAmount(vars.monthly_ctc || vars.Monthly_Salary);
   const rec = monthly * 0.6;
   const train = monthly * 0.4;
   const cal = 30;
@@ -416,7 +427,7 @@ function studioFieldsFromVars(vars) {
     Recruitment_Cost: moneyIn(rec),
     Training_Cost: moneyIn(train),
     Salary_Per_Day: salaryDay ? moneyIn(salaryDay) : '',
-    Computer_Time_Per_Day: salaryDay ? moneyIn(Math.floor(salaryDay / 2)) : '',
+    Computer_Time_Per_Day: salaryDay ? moneyIn(Math.round(Math.round(salaryDay) / 2)) : '',
     Calendar_Days_Per_Month: String(cal),
     Working_Days_Per_Month: '22',
     Company_Name: vars.company_name || '',
@@ -887,7 +898,7 @@ async function dynamicEmployeeValues(tenantId, employeeId, hrName) {
     const text = usableValue(studio[k]);
     if (text) employee[k] = text;
   });
-  const amount = (v) => Number(String(v ?? '').replace(/[^\d.-]/g, '')) || 0;
+  const amount = (v) => parseMoneyAmount(v);
   let monthly = amount(merged.monthly_ctc || studio.Monthly_Salary || employee.Monthly_Salary);
   if (!monthly) monthly = amount(employee.Fixed_Cost || employee.fixed_cost);
   if (!monthly) {
@@ -901,6 +912,20 @@ async function dynamicEmployeeValues(tenantId, employeeId, hrName) {
     const shown = moneyIn(monthly);
     employee.Monthly_Salary = shown;
     employee.monthly_ctc = employee.monthly_ctc || shown;
+    const costs = studioFieldsFromVars({ ...employee, monthly_ctc: monthly });
+    ['Recruitment_Cost', 'Training_Cost', 'Fixed_Cost', 'Salary_Per_Day', 'Computer_Time_Per_Day'].forEach((key) => {
+      if (!parseMoneyAmount(employee[key]) && parseMoneyAmount(costs[key])) employee[key] = costs[key];
+    });
+    const lowerCosts = {
+      recruitment_cost: costs.Recruitment_Cost,
+      training_cost: costs.Training_Cost,
+      fixed_cost: costs.Fixed_Cost,
+      salary_per_day: costs.Salary_Per_Day,
+      computer_time_per_day: costs.Computer_Time_Per_Day,
+    };
+    Object.keys(lowerCosts).forEach((key) => {
+      if (!parseMoneyAmount(employee[key]) && parseMoneyAmount(lowerCosts[key])) employee[key] = lowerCosts[key];
+    });
   }
   if (!monthly) {
     ['Recruitment_Cost', 'Training_Cost', 'recruitment_cost', 'training_cost', 'Fixed_Cost', 'fixed_cost'].forEach((k) => {
@@ -1308,6 +1333,29 @@ exports.generate = async (req, res) => {
     const meta = await mappedMeta(row.pythonId);
     const filled = {};
     const bag = { ...employee, ...src };
+    // Calculated bond costs shown as 0 should use the amount calculated from monthly CTC.
+    const monthlyForCosts = parseMoneyAmount(bag.monthly_ctc || bag.Monthly_Salary);
+    if (monthlyForCosts) {
+      const costs = studioFieldsFromVars({ ...bag, monthly_ctc: monthlyForCosts });
+      const calculated = {
+        Recruitment_Cost: costs.Recruitment_Cost,
+        recruitment_cost: costs.Recruitment_Cost,
+        Training_Cost: costs.Training_Cost,
+        training_cost: costs.Training_Cost,
+        Fixed_Cost: costs.Fixed_Cost,
+        fixed_cost: costs.Fixed_Cost,
+        Salary_Per_Day: costs.Salary_Per_Day,
+        salary_per_day: costs.Salary_Per_Day,
+        Computer_Time_Per_Day: costs.Computer_Time_Per_Day,
+        computer_time_per_day: costs.Computer_Time_Per_Day,
+      };
+      Object.keys(calculated).forEach((key) => {
+        if (!parseMoneyAmount(bag[key]) && parseMoneyAmount(calculated[key])) bag[key] = calculated[key];
+        if (Object.prototype.hasOwnProperty.call(src, key) && !parseMoneyAmount(src[key]) && parseMoneyAmount(calculated[key])) {
+          src[key] = calculated[key];
+        }
+      });
+    }
     const keys = meta.mappedNames.length ? meta.mappedNames : Object.keys(bag);
     keys.forEach((n) => {
       filled[n] = pickMappedValue(n, src, bag);
