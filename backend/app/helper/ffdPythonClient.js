@@ -10,8 +10,19 @@ function internalHeaders(extra = {}) {
   return { 'X-FFD-Key': KEY, ...extra };
 }
 
-async function ffdFetch(pathname, { method = 'GET', headers = {}, body, timeout = TIMEOUT_MS } = {}) {
-  const url = `${BASE}${pathname.startsWith('/') ? pathname : `/${pathname}`}`;
+let activeBase = BASE;
+
+function localFallbackBase(base) {
+  try {
+    const parsed = new URL(base);
+    if (!['127.0.0.1', 'localhost'].includes(parsed.hostname)) return null;
+    if (!parsed.port || parsed.port === '5050') return `${parsed.protocol}//${parsed.hostname}:5051`;
+  } catch (_) {}
+  return null;
+}
+
+async function requestPython(base, pathname, { method, headers, body, timeout }) {
+  const url = `${base}${pathname.startsWith('/') ? pathname : `/${pathname}`}`;
   const ac = new AbortController();
   const t = setTimeout(() => ac.abort(), timeout);
   try {
@@ -21,11 +32,42 @@ async function ffdFetch(pathname, { method = 'GET', headers = {}, body, timeout 
     const buf = Buffer.from(await res.arrayBuffer());
     const ct = res.headers.get('content-type') || '';
     return { status: res.status, headers: res.headers, buf, ct, url };
+  } finally {
+    clearTimeout(t);
+  }
+}
+
+async function ffdFetch(pathname, { method = 'GET', headers = {}, body, timeout = TIMEOUT_MS } = {}) {
+  const options = { method, headers, body, timeout };
+  try {
+    const result = await requestPython(activeBase, pathname, options);
+    // A different local service can answer on the default port and reject this key.
+    if (result.status === 403) {
+      const fallback = localFallbackBase(activeBase);
+      if (fallback && fallback !== activeBase) {
+        try {
+          const alternate = await requestPython(fallback, pathname, options);
+          if (alternate.status !== 403) {
+            activeBase = fallback;
+            return alternate;
+          }
+        } catch (_) {}
+      }
+    }
+    return result;
   } catch (err) {
     if (err?.name === 'AbortError') {
       const e = new Error('Document formatting service timed out');
       e.code = 'FFD_TIMEOUT';
       throw e;
+    }
+    const fallback = localFallbackBase(activeBase);
+    if (fallback && fallback !== activeBase) {
+      try {
+        const alternate = await requestPython(fallback, pathname, options);
+        activeBase = fallback;
+        return alternate;
+      } catch (_) {}
     }
     const e = new Error(
       'Document formatting service is not running. Start python-service/START_FFD.bat',
@@ -33,8 +75,6 @@ async function ffdFetch(pathname, { method = 'GET', headers = {}, body, timeout 
     e.code = 'FFD_DOWN';
     e.cause = err;
     throw e;
-  } finally {
-    clearTimeout(t);
   }
 }
 
@@ -191,7 +231,7 @@ async function proxyRaw(reqPath, { method, headers, body, timeout } = {}) {
   delete h.Host;
   delete h.connection;
   delete h['content-length'];
-  h.Host = new URL(BASE).host;
+  h.Host = new URL(activeBase).host;
   return ffdFetch(pathname, { method, headers: h, body, timeout });
 }
 

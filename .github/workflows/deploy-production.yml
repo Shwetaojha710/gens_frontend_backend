@@ -341,6 +341,22 @@ jobs:
             "umask 077 && cat > '$APP_ROOT/api/.env.tmp' && mv '$APP_ROOT/api/.env.tmp' '$APP_ROOT/api/.env'"
           echo ".env written to $APP_ROOT/api/.env"
 
+      - name: Point production API at its Python service
+        run: |
+          set -e
+          APP_ROOT="${{ steps.env.outputs.APP_ROOT }}"
+          ssh ${{ env.DEPLOY_USER }}@${{ env.DEPLOY_HOST }} bash -s << EOF
+            set -e
+            ENV_FILE="$APP_ROOT/api/.env"
+            touch "\$ENV_FILE"
+            if grep -qE '^[[:space:]]*FFD_PYTHON_URL=' "\$ENV_FILE"; then
+              sed -i -E 's#^[[:space:]]*FFD_PYTHON_URL=.*#FFD_PYTHON_URL=http://127.0.0.1:5051#' "\$ENV_FILE"
+            else
+              printf '\nFFD_PYTHON_URL=http://127.0.0.1:5051\n' >> "\$ENV_FILE"
+            fi
+            grep -E '^FFD_PYTHON_URL=' "\$ENV_FILE"
+          EOF
+
       - name: Install Dependencies and Restart PM2
         run: |
           ssh ${{ env.DEPLOY_USER }}@${{ env.DEPLOY_HOST }} bash -s << EOF
