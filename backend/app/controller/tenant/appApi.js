@@ -64,6 +64,7 @@ const {
 const leave_balance = require("../../models/leaveBalance");
 
 const AttendanceRegularization = require("../../models/attendance_regularization");
+const { alignShiftCheckout } = require("../../helper/shiftCheckout");
 const auditLogHelper = require("../../helper/auditLog");
 const writeAudit = auditLogHelper.writeAudit;
 const toPlain =
@@ -6739,7 +6740,7 @@ exports.updateRegularizationStatus = async (req, res) => {
         };
 
         const checkIn = formatDateTime(request.inTimeRequested, attendanceDate);
-        const checkOut = formatDateTime(
+        let checkOut = formatDateTime(
           request.outTimeRequested,
           attendanceDate,
         );
@@ -6764,9 +6765,20 @@ exports.updateRegularizationStatus = async (req, res) => {
           const isWoMarker = prevIn === "WEEK_OFF" || prevIn === "WO";
           // Never keep Week Off marker when regularization supplies real punch times
           const nextCheckIn = checkIn || (isWoMarker ? null : prevIn);
-          const nextCheckOut =
+          let nextCheckOut =
             checkOut ||
             (isWoMarker ? null : existingAttendance.check_out_time);
+
+          if (checkOut) {
+            nextCheckOut = await alignShiftCheckout({
+              employeeId: request.employeeId,
+              tenantId: request.tenantId,
+              branchId,
+              date: attendanceDate,
+              checkIn: nextCheckIn,
+              checkOut: nextCheckOut,
+            });
+          }
 
           await attendance.update(
             {
@@ -6790,6 +6802,15 @@ exports.updateRegularizationStatus = async (req, res) => {
           request.originalCheckIn = null;
           request.originalCheckOut = null;
           request.wasNewAttendance = true;
+
+          checkOut = await alignShiftCheckout({
+            employeeId: request.employeeId,
+            tenantId: request.tenantId,
+            branchId,
+            date: attendanceDate,
+            checkIn,
+            checkOut,
+          });
 
           await attendance.create(
             {

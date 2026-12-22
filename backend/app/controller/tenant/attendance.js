@@ -27,6 +27,7 @@ const reimbursement = require("../../models/reimbursement");
 const comp_off = require("../../models/comp_off");
 const leave_application = require("../../models/leave_application");
 const { writeAudit, toPlain } = require("../../helper/auditLog");
+const { alignShiftCheckout } = require("../../helper/shiftCheckout");
 const { isWorkflowClaim } = require("../../helper/expense");
 
 exports.attendanceMaster = async (req, res) => {
@@ -1445,11 +1446,21 @@ exports.updateAttendance = async (req, res) => {
     }
 
     const checkInTime = toDateTimeWithSeconds(date, checkIn);
-    const checkOutTime = toDateTimeWithSeconds(date, checkOut);
+    let checkOutTime = toDateTimeWithSeconds(date, checkOut);
 
     const employeeExists = await attendance.findOne({
       where: { employeeId: employeeId, tenantId, branchId, date },
     });
+
+    checkOutTime = await alignShiftCheckout({
+      employeeId,
+      tenantId,
+      branchId,
+      date,
+      checkIn: checkInTime || employeeExists?.check_in_time,
+      checkOut: checkOutTime,
+    });
+
     if (!employeeExists) {
       const createdAttendance = await attendance.create({
         employeeId,
@@ -1551,7 +1562,7 @@ exports.BulkupdateAttendance = async (req, res) => {
 
       // Always store as "YYYY-MM-DD HH:mm:ss"
       const checkInTime = toDateTimeWithSeconds(date, checkIn);
-      const checkOutTime = toDateTimeWithSeconds(date, checkOut);
+      let checkOutTime = toDateTimeWithSeconds(date, checkOut);
       const employeeExists = await attendance.findOne({
         where: {
           employeeId,
@@ -1560,6 +1571,15 @@ exports.BulkupdateAttendance = async (req, res) => {
           date,
         },
         transaction: t,
+      });
+
+      checkOutTime = await alignShiftCheckout({
+        employeeId,
+        tenantId,
+        branchId,
+        date,
+        checkIn: checkInTime || employeeExists?.check_in_time,
+        checkOut: checkOutTime,
       });
 
       if (!employeeExists) {
@@ -2869,6 +2889,25 @@ exports.uploadAttendance = async (req, res) => {
             // handle 00:00
             checkOut =
               checkOutTime == "00:00" ? null : `${dateStr} ${checkOutTime}`;
+
+            const shiftKey = String(emp.shift_id || "").trim().toLowerCase();
+            if (shiftKey === "night" || shiftKey === "afternoon") {
+              // Afternoon / Night checkout at midnight is the next day, not a missing punch.
+              const uploadedOut =
+                checkOut ||
+                (/^00:00(?::00)?$/.test(String(checkOutTime).trim())
+                  ? `${dateStr} 00:00:00`
+                  : null);
+              checkOut = await alignShiftCheckout({
+                employeeId,
+                tenantId,
+                branchId,
+                date: dateStr,
+                checkIn,
+                checkOut: uploadedOut,
+                shiftName: emp.shift_id,
+              });
+            }
 
             isPresent = true;
           } else {
