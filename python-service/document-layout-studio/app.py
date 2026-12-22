@@ -39,7 +39,11 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(status); self.send_header('Content-Type',typ); self.send_header('Content-Length',str(len(data))); self.send_header('X-Content-Type-Options','nosniff'); self.send_header('Cache-Control','no-store'); self.send_header('Referrer-Policy','no-referrer'); self.send_header('Content-Security-Policy',"frame-ancestors 'self'")
         if attachment:self.send_header('Content-Disposition',f'attachment; filename="{attachment}"')
         self.end_headers(); self.wfile.write(data)
-    def allowed(self): return self.headers.get('Host') in ('localhost:5050','127.0.0.1:5050')
+    def allowed(self):
+        # Production runs this service on port 5051 so it does not share the demo service port.
+        port = os.environ.get('FFD_PORT', '5050').strip() or '5050'
+        allowed_hosts = {'localhost:5050', '127.0.0.1:5050', f'localhost:{port}', f'127.0.0.1:{port}'}
+        return self.headers.get('Host') in allowed_hosts
     def do_GET(self):
         if not self.allowed(): return self.send(b'Invalid host',status=403)
         path=urlsplit(self.path).path.split('/')
