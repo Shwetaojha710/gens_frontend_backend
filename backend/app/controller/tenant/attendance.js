@@ -1294,12 +1294,28 @@ exports.getDateWiseAttendance = async (req, res) => {
         const dayName = currentDate.format("dddd").toLowerCase();
         const entry = recordMap[dateStr];
         const hol = holidayMap.get(dateStr);
-        const leaveData = empLeaves.find(
+        const leavesForDate = empLeaves.filter(
           (l) =>
             moment(l.fromDate).format("YYYY-MM-DD") <= dateStr &&
             moment(l.toDate).format("YYYY-MM-DD") >= dateStr,
         );
-        const leaveStatus = resolveLeaveStatus(leaveData, dateStr);
+        const leaveData = leavesForDate[0] || null;
+        const leaveLabels = leavesForDate
+          .map((l) => resolveLeaveStatus(l, dateStr))
+          .filter(Boolean);
+        const hasFirstHalfLeave = leaveLabels.includes("Leave Applied - First Half");
+        const hasSecondHalfLeave = leaveLabels.includes("Leave Applied - Second Half");
+        let leaveStatus = leaveLabels[0] || null;
+        if (
+          leaveLabels.includes("Leave Applied - Full Day") ||
+          (hasFirstHalfLeave && hasSecondHalfLeave)
+        ) {
+          leaveStatus = "Leave Applied - Full Day";
+        } else if (hasSecondHalfLeave) {
+          leaveStatus = "Leave Applied - Second Half";
+        } else if (hasFirstHalfLeave) {
+          leaveStatus = "Leave Applied - First Half";
+        }
         const isShiftWeekOff = WeekOff.resolveWeekOff({
           emp,
           date: dateStr,
@@ -1313,7 +1329,13 @@ exports.getDateWiseAttendance = async (req, res) => {
         const hasPunch = !!(entry?.hasRealPunch && !entry?.isWeekOff);
         let status = "Absent";
         if (hasPunch) {
-          status = "Present";
+          // A half-day leave still has a punch for the half that was worked.
+          // Keep that half-day leave visible instead of replacing it with Present.
+          status =
+            leaveStatus === "Leave Applied - First Half" ||
+            leaveStatus === "Leave Applied - Second Half"
+              ? leaveStatus
+              : "Present";
         } else if (leaveStatus) {
           status = leaveStatus;
         } else if (entry?.isWeekOff || isShiftWeekOff) {
