@@ -429,7 +429,7 @@ exports.Applogin = async (req, res) => {
 
     if (createOTP) {
       if (data.mobile != "8687651183") {
-        // await Helper.sendSMS(data.mobile, otps.otp, templateId);
+        await Helper.sendSMS(data.mobile, otps.otp, templateId);
       }
       // Keep 'success' string — mobile app often checks status == 'success'
       return Helper.response('success', "OTP Send Successfully", {}, res, 200);
