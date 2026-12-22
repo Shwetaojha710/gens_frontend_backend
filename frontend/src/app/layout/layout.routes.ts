@@ -71,6 +71,15 @@ export const layoutRoutes: Routes = [
           ),
       },
       {
+        path: 'employee/letter-approval',
+        canActivate: [PermissionGuard],
+        data: { permKey: 'emp-mgmt.letters' },
+        loadComponent: () =>
+          import('../employee/letter-approval/letter-approval.component').then(
+            (m) => m.LetterApprovalComponent,
+          ),
+      },
+      {
         path: 'employee/generate-letter',
         canActivate: [PermissionGuard],
         data: { permKey: 'emp-mgmt.letters' },
@@ -610,6 +619,24 @@ export const layoutRoutes: Routes = [
         loadComponent: () =>
           import('../master/document-template/document-template.component').then(
             (m) => m.DocumentTemplateComponent,
+          ),
+      },
+      {
+        path: 'master/free-formatting',
+        canActivate: [PermissionGuard],
+        data: { permKey: 'master.freeFormat' },
+        loadComponent: () =>
+          import('../master/free-formatting/free-formatting.component').then(
+            (m) => m.FreeFormattingComponent,
+          ),
+      },
+      {
+        path: 'master/free-formatting/editor/:id',
+        canActivate: [PermissionGuard],
+        data: { permKey: 'master.freeFormat' },
+        loadComponent: () =>
+          import('../master/free-formatting/free-formatting.component').then(
+            (m) => m.FreeFormattingComponent,
           ),
       },
       {

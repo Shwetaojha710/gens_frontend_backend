@@ -2,6 +2,8 @@ import { Component, OnInit, ViewChild, ElementRef, AfterViewChecked } from '@ang
 import { CommonModule } from '@angular/common';
 import SignaturePad from 'signature_pad';
 import { EmployeePortalService } from '../services/employee-portal.service';
+import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
+import { firstValueFrom } from 'rxjs';
 import { Notyf } from 'notyf';
 import { environment } from '../../../environments/environment';
 import { EpPageHeroComponent } from '../shared/ep-page-hero.component';
@@ -25,6 +27,14 @@ export class EmployeePortalDocumentsComponent implements OnInit, AfterViewChecke
   insuranceLoading = true;
   companyPolicyUrl: string | null = null;
   companyPolicyLoading = true;
+  approvedDocuments: any[] = [];
+  approvedLoading = true;
+  approvedBusy: string | null = null;
+  approvedPreviewOpen = false;
+  approvedPreviewTitle = '';
+  approvedPreviewUrl: SafeResourceUrl | null = null;
+  approvedPreviewKind: 'pdf' | 'html' = 'html';
+  private approvedPreviewObjectUrl: string | null = null;
 
   /** Keep textarea newlines when injecting address into letter HTML */
   private formatMultilineHtml(value: string | null | undefined): string {
@@ -53,7 +63,7 @@ export class EmployeePortalDocumentsComponent implements OnInit, AfterViewChecke
     { key: 'relieving',   label: 'Relieving Letter',   icon: 'ri-file-list-3-line', color: 'relieving'   },
   ] as const;
 
-  constructor(private portalService: EmployeePortalService) {}
+  constructor(private portalService: EmployeePortalService, private sanitizer: DomSanitizer) {}
 
   ngOnInit(): void {
     this.portalService.getEmpLetterDocs().subscribe({
@@ -68,6 +78,17 @@ export class EmployeePortalDocumentsComponent implements OnInit, AfterViewChecke
         }
       },
       error: () => { this.loading = false; this.notyf.error('Could not load documents.'); },
+    });
+
+    this.portalService.getApprovedDocuments().subscribe({
+      next: (res: any) => {
+        this.approvedLoading = false;
+        this.approvedDocuments = Array.isArray(res?.data?.items) ? res.data.items : [];
+      },
+      error: () => {
+        this.approvedLoading = false;
+        this.approvedDocuments = [];
+      },
     });
 
     this.portalService.getAppInsuranceDocs().subscribe({
@@ -148,6 +169,73 @@ export class EmployeePortalDocumentsComponent implements OnInit, AfterViewChecke
       },
       error: () => { this.savingSig = false; this.notyf.error('Could not save signature.'); },
     });
+  }
+
+  get approvedGroups(): { name: string; items: any[] }[] {
+    const groups = new Map<string, any[]>();
+    for (const item of this.approvedDocuments) {
+      const name = item.documentName || 'Document';
+      if (!groups.has(name)) groups.set(name, []);
+      groups.get(name)!.push(item);
+    }
+    return [...groups.entries()].map(([name, items]) => ({ name, items }));
+  }
+
+  private async approvedBlob(item: any, pdf = false): Promise<Blob> {
+    const blob = await firstValueFrom(this.portalService.getApprovedDocumentFile(item.source, item.sourceId, pdf));
+    const head = await blob.slice(0, 5).text();
+    if (head.startsWith('{')) {
+      const data = JSON.parse(await blob.text());
+      throw new Error(data?.message || 'Could not open document');
+    }
+    return blob;
+  }
+
+  async viewApproved(item: any): Promise<void> {
+    this.approvedBusy = `${item.source}_${item.sourceId}_view`;
+    try {
+      const blob = await this.approvedBlob(item);
+      const head = await blob.slice(0, 5).text();
+      this.approvedPreviewKind = head.startsWith('%PDF') ? 'pdf' : 'html';
+      const typed = this.approvedPreviewKind === 'pdf'
+        ? new Blob([blob], { type: 'application/pdf' })
+        : new Blob([blob], { type: 'text/html' });
+      if (this.approvedPreviewObjectUrl) URL.revokeObjectURL(this.approvedPreviewObjectUrl);
+      this.approvedPreviewObjectUrl = URL.createObjectURL(typed);
+      this.approvedPreviewUrl = this.sanitizer.bypassSecurityTrustResourceUrl(this.approvedPreviewObjectUrl);
+      this.approvedPreviewTitle = item.documentName || 'Document';
+      this.approvedPreviewOpen = true;
+    } catch (error: any) {
+      this.notyf.error(error?.message || 'Could not open document');
+    } finally {
+      this.approvedBusy = null;
+    }
+  }
+
+  closeApprovedPreview(): void {
+    this.approvedPreviewOpen = false;
+    this.approvedPreviewUrl = null;
+    if (this.approvedPreviewObjectUrl) URL.revokeObjectURL(this.approvedPreviewObjectUrl);
+    this.approvedPreviewObjectUrl = null;
+  }
+
+  async downloadApproved(item: any): Promise<void> {
+    this.approvedBusy = `${item.source}_${item.sourceId}_dl`;
+    try {
+      const blob = await this.approvedBlob(item, true);
+      const head = await blob.slice(0, 5).text();
+      const ext = head.startsWith('%PDF') ? 'pdf' : 'html';
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `${String(item.documentName || 'document').replace(/[^\w\-]+/g, '_')}.${ext}`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (error: any) {
+      this.notyf.error(error?.message || 'Could not download document');
+    } finally {
+      this.approvedBusy = null;
+    }
   }
 
   // ─── helpers ──────────────────────────────────────────────────────────────

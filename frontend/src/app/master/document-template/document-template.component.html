@@ -1,17 +1,17 @@
-<div class="container-fluid mt-4">
-  <div class="row mb-3" *ngIf="createFlag">
+<div class="container-fluid" [class.mt-4]="!embedded" [class.p-0]="embedded">
+  <div class="row mb-3" *ngIf="createFlag" [class.mb-0]="embedded">
     <div class="col-12">
-      <div class="card dt-editor-card">
-        <h5 class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+      <div class="card dt-editor-card" [class.border-0]="embedded" [class.shadow-none]="embedded">
+        <h5 class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2" *ngIf="!embedded">
           <span>{{ updateFlag ? 'Edit' : 'Create' }} Document (Word-like editor)</span>
           <button type="button" class="btn btn-sm btn-primary" (click)="back()">
             <i class="fa-solid fa-arrow-left"></i> Back
           </button>
         </h5>
-        <div class="card-body">
-          <div class="dt-layout">
+        <div class="card-body" [class.p-0]="embedded">
+          <div class="dt-layout" [class.dt-layout--embed]="embedded">
             <!-- Left settings panel — sticky, scrolls on its own so the page never needs scrolling -->
-            <aside class="dt-settings-panel">
+            <aside class="dt-settings-panel" *ngIf="!embedded">
               <div class="dt-panel-actions">
                 <button type="button" class="btn btn-primary btn-sm" (click)="save()">
                   {{ updateFlag ? 'Update' : 'Save' }} Template

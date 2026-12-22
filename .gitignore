@@ -10,3 +10,7 @@ frontend/src/environments/environment.prod.ts
 /frontend/src/environments
 /frontend/src/environments
 /frontend/src/environments
+
+python-service/.venv/
+python-service/**/__pycache__/
+python-service/document-layout-studio/data/

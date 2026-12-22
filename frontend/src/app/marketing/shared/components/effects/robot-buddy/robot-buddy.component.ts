@@ -213,12 +213,19 @@ export class RobotBuddyComponent implements OnInit, OnDestroy {
       this.clampPosition();
     }
     if (!should) {
+      if (this.rafId) cancelAnimationFrame(this.rafId);
+      this.rafId = 0;
+      gsap.killTweensOf('.robot-buddy');
+      gsap.killTweensOf('.robot-foot');
       this.closePanel();
     }
   }
 
   ngOnDestroy(): void {
     if (this.rafId) cancelAnimationFrame(this.rafId);
+    this.rafId = 0;
+    gsap.killTweensOf('.robot-buddy');
+    gsap.killTweensOf('.robot-foot');
     this.timers.forEach((t) => clearTimeout(t));
     if (this.idleInterval) clearInterval(this.idleInterval);
     this.routerSub?.unsubscribe();
@@ -426,7 +433,15 @@ export class RobotBuddyComponent implements OnInit, OnDestroy {
   }
 
   private tick = (time: number) => {
-    if (!this.enabled() || !isPlatformBrowser(this.platformId)) return;
+    if (!this.enabled() || !isPlatformBrowser(this.platformId)) {
+      this.rafId = 0;
+      return;
+    }
+    const buddy = this.doc.querySelector('.robot-buddy') as HTMLElement | null;
+    if (!buddy) {
+      this.rafId = 0;
+      return;
+    }
     if (this.panelOpen() || this.askPromptOpen() || this.dragging()) {
       this.rafId = requestAnimationFrame(this.tick);
       return;
@@ -454,8 +469,8 @@ export class RobotBuddyComponent implements OnInit, OnDestroy {
     this.robotX.set(nextX);
     this.robotY.set(nextY);
 
-    gsap.set('.robot-buddy', { y: bob });
-    gsap.to('.robot-buddy', {
+    gsap.set(buddy, { y: bob });
+    gsap.to(buddy, {
       rotationY: this.velX >= 0 ? 0 : 180,
       duration: 0.35,
       ease: 'power2.out',

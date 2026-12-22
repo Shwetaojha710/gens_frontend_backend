@@ -367,6 +367,18 @@ export class EmployeePortalService {
     );
   }
 
+  getApprovedDocuments(): Observable<any> {
+    return this.http.get<any>(`${this.base}approved-documents`);
+  }
+
+  getApprovedDocumentFile(source: string, sourceId: string, pdf = false): Observable<Blob> {
+    const query = pdf ? '?format=pdf&download=1' : '';
+    return this.http.get(
+      `${this.base}approved-documents/${encodeURIComponent(source)}/${encodeURIComponent(sourceId)}/file${query}`,
+      { responseType: 'blob' },
+    );
+  }
+
   getEmpLetterDocs(): Observable<{ status: unknown; message?: string; data?: unknown }> {
     return this.http.get<{ status: unknown; message?: string; data?: unknown }>(
       `${this.base}get-emp-letter-docs`,

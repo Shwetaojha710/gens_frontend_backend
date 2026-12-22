@@ -16,6 +16,9 @@ const round_type = require('./app/models/round_type');
 const UserPermission = require('./app/models/userPermission');
 const DocumentTemplate = require('./app/models/documentTemplate');
 const GeneratedDocument = require('./app/models/generatedDocument');
+const FfdTemplate = require('./app/models/ffdTemplate');
+const FfdRun = require('./app/models/ffdRun');
+const LetterApproval = require('./app/models/letterApproval');
 const employeeOldSalary = require('./app/models/employeeOldSalary');
 // employeeOldSalary.sync({ alter: false }).catch(err =>
 //   console.error('employeeOldSalary sync error:', err)
@@ -33,6 +36,15 @@ DocumentTemplate.sync({ alter: false }).catch(err =>
 );
 GeneratedDocument.sync({ alter: false }).catch(err =>
   console.error('GeneratedDocument sync error:', err)
+);
+FfdTemplate.sync({ alter: false }).catch(err =>
+  console.error('FfdTemplate sync error:', err)
+);
+FfdRun.sync({ alter: false }).catch(err =>
+  console.error('FfdRun sync error:', err)
+);
+LetterApproval.sync({ alter: false }).catch(err =>
+  console.error('LetterApproval sync error:', err)
 );
 
 // Performance, expense, project/timesheet and asset tables — create if missing
@@ -113,6 +125,7 @@ app.use(cors({
   origin: (origin, callback) => callback(null, origin || true),
   credentials: true
 }));
+app.use(cookieParser());
 
 
 // Capture raw body for WhatsApp webhook signature verification (X-Hub-Signature-256)
@@ -164,6 +177,27 @@ readdirSync('./app/routes').forEach((route) => {
   app.use('/api', router);
   app.use('/', router);
 });
+// The embedded document editor can navigate to the backend root through an old
+// library link. Send that request back to the editor instead of "Cannot GET /".
+app.get('/', (req, res, next) => {
+  try {
+    const ctrl = require('./app/controller/tenant/freeFormattingDocument');
+    const referer = String(req.get('referer') || '');
+    let ticket = ctrl._readTicket(req);
+    if (!ticket) {
+      const fromReferer = referer.match(/[?&]t=([0-9a-f]+)/i);
+      if (fromReferer) ticket = ctrl._readTicket({ query: { t: fromReferer[1] }, headers: {} });
+    }
+    if (!ticket) return next();
+    const prefix = process.env.FFD_PUBLIC_PREFIX || '/api/ffd/proxy';
+    const match = referer.match(/\/(?:designer|edit|view)\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i);
+    const target = match ? `${prefix}/designer/${match[1]}` : `${prefix}/`;
+    return res.redirect(`${target}?t=${encodeURIComponent(ticket.ticket)}`);
+  } catch (_) {
+    return next();
+  }
+});
+
 app.use("/uploads", express.static(path.join(__dirname, "uploads")));
 
 app.get("/download/:file", (req, res) => {

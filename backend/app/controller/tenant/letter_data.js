@@ -468,6 +468,8 @@ const savePdf = async (docDefinition, fileName) => {
     return `${process.env.BASE_URL}/uploads/pdfs/${fileName}`;
 };
 
+exports.buildLetterDoc = buildLetterDoc;
+
 exports.generateAllLettersPdf = async (req, res) => {
     const tenantId = req.users && req.users.tenantId;
     const branchId = req.users && req.users.branchId;

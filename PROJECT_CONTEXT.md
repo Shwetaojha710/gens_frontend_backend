@@ -256,6 +256,19 @@ For each major module: purpose, features (from routes/APIs), workflow (screen-le
 - HTTP API `baseUrl` = `environment.apiUrl` with fallback string `http://192.168.23.11:3001/api/` (environment-specific; do not treat fallback as production).
 - Separate `getBaseUrl()` builds asset/image roots from `localStorage` (`base_url` / `PORT`) — **not** the same as the POST API `baseUrl`.
 
+### 4.6.2 Free Formatting Document (Phase 1)
+
+Complementary to HR Templates: keeps original DOCX bytes and maps variables onto Word text (Document Layout Studio V1.2). Does **not** use `document_templates.bodyHtml`.
+
+| | |
+|--|--|
+| **UI** | `/layout/master/free-formatting` (list/upload/generate); `/layout/master/free-formatting/editor/:id` (same-origin proxy of Studio `designer.html`) |
+| **permKey** | `master.freeFormat` (`PERM_VERSION` v14) |
+| **Backend** | `ffd/*` in `backend/app/routes/freeFormattingDocument.js` (`Admin`) |
+| **Python** | `python-service/ffd_gateway.py` wrapping vendored Studio; bind `127.0.0.1:5050` |
+| **Models** | `ffd_templates`, `ffd_runs` (new tables only) |
+| **Docs** | `PYTHON_SERVICE_SETUP.md`, `API_INTEGRATION_DOCUMENTATION.md`, `FEATURE_INTEGRATION_REPORT.md` |
+
 ---
 
 ### 4.7 Masters & branding
@@ -525,6 +538,12 @@ POST: component CRUD, brand colors get/save, app-config get/save, letterhead get
 
 POST (all Admin): `/hr-template-variables`, `/hr-template-create`, `/hr-template-update`, `/hr-template-list`, `/hr-template-get`, `/hr-template-delete`, `/hr-template-preview`, `/hr-template-save-generated`, `/hr-template-generated-list`, `/hr-template-generated-get`, `/hr-template-generated-delete`
 
+### 7.7b Free Formatting Document — `freeFormattingDocument.js`
+
+POST (Admin): `/ffd/health`, `/ffd/templates`, `/ffd/templates/list`, `/ffd/templates/get`, `/ffd/templates/delete`, `/ffd/open-editor`, `/ffd/preview-values`, `/ffd/generate`, `/ffd/runs/list`  
+GET (Admin): `/ffd/download/:id/:kind`  
+Proxy (ticket or Admin): `/ffd/proxy/*` → Python Studio on 127.0.0.1:5050
+
 ### 7.8 Employee portal auth — `employeePortal.js`
 
 POST: `/employee-portal/send-otp`, `/employee-portal/verify-otp`
@@ -580,6 +599,9 @@ Change only with **explicit human approval** and regression tests.
 1. Preserve `hr-template-*` API shapes and `bodyHtml` / `filledHtml` storage.
 2. Preserve `.hr-tb-*` structure expected by editor/print CSS.
 3. `branchIds` null/[] means all branches (model comment).
+4. Free Formatting Document is a **separate** stack (`ffd_*` tables + Python Studio). Do not store DOCX mappings in `document_templates.bodyHtml`. Do not expose `127.0.0.1:5050` to browsers.
+
+---
 
 ### 8.5 Database sync
 

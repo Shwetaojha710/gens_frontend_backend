@@ -1,0 +1,400 @@
+<div class="container-fluid py-3 la-page">
+  <div class="la-header mb-3">
+    <div>
+      <h4 class="la-title mb-1">Letter Approval</h4>
+      <p class="la-subtitle mb-0">
+        All users are listed as Active or Inactive. Open a user to see every Free Formatting document created for them, and approve or reject each document for that user.
+      </p>
+    </div>
+    <button type="button" class="btn btn-outline-secondary btn-sm la-refresh" [disabled]="loading" (click)="load()">
+      <i class="ri-refresh-line me-1"></i>{{ loading ? 'Loading…' : 'Refresh' }}
+    </button>
+  </div>
+
+  <div class="la-stats mb-3">
+    <button type="button" class="la-stat" [class.active]="userFilter === 'all'" (click)="setUserFilter('all')">
+      <span class="la-stat__icon"><i class="ri-team-line"></i></span>
+      <span>
+        <span class="la-stat__count">{{ userTotals.users }}</span>
+        <span class="la-stat__label">All users</span>
+      </span>
+    </button>
+    <button type="button" class="la-stat la-stat--approved" [class.active]="userFilter === 'active'" (click)="setUserFilter('active')">
+      <span class="la-stat__icon"><i class="ri-user-follow-line"></i></span>
+      <span>
+        <span class="la-stat__count">{{ userTotals.active }}</span>
+        <span class="la-stat__label">Active users</span>
+      </span>
+    </button>
+    <button type="button" class="la-stat la-stat--inactive" [class.active]="userFilter === 'inactive'" (click)="setUserFilter('inactive')">
+      <span class="la-stat__icon"><i class="ri-user-unfollow-line"></i></span>
+      <span>
+        <span class="la-stat__count">{{ userTotals.inactive }}</span>
+        <span class="la-stat__label">Inactive users</span>
+      </span>
+    </button>
+    <button type="button" class="la-stat la-stat--waiting" [class.active]="onlyWithDocuments" (click)="toggleWithDocuments()">
+      <span class="la-stat__icon"><i class="ri-file-list-3-line"></i></span>
+      <span>
+        <span class="la-stat__count">{{ usersWithDocuments }}</span>
+        <span class="la-stat__label">Users with documents</span>
+      </span>
+    </button>
+  </div>
+
+  <div class="card border-0 shadow-sm la-list">
+    <div class="la-toolbar">
+      <div class="la-toolbar__title">
+        <strong>{{ userListTitle }}</strong>
+        <span class="text-muted">{{ visibleUsers.length }} {{ visibleUsers.length === 1 ? 'user' : 'users' }}</span>
+      </div>
+      <div class="la-toolbar__controls">
+        <div class="la-filters" role="group" aria-label="User status">
+          <button type="button" class="la-filter" [class.active]="userFilter === 'all'" (click)="setUserFilter('all')">All users</button>
+          <button type="button" class="la-filter" [class.active]="userFilter === 'active'" (click)="setUserFilter('active')">Active</button>
+          <button type="button" class="la-filter" [class.active]="userFilter === 'inactive'" (click)="setUserFilter('inactive')">Inactive</button>
+        </div>
+        <select class="form-select form-select-sm la-select" [(ngModel)]="sourceFilter" (ngModelChange)="page = 1" aria-label="Document source">
+          <option value="all">All documents</option>
+          <option value="ffd">Free Formatting Document</option>
+          <option value="letter">All Letters</option>
+          <option value="generated">Generate Letter</option>
+        </select>
+        <select class="form-select form-select-sm la-select" [(ngModel)]="statusFilter" (ngModelChange)="page = 1" aria-label="Approval status">
+          <option value="all">Any approval status</option>
+          <option value="generated">Waiting for approval</option>
+          <option value="approved">Approved</option>
+          <option value="rejected">Rejected</option>
+        </select>
+        <div class="la-search-wrap">
+          <i class="ri-search-line"></i>
+          <input
+            type="search"
+            class="form-control form-control-sm la-search"
+            placeholder="Search user, code, or document"
+            [(ngModel)]="search"
+            (ngModelChange)="page = 1"
+          />
+        </div>
+      </div>
+    </div>
+
+    <div class="card-body p-0">
+      <div *ngIf="loading" class="text-center py-5">
+        <div class="spinner-border text-primary"></div>
+        <p class="mt-2 text-muted small">Loading users…</p>
+      </div>
+
+      <ng-container *ngIf="!loading">
+        <ng-container *ngFor="let group of pagedUserGroups">
+          <div class="la-user-group" *ngIf="userFilter === 'all'">
+            <span>{{ group.label }}</span>
+            <span class="la-user-group__count">{{ group.total }}</span>
+          </div>
+
+          <div class="la-user" *ngFor="let user of group.users; let i = index" [class.la-user--open]="isExpanded(user)">
+            <button type="button" class="la-user__head" (click)="toggleUser(user)" [attr.aria-expanded]="isExpanded(user)">
+              <span class="la-user__si">{{ group.offset + i + 1 }}</span>
+              <span class="la-avatar">{{ initials(user.employeeName) }}</span>
+              <span class="la-user__identity">
+                <span class="la-user__name">{{ user.employeeName }}</span>
+                <span class="la-user__meta">
+                  {{ user.empCode || 'No employee code' }}
+                  <span *ngIf="user.department"> · {{ user.department }}</span>
+                  <span *ngIf="user.designation"> · {{ user.designation }}</span>
+                </span>
+              </span>
+              <span class="la-badge" [ngClass]="user.status === 'active' ? 'la-badge--approved' : user.status === 'inactive' ? 'la-badge--inactive' : 'la-badge--generated'">
+                {{ user.status === 'active' ? 'Active' : user.status === 'inactive' ? 'Inactive' : 'Unavailable' }}
+              </span>
+              <span class="la-user__docs">
+                <span class="la-chip">{{ documentsFor(user).length }} {{ documentsFor(user).length === 1 ? 'document' : 'documents' }}</span>
+                <span class="la-chip la-chip--ffd" *ngIf="ffdCount(user)">{{ ffdCount(user) }} Free Formatting</span>
+                <span class="la-chip la-chip--waiting" *ngIf="countStatus(user, 'generated')">{{ countStatus(user, 'generated') }} waiting</span>
+                <span class="la-chip la-chip--approved" *ngIf="countStatus(user, 'approved')">{{ countStatus(user, 'approved') }} approved</span>
+                <span class="la-chip la-chip--rejected" *ngIf="countStatus(user, 'rejected')">{{ countStatus(user, 'rejected') }} rejected</span>
+              </span>
+              <i class="la-user__chevron" [class]="isExpanded(user) ? 'ri-arrow-up-s-line' : 'ri-arrow-down-s-line'"></i>
+            </button>
+
+            <div class="la-user__body" *ngIf="isExpanded(user)">
+              <div class="table-responsive" *ngIf="documentsFor(user).length; else noDocuments">
+                <table class="table table-hover align-middle mb-0 la-table">
+                  <thead>
+                    <tr>
+                      <th class="la-col-si">SI</th>
+                      <th>Document</th>
+                      <th>Source</th>
+                      <th class="la-col-date">Generated on</th>
+                      <th>Status</th>
+                      <th class="text-end">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr *ngFor="let item of documentsFor(user); let d = index" [class.la-row--approved]="item.approved">
+                      <td class="text-muted small">{{ d + 1 }}</td>
+                      <td>
+                        <div class="fw-semibold small">{{ item.documentName }}</div>
+                      </td>
+                      <td>
+                        <span class="la-source-tag" [ngClass]="'la-source-tag--' + item.source">{{ item.sourceLabel }}</span>
+                      </td>
+                      <td class="small text-nowrap la-col-date">{{ item.generatedAt | date: 'dd MMM yyyy, h:mm a' }}</td>
+                      <td>
+                        <span *ngIf="item.status === 'approved'" class="la-badge la-badge--approved">
+                          <i class="ri-checkbox-circle-fill me-1"></i>Approved
+                        </span>
+                        <span *ngIf="item.status === 'rejected'" class="la-badge la-badge--rejected">
+                          <i class="ri-close-circle-fill me-1"></i>Rejected
+                        </span>
+                        <span *ngIf="item.status === 'generated'" class="la-badge la-badge--generated">
+                          <i class="ri-time-line me-1"></i>Waiting for approval
+                        </span>
+                        <div *ngIf="item.status !== 'generated' && item.approvedAt" class="text-muted mt-1 la-small">
+                          {{ item.approvedAt | date: 'dd MMM yyyy, h:mm a' }}
+                          <span *ngIf="item.approvedByName"> · {{ item.approvedByName }}</span>
+                        </div>
+                        <div *ngIf="item.changedAfterApproval" class="la-changed mt-1">
+                          <i class="ri-error-warning-line me-1"></i>Changed after approval. Check and approve again.
+                        </div>
+                      </td>
+                      <td class="text-end">
+                        <div class="la-actions">
+                          <button type="button" class="btn btn-sm la-btn la-btn--view" [disabled]="item.busy" (click)="view(item)" title="Open and check this document">
+                            <i class="ri-eye-line"></i><span>View</span>
+                          </button>
+                          <button
+                            *ngIf="item.status !== 'approved'"
+                            type="button"
+                            class="btn btn-sm la-btn la-btn--approve"
+                            [disabled]="item.busy"
+                            (click)="approve(item)"
+                            title="Approve for this user"
+                          >
+                            <i class="ri-check-line"></i><span>Approve</span>
+                          </button>
+                          <button
+                            *ngIf="item.status !== 'rejected'"
+                            type="button"
+                            class="btn btn-sm la-btn la-btn--reject"
+                            [disabled]="item.busy"
+                            (click)="reject(item)"
+                            title="Reject for this user"
+                          >
+                            <i class="ri-close-line"></i><span>Reject</span>
+                          </button>
+                          <button
+                            *ngIf="item.approved"
+                            type="button"
+                            class="btn btn-sm la-btn la-btn--print"
+                            [disabled]="item.busy"
+                            (click)="print(item)"
+                            title="Print"
+                          >
+                            <i class="ri-printer-line"></i><span>Print</span>
+                          </button>
+                          <button
+                            *ngIf="item.approved"
+                            type="button"
+                            class="btn btn-sm la-btn la-btn--icon"
+                            [disabled]="item.busy"
+                            (click)="download(item)"
+                            title="Download PDF"
+                            aria-label="Download PDF"
+                          >
+                            <i class="ri-download-2-line"></i>
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+              <ng-template #noDocuments>
+                <div class="la-user__empty">
+                  <i class="ri-file-forbid-line me-1"></i>
+                  No generated documents for this user{{ sourceFilter === 'ffd' ? ' from Free Formatting Document' : '' }}.
+                </div>
+              </ng-template>
+            </div>
+          </div>
+        </ng-container>
+
+        <div *ngIf="visibleUsers.length === 0" class="la-empty">
+          <i class="ri-user-search-line"></i>
+          <div class="fw-semibold">No users match this view</div>
+          <div class="small text-muted mb-3">Try another user status, document filter, or search.</div>
+          <button type="button" class="btn btn-sm btn-outline-secondary" (click)="clearFilters()">Clear filters</button>
+        </div>
+      </ng-container>
+    </div>
+
+    <div class="la-pager" *ngIf="!loading && visibleUsers.length > 0">
+      <div class="la-pager__left">
+        <label class="la-pager__length">
+          Show
+          <select class="form-select form-select-sm" [(ngModel)]="pageSize" (ngModelChange)="page = 1" aria-label="Users per page">
+            <option [ngValue]="10">10</option>
+            <option [ngValue]="15">15</option>
+            <option [ngValue]="25">25</option>
+            <option [ngValue]="50">50</option>
+            <option [ngValue]="100">100</option>
+          </select>
+          users
+        </label>
+        <div class="la-pager__info" role="status">
+          Showing {{ pageStart + 1 }} to {{ pageEnd }} of {{ visibleUsers.length }} users
+        </div>
+      </div>
+
+      <nav class="la-pager__nav" aria-label="User list pages">
+        <ul class="pagination pagination-sm mb-0">
+          <li class="page-item" [class.disabled]="currentPage <= 1">
+            <button type="button" class="page-link" [disabled]="currentPage <= 1" (click)="goToPage(currentPage - 1)">Previous</button>
+          </li>
+          <li
+            class="page-item"
+            *ngFor="let p of visiblePages"
+            [class.active]="p === currentPage"
+            [class.disabled]="p === '...'"
+          >
+            <button
+              type="button"
+              class="page-link"
+              [disabled]="p === '...'"
+              [attr.aria-current]="p === currentPage ? 'page' : null"
+              (click)="goToPage(p)"
+            >
+              {{ p }}
+            </button>
+          </li>
+          <li class="page-item" [class.disabled]="currentPage >= totalPages">
+            <button type="button" class="page-link" [disabled]="currentPage >= totalPages" (click)="goToPage(currentPage + 1)">Next</button>
+          </li>
+        </ul>
+      </nav>
+    </div>
+  </div>
+</div>
+
+<div class="la-modal" *ngIf="previewOpen" (click)="closePreview()">
+  <div class="la-modal__dialog" [class.la-modal__dialog--variables]="previewItem?.source === 'ffd'" (click)="$event.stopPropagation()" role="dialog" aria-modal="true">
+    <div class="la-modal__head">
+      <div class="min-w-0">
+        <h6 class="mb-1 text-truncate">{{ previewItem?.documentName }}</h6>
+        <div class="d-flex flex-wrap align-items-center gap-2">
+          <small class="text-muted">
+            {{ previewItem?.employeeName }}
+            <span *ngIf="previewItem?.empCode"> · {{ previewItem?.empCode }}</span>
+            <span *ngIf="previewItem?.sourceLabel"> · {{ previewItem?.sourceLabel }}</span>
+          </small>
+          <span *ngIf="previewItem?.status === 'approved'" class="la-badge la-badge--approved">Approved</span>
+          <span *ngIf="previewItem?.status === 'rejected'" class="la-badge la-badge--rejected">Rejected</span>
+          <span *ngIf="previewItem?.status === 'generated'" class="la-badge la-badge--generated">Waiting for approval</span>
+        </div>
+      </div>
+      <button type="button" class="btn-close" aria-label="Close" (click)="closePreview()"></button>
+    </div>
+    <div class="la-modal__body" [class.la-modal__body--split]="previewItem?.source === 'ffd'">
+      <aside class="la-vars" *ngIf="previewItem?.source === 'ffd'">
+        <div class="la-vars__head">
+          <div>
+            <strong>Variables</strong>
+            <div class="la-small text-muted">Change a value and update the document for this user.</div>
+          </div>
+        </div>
+        <div class="la-vars__search">
+          <i class="ri-search-line"></i>
+          <input type="search" class="form-control form-control-sm" placeholder="Find variable" [(ngModel)]="variableSearch" />
+        </div>
+        <div *ngIf="variablesLoading" class="text-center py-4">
+          <div class="spinner-border spinner-border-sm text-primary"></div>
+          <p class="mt-2 text-muted small mb-0">Loading variables…</p>
+        </div>
+        <div *ngIf="!variablesLoading && variablesError" class="la-vars__empty">{{ variablesError }}</div>
+        <div class="la-vars__list" *ngIf="!variablesLoading && !variablesError">
+          <div class="la-vars__item" *ngFor="let field of visibleVariables; trackBy: trackVariable">
+            <label class="form-label mb-1" [for]="'lav_' + field.key">
+              {{ field.label }}
+              <span class="la-vars__changed" *ngIf="field.changed">Changed</span>
+            </label>
+            <input
+              class="form-control form-control-sm"
+              [id]="'lav_' + field.key"
+              [name]="'lav_' + field.key"
+              [(ngModel)]="field.value"
+              (ngModelChange)="variablesDirty = true"
+            />
+            <div class="la-vars__original" *ngIf="field.original" [title]="field.original">Word: {{ field.original }}</div>
+          </div>
+          <div *ngIf="!visibleVariables.length" class="la-vars__empty">No variable matches this search.</div>
+        </div>
+        <div class="la-vars__actions" *ngIf="!variablesLoading && !variablesError">
+          <button type="button" class="btn btn-sm btn-outline-secondary" [disabled]="variablesSaving" (click)="resetVariables()">
+            Reload saved
+          </button>
+          <button type="button" class="btn btn-sm la-btn la-btn--print" [disabled]="variablesSaving || !variablesDirty" (click)="saveVariables()">
+            <i class="ri-save-line"></i>
+            <span>{{ variablesSaving ? 'Updating…' : 'Save and update preview' }}</span>
+          </button>
+        </div>
+      </aside>
+
+      <div class="la-preview-wrap">
+        <div *ngIf="previewLoading" class="text-center py-5">
+          <div class="spinner-border text-primary"></div>
+          <p class="mt-2 text-muted small">Opening document…</p>
+        </div>
+        <iframe
+          *ngIf="!previewLoading && previewUrl && previewKind === 'pdf'"
+          class="la-preview"
+          [src]="previewUrl"
+          title="Document preview"
+        ></iframe>
+        <iframe
+          *ngIf="!previewLoading && previewUrl && previewKind === 'html'"
+          class="la-preview"
+          [src]="previewUrl"
+          sandbox="allow-same-origin allow-modals"
+          title="Document preview"
+        ></iframe>
+      </div>
+    </div>
+    <div class="la-modal__foot" *ngIf="previewItem">
+      <span class="la-small text-muted">
+        <ng-container *ngIf="previewItem.status === 'approved'">This document is approved for {{ previewItem.employeeName }} and can be printed.</ng-container>
+        <ng-container *ngIf="previewItem.status === 'rejected'">This document is rejected for {{ previewItem.employeeName }}.</ng-container>
+        <ng-container *ngIf="previewItem.status === 'generated'">Check the document, then approve or reject it for {{ previewItem.employeeName }}.</ng-container>
+      </span>
+      <div class="d-flex flex-wrap gap-2">
+        <button type="button" class="btn btn-sm btn-outline-secondary" (click)="closePreview()">Close</button>
+        <button
+          *ngIf="previewItem.status !== 'rejected'"
+          type="button"
+          class="btn btn-sm la-btn la-btn--reject"
+          [disabled]="previewItem.busy"
+          (click)="reject(previewItem)"
+        >
+          <i class="ri-close-line"></i><span>Reject</span>
+        </button>
+        <button
+          *ngIf="previewItem.status !== 'approved'"
+          type="button"
+          class="btn btn-sm la-btn la-btn--approve"
+          [disabled]="previewItem.busy"
+          (click)="approve(previewItem)"
+        >
+          <i class="ri-check-double-line"></i><span>Approve</span>
+        </button>
+        <ng-container *ngIf="previewItem.approved">
+          <button type="button" class="btn btn-sm la-btn la-btn--view" [disabled]="previewItem.busy" (click)="download(previewItem)">
+            <i class="ri-download-2-line"></i><span>Download PDF</span>
+          </button>
+          <button type="button" class="btn btn-sm la-btn la-btn--print" [disabled]="previewItem.busy" (click)="print(previewItem)">
+            <i class="ri-printer-line"></i><span>Print</span>
+          </button>
+        </ng-container>
+      </div>
+    </div>
+  </div>
+</div>

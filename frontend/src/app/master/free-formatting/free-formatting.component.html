@@ -1,0 +1,467 @@
+<div class="container-fluid mt-4 ffd-page" *ngIf="!editorId">
+  <div class="alert alert-warning d-flex justify-content-between align-items-center flex-wrap gap-2" *ngIf="serviceOk === false">
+    <div>
+      Formatting service is down. Run <code>python-service\START_FFD.bat</code> on this PC, then click Retry.
+      <div class="small mt-1" *ngIf="serviceMsg">{{ serviceMsg }}</div>
+    </div>
+    <button type="button" class="btn btn-sm btn-outline-secondary" (click)="checkHealth()">Retry</button>
+  </div>
+  <div class="alert alert-warning" *ngIf="serviceOk === true && !libreofficeOk">
+    LibreOffice was not found. Install it before uploading templates.
+  </div>
+
+  <div class="card mb-3" *ngIf="false">
+    <h5 class="card-header d-flex justify-content-between">
+      <span>Create template</span>
+      <button type="button" class="btn btn-sm btn-outline-secondary" (click)="showUpload = false">Close</button>
+    </h5>
+    <div class="card-body">
+      <div class="row g-3">
+        <div class="col-md-4">
+          <label class="form-label">Template name</label>
+          <input class="form-control form-control-sm" [(ngModel)]="uploadName" maxlength="120" />
+        </div>
+        <div class="col-md-4">
+          <label class="form-label">Category</label>
+          <select class="form-select form-select-sm" [(ngModel)]="uploadCategory">
+            <option *ngFor="let c of categories" [value]="c.value">{{ c.label }}</option>
+          </select>
+        </div>
+        <div class="col-md-4">
+          <label class="form-label">Word file (.doc / .docx)</label>
+          <input class="form-control form-control-sm" type="file" accept=".doc,.docx" (change)="onDoc($event)" />
+        </div>
+        <div class="col-md-4">
+          <label class="form-label">Reference PDF (optional)</label>
+          <input class="form-control form-control-sm" type="file" accept=".pdf,application/pdf" (change)="onRef($event)" />
+          <small class="text-muted">Leave empty unless you have an independent PDF to compare layout.</small>
+        </div>
+        <div class="col-md-4">
+          <label class="form-label">Renderer</label>
+          <select class="form-select form-select-sm" [(ngModel)]="uploadEngine">
+            <option value="lo">LibreOffice (intended renderer on this PC)</option>
+            <option value="word">Microsoft Word COM (optional, this Windows PC only)</option>
+          </select>
+        </div>
+      </div>
+      <div class="d-flex flex-wrap gap-2 mt-3">
+        <button type="button" class="btn btn-primary btn-sm" [disabled]="loading" (click)="submitUpload()">
+          {{ loading ? 'Rendering…' : 'Upload' }}
+        </button>
+        <button type="button" class="btn btn-outline-dark btn-sm" [disabled]="!uploadRef" (click)="previewUploadRef()">
+          <i class="fa-solid fa-eye"></i> Preview
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <ng-container *ngTemplateOutlet="generateCard"></ng-container>
+
+  <div class="card mb-3">
+    <h5 class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+      <span>Free Formatting Document</span>
+      <button type="button" class="btn btn-sm btn-primary" (click)="openNewEditor()">
+        + Upload Word Template
+      </button>
+    </h5>
+    <div class="card-body table-responsive">
+      <table class="table table-bordered table-sm align-middle mb-0 ffd-template-table">
+        <thead>
+          <tr>
+            <th class="ffd-col-index">#</th>
+            <th>Name</th>
+            <th>Category</th>
+            <th>Pages</th>
+            <th>Status</th>
+            <th>Mapped</th>
+            <th class="ffd-col-actions">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr *ngFor="let t of templates; let i = index">
+            <td>{{ i + 1 }}</td>
+            <td>
+              <a [routerLink]="['/layout/master/free-formatting/editor', t.id]">{{ t.name }}</a>
+            </td>
+            <td>{{ categoryLabel(t.category) }}</td>
+            <td>{{ t.pageCount || '—' }}</td>
+            <td>
+              <span class="badge" [class.bg-success]="t.activeStatus !== 'inactive'" [class.bg-secondary]="t.activeStatus === 'inactive'">
+                {{ t.activeStatus === 'inactive' ? 'Inactive' : 'Active' }}
+              </span>
+            </td>
+            <td>
+              <span class="badge" [class.bg-success]="t.hasMapping" [class.bg-secondary]="!t.hasMapping">
+                {{ t.hasMapping ? 'Yes' : 'No' }}
+              </span>
+            </td>
+            <td class="text-nowrap">
+              <div class="ffd-actions">
+                <a class="btn btn-sm btn-outline-primary" [routerLink]="['/layout/master/free-formatting/editor', t.id]">Edit</a>
+                <button type="button" class="btn btn-sm btn-outline-dark" (click)="previewListTemplate(t)">
+                  <i class="fa-solid fa-eye"></i> Preview
+                </button>
+                <button type="button" class="btn btn-sm btn-outline-success" (click)="startGenerate(t)">Generate</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary" (click)="printListTemplate(t)">
+                  <i class="fa-solid fa-print"></i> Print
+                </button>
+                <button type="button" class="btn btn-sm btn-outline-danger" (click)="askDelete(t)">Delete</button>
+              </div>
+            </td>
+          </tr>
+          <tr *ngIf="!loading && !templates.length">
+            <td colspan="7" class="text-center text-muted">No templates yet. Upload a Word letter to begin.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card mb-3 ffd-run-preview" *ngIf="listPreviewUrl">
+    <div class="d-flex justify-content-between align-items-center mb-2">
+      <strong class="small">Preview{{ listPreviewName ? ' — ' + listPreviewName : '' }}</strong>
+      <span class="d-flex gap-2">
+        <button type="button" class="btn btn-sm btn-outline-dark" (click)="printOpenPreview('list')">
+          <i class="fa-solid fa-print"></i> Print
+        </button>
+        <button type="button" class="btn btn-sm btn-outline-secondary" (click)="closeListPreview()">Close preview</button>
+      </span>
+    </div>
+    <iframe class="ffd-run-preview-frame" [src]="listPreviewUrl" title="Template preview"></iframe>
+  </div>
+
+</div>
+
+<div class="container-fluid ffd-editor-page" *ngIf="editorId">
+  <div class="card dt-editor-card">
+    <div class="card-header ffd-editor-header">
+      <span class="ffd-editor-title">{{ isNewDraft ? 'Add Document (Word layout)' : 'Edit Document (Word layout)' }}</span>
+      <div class="ffd-editor-actions ffd-icon-actions">
+        <button type="button" class="btn btn-outline-secondary btn-sm ffd-icon-btn" (click)="settingsOpen = !settingsOpen"
+          [title]="settingsOpen ? 'Hide settings' : 'Template settings'"
+          [attr.aria-label]="settingsOpen ? 'Hide settings' : 'Template settings'">
+          <i class="fa-solid" [class.fa-xmark]="settingsOpen" [class.fa-sliders]="!settingsOpen"></i>
+        </button>
+        <button type="button" class="btn btn-primary btn-sm ffd-icon-btn" [disabled]="saving || (isNewDraft && !draftPythonId)" (click)="saveTemplate()"
+          [title]="saving ? 'Saving…' : (isNewDraft ? 'Save Template' : 'Update Template')"
+          [attr.aria-label]="saving ? 'Saving' : (isNewDraft ? 'Save Template' : 'Update Template')">
+          <i class="fa-solid" [class.fa-spinner]="saving" [class.fa-spin]="saving" [class.fa-floppy-disk]="!saving"></i>
+        </button>
+        <button type="button" class="btn btn-outline-primary btn-sm ffd-icon-btn" *ngIf="!isNewDraft && editorId" [disabled]="saving" (click)="saveAsNewTemplate()"
+          title="Save as new template" aria-label="Save as new template">
+          <i class="fa-solid fa-copy"></i>
+        </button>
+        <button type="button" class="btn btn-outline-dark btn-sm ffd-icon-btn" (click)="previewTemplate()" title="Preview" aria-label="Preview">
+          <i class="fa-solid fa-eye"></i>
+        </button>
+        <button type="button" class="btn btn-outline-secondary btn-sm ffd-icon-btn" (click)="exportTemplate('docx')" title="Download DOCX" aria-label="Download DOCX">
+          <i class="fa-solid fa-file-word"></i>
+        </button>
+        <button type="button" class="btn btn-outline-secondary btn-sm ffd-icon-btn" (click)="exportTemplate('pdf')" title="Download PDF" aria-label="Download PDF">
+          <i class="fa-solid fa-file-pdf"></i>
+        </button>
+        <button type="button" class="btn btn-outline-dark btn-sm ffd-icon-btn" (click)="printTemplate()" title="Print" aria-label="Print">
+          <i class="fa-solid fa-print"></i>
+        </button>
+        <button type="button" class="btn btn-outline-primary btn-sm ffd-icon-btn" (click)="startGenerate()" title="Generate for employee" aria-label="Generate for employee">
+          <i class="fa-solid fa-file-circle-plus"></i>
+        </button>
+        <button type="button" class="btn btn-sm btn-primary ffd-icon-btn" (click)="closeEditor()" title="Back" aria-label="Back">
+          <i class="fa-solid fa-arrow-left"></i>
+        </button>
+      </div>
+    </div>
+    <div class="card-body ffd-editor-body">
+      <div class="dt-layout" [class.dt-layout--settings]="settingsOpen || (isNewDraft && !draftPythonId)">
+        <aside class="dt-settings-panel" *ngIf="settingsOpen || (isNewDraft && !draftPythonId)">
+          <div class="dt-panel-section">
+            <div class="dt-panel-title">Template settings</div>
+          </div>
+
+          <div class="dt-panel-section" *ngIf="isNewDraft">
+            <div class="dt-panel-title">Upload Word document</div>
+            <div class="dt-field">
+              <label class="form-label">Word file (.doc / .docx)</label>
+              <input class="form-control form-control-sm" type="file" accept=".doc,.docx" (change)="onDoc($event)" />
+            </div>
+            <div class="dt-field">
+              <label class="form-label">Reference PDF (optional)</label>
+              <input class="form-control form-control-sm" type="file" accept=".pdf,application/pdf" (change)="onRef($event)" />
+            </div>
+            <div class="dt-field">
+              <label class="form-label">Renderer</label>
+              <select class="form-select form-select-sm" [(ngModel)]="uploadEngine">
+                <option value="lo">LibreOffice</option>
+                <option value="word">Microsoft Word COM</option>
+              </select>
+            </div>
+            <button type="button" class="btn btn-primary btn-sm" [disabled]="loading || !uploadDoc" (click)="submitUpload()">
+              {{ loading ? 'Uploading…' : 'Upload' }}
+            </button>
+            <small class="text-muted d-block mt-2">
+              Uploaded document appears on this page. It is saved only when you click Save Template.
+            </small>
+          </div>
+
+          <div class="dt-panel-section">
+            <div class="dt-panel-title">Template details</div>
+            <div class="dt-field">
+              <label class="form-label fw-bold">Template Name</label>
+              <input class="form-control form-control-sm" [(ngModel)]="form.name" placeholder="e.g. Appointment Letter" />
+            </div>
+            <div class="dt-field">
+              <label class="form-label fw-bold">Category</label>
+              <select class="form-select form-select-sm" [(ngModel)]="form.category">
+                <option *ngFor="let c of categories" [value]="c.value">{{ c.label }}</option>
+              </select>
+            </div>
+            <div class="dt-field">
+              <label class="form-label fw-bold">Status</label>
+              <select class="form-select form-select-sm" [(ngModel)]="form.activeStatus">
+                <option value="active">Active</option>
+                <option value="inactive">Inactive</option>
+              </select>
+            </div>
+            <label class="form-check mb-0">
+              <input type="checkbox" class="form-check-input" [(ngModel)]="form.includeSalaryAnnexure" />
+              Append salary annexure
+            </label>
+            <small class="text-muted d-block mt-1" *ngIf="form.includeSalaryAnnexure">
+              Keep the salary table in the Word file and map salary fields in the visual editor
+              (<code>Monthly_Salary</code>, <code>Basic_Salary</code>, <code>HRA</code>, …).
+            </small>
+          </div>
+
+          <div class="dt-panel-section">
+            <div class="dt-panel-title">Assign to branches</div>
+            <div class="dt-branch-assign">
+              <label class="form-check mb-2">
+                <input
+                  type="checkbox"
+                  class="form-check-input"
+                  [checked]="form.assignAllBranches"
+                  (change)="toggleAssignAllBranches($any($event.target).checked)"
+                />
+                <span class="fw-semibold">All branches</span>
+                <small class="text-muted ms-1">(available everywhere)</small>
+              </label>
+              <div class="dt-branch-grid" [class.dt-branch-grid--dim]="form.assignAllBranches">
+                <label class="form-check" *ngFor="let b of branchList">
+                  <input
+                    type="checkbox"
+                    class="form-check-input"
+                    [checked]="isBranchSelected(b.id)"
+                    [disabled]="form.assignAllBranches"
+                    (change)="toggleBranch(b.id, $any($event.target).checked)"
+                  />
+                  {{ b.name }}
+                </label>
+                <small class="text-muted" *ngIf="!branchList.length">No branches found.</small>
+              </div>
+            </div>
+          </div>
+
+          <div class="dt-panel-section">
+            <div class="dt-panel-title">Page &amp; letterhead</div>
+            <div class="dt-field">
+              <label class="form-label fw-bold">Letterhead</label>
+              <small class="text-muted d-block mt-1">
+                You can remove the letterhead that is already inside the Word file, or replace it with your own image.
+              </small>
+              <label class="form-check mt-2 mb-1">
+                <input type="checkbox" class="form-check-input" [(ngModel)]="removeFooterLetterhead" />
+                Also remove footer letterhead
+              </label>
+              <div class="mt-1 d-flex flex-wrap gap-2 align-items-center">
+                <button type="button" class="btn btn-sm btn-outline-danger" (click)="changeDocumentLetterhead('remove')" [disabled]="letterheadBusy || !letterheadTargetReady">
+                  Remove letterhead
+                </button>
+                <label class="btn btn-sm btn-outline-primary mb-0">
+                  {{ letterheadBusy ? 'Updating…' : 'Upload / update letterhead' }}
+                  <input type="file" accept="image/png,image/jpeg,image/webp" hidden (change)="onTemplateLetterheadFile($event)" [disabled]="letterheadBusy || !letterheadTargetReady" />
+                </label>
+                <button type="button" class="btn btn-sm btn-outline-secondary" (click)="useCompanyLetterhead()" [disabled]="letterheadBusy || !letterheadTargetReady || !letterheadUrl">
+                  Use company letterhead
+                </button>
+                <button type="button" class="btn btn-sm btn-link px-0" (click)="changeDocumentLetterhead('restore')" [disabled]="letterheadBusy || !letterheadTargetReady">
+                  Restore original letterhead
+                </button>
+              </div>
+            </div>
+
+            <div class="dt-field">
+              <label class="form-label fw-bold">Show letterhead on</label>
+              <div class="d-flex flex-wrap gap-3">
+                <label class="form-check mb-0">
+                  <input type="radio" class="form-check-input" name="ffdLhPages" value="1" [(ngModel)]="form.letterheadPages" />
+                  First page only
+                </label>
+                <label class="form-check mb-0">
+                  <input type="radio" class="form-check-input" name="ffdLhPages" value="2" [(ngModel)]="form.letterheadPages" />
+                  First 2 pages
+                </label>
+                <label class="form-check mb-0">
+                  <input type="radio" class="form-check-input" name="ffdLhPages" value="all" [(ngModel)]="form.letterheadPages" />
+                  All pages
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <div class="dt-panel-section">
+            <div class="dt-panel-title">Bond / Service costs</div>
+            <small class="text-muted d-block mb-2">
+              Auto-calculated from the employee’s <b>monthly CTC</b> when you generate:
+            </small>
+            <ul class="small text-muted mb-0 ps-3">
+              <li><code>Fixed_Cost</code> = monthly CTC</li>
+              <li><code>Recruitment_Cost</code> = 60% of CTC</li>
+              <li><code>Training_Cost</code> = 40% of CTC</li>
+              <li><code>Salary_Per_Day</code> = CTC ÷ 30</li>
+              <li><code>Computer_Time_Per_Day</code> = 50% of salary/day</li>
+            </ul>
+          </div>
+
+        </aside>
+
+        <div class="dt-editor-main">
+          <div class="alert alert-info" *ngIf="isNewDraft && !draftPythonId">
+            Upload a Word file from the left panel to see the document here.
+          </div>
+          <div id="ffdEditorGenerate" class="mb-3" *ngIf="showGenerate">
+            <ng-container *ngTemplateOutlet="generateCard"></ng-container>
+          </div>
+          <iframe
+            *ngIf="editorUrl && !(isNewDraft && !draftPythonId)"
+            #ffdFrame
+            class="ffd-frame"
+            [src]="editorUrl"
+            title="Free formatting visual editor"
+          ></iframe>
+          <p class="small text-muted" *ngIf="!editorUrl && !(isNewDraft && !draftPythonId)">
+            Field mapper needs the formatting service. Start <code>python-service\START_FFD.bat</code> and click Retry on the list page.
+          </p>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<ng-template #generateCard>
+  <div class="card mb-3 ffd-generate-card" *ngIf="showGenerate">
+    <h5 class="card-header d-flex justify-content-between align-items-center">
+      <span>Generate for employee<span *ngIf="generateDocumentName"> — {{ generateDocumentName }}</span></span>
+      <button type="button" class="btn btn-sm btn-outline-secondary" (click)="showGenerate = false">Close</button>
+    </h5>
+    <div class="card-body">
+      <div class="row g-3">
+        <div class="col-md-6">
+          <div class="ffd-employee-tabs" role="tablist" aria-label="Employee status">
+            <button type="button" class="btn btn-sm" [class.btn-primary]="employeeTab === 'active'" [class.btn-outline-primary]="employeeTab !== 'active'" (click)="setEmployeeTab('active')">
+              Active employees ({{ employeeCount('active') }})
+            </button>
+            <button type="button" class="btn btn-sm" [class.btn-primary]="employeeTab === 'inactive'" [class.btn-outline-primary]="employeeTab !== 'inactive'" (click)="setEmployeeTab('inactive')">
+              Inactive employees ({{ employeeCount('inactive') }})
+            </button>
+          </div>
+          <label class="form-label">Employee</label>
+          <input
+            class="form-control form-control-sm"
+            [ngModel]="empSearch"
+            (ngModelChange)="onEmpType($event)"
+            placeholder="Type 2+ letters of name or emp code"
+            autocomplete="off"
+          />
+          <div class="ffd-emp-list" *ngIf="showEmpList">
+            <button
+              type="button"
+              class="ffd-emp-item"
+              *ngFor="let e of visibleEmps; trackBy: trackEmp"
+              (mousedown)="pickEmployee(e, $event)"
+            >
+              {{ e.label }}
+            </button>
+            <div class="text-muted small px-2 py-1" *ngIf="employeesLoading">Loading employees…</div>
+            <div class="text-muted small px-2 py-1" *ngIf="!employeesLoading && !visibleEmps.length">
+              No employee found
+            </div>
+          </div>
+          <div class="small text-success mt-1" *ngIf="genEmployeeId">Selected: {{ empSearch }}</div>
+        </div>
+      </div>
+      <div class="ffd-mapped-wrap mt-3" *ngIf="genEmployeeId && genFields.length">
+        <div class="small fw-semibold mb-2">Mapped values — available data is filled automatically; unavailable values stay blank</div>
+        <div class="ffd-mapped-grid">
+          <div class="ffd-mapped-item" *ngFor="let f of genFields; trackBy: trackField">
+            <label class="form-label mb-1">{{ f.label }}</label>
+            <input
+              class="form-control form-control-sm"
+              [(ngModel)]="f.value"
+              [name]="'mf_' + f.key"
+              placeholder=""
+            />
+            <div class="text-muted ffd-mapped-orig" *ngIf="f.original">Word: {{ f.original }}</div>
+          </div>
+        </div>
+      </div>
+      <div class="d-flex flex-wrap gap-2 mt-3">
+        <button type="button" class="btn btn-success btn-sm" [disabled]="generating || !genEmployeeId"
+          (click)="runGenerate()">
+          {{ generating ? 'Generating…' : 'Save & generate DOCX + PDF' }}
+        </button>
+        <button type="button" class="btn btn-outline-dark btn-sm" [disabled]="previewLoading || generating || !genEmployeeId"
+          (click)="previewGenerated()">
+          <i class="fa-solid fa-eye"></i> {{ previewLoading ? 'Opening…' : 'Preview' }}
+        </button>
+      </div>
+
+      <div class="ffd-run-preview mt-3" *ngIf="runPreviewUrl">
+        <div class="d-flex justify-content-between align-items-center mb-2">
+          <strong class="small">Preview{{ runPreviewName ? ' — ' + runPreviewName : '' }}</strong>
+          <span class="d-flex gap-2">
+            <button type="button" class="btn btn-sm btn-outline-dark" (click)="printOpenPreview('run')">
+              <i class="fa-solid fa-print"></i> Print
+            </button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" (click)="closeRunPreview()">Close preview</button>
+          </span>
+        </div>
+        <iframe *ngIf="runPreviewUrl" class="ffd-run-preview-frame" [src]="runPreviewUrl" title="Generated document preview"></iframe>
+      </div>
+
+      <h6 class="mt-4">History</h6>
+      <div class="table-responsive">
+        <table class="table table-bordered table-sm align-middle mb-0">
+          <thead>
+            <tr>
+              <th>Employee</th>
+              <th>Document</th>
+              <th>Status</th>
+              <th>Generated</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr *ngFor="let r of runs">
+              <td>{{ r.employeeName }}</td>
+              <td>{{ r.templateName || generateDocumentName }}</td>
+              <td>{{ r.status }}</td>
+              <td class="text-nowrap">{{ r.createdAt | date:'short' }}</td>
+              <td class="text-nowrap">
+                <div class="ffd-actions">
+                  <button type="button" class="btn btn-sm btn-outline-dark" (click)="previewRun(r)">Preview</button>
+                  <button type="button" class="btn btn-sm btn-outline-secondary" (click)="download(r, 'pdf')">PDF</button>
+                  <button type="button" class="btn btn-sm btn-outline-secondary" (click)="download(r, 'docx')">DOCX</button>
+                  <button type="button" class="btn btn-sm btn-outline-dark" (click)="printRun(r)">
+                    <i class="fa-solid fa-print"></i> Print
+                  </button>
+                  <button type="button" class="btn btn-sm btn-outline-danger" (click)="deleteRun(r)">Delete</button>
+                </div>
+              </td>
+            </tr>
+            <tr *ngIf="!runs.length"><td colspan="5" class="text-center text-muted">No generated files yet.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</ng-template>

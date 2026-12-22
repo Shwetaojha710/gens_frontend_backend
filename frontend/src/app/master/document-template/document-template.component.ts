@@ -4,6 +4,7 @@ import {
   ChangeDetectorRef,
   Component,
   ElementRef,
+  Input,
   OnDestroy,
   OnInit,
   ViewChild,
@@ -708,6 +709,9 @@ interface PageSeam {
   styleUrl: './document-template.component.css',
 })
 export class DocumentTemplateComponent implements OnInit, OnDestroy {
+  /** When true, only the Word-like document body (toolbar + A4) is shown — used by Free Formatting. */
+  @Input() embedded = false;
+
   @ViewChild('editorHost') editorHost?: ElementRef<HTMLDivElement>;
   /** Sticky slot above A4 page — Quill toolbar is moved here after init. */
   @ViewChild('quillToolbarHost') quillToolbarHost?: ElementRef<HTMLDivElement>;
@@ -890,9 +894,14 @@ export class DocumentTemplateComponent implements OnInit, OnDestroy {
   ngOnInit(): void {
     this.loadCatalog();
     this.loadAnnexureHeads();
-    this.loadList();
     this.loadLetterhead();
     this.loadBranches();
+    if (this.embedded) {
+      this.createFlag = true;
+      this.updateFlag = true;
+      return;
+    }
+    this.loadList();
   }
 
   loadBranches(): void {
@@ -6468,10 +6477,41 @@ ${paginatorScriptTag(paginateCfg)}
     });
   }
 
+  /** Latest editor HTML (call before saving a Free Formatting / HR template). */
+  getBodyHtml(): string {
+    this.pullBodyFromEditor();
+    return String(this.form.bodyHtml || '');
+  }
+
+  /** Restore previously saved HTML without re-importing the Word file. */
+  loadSavedHtml(html: string): void {
+    const body = String(html || '');
+    this.createFlag = true;
+    this.updateFlag = true;
+    this.importedLayout = /hr-imported-doc|page-break|data:image\/|text-align:|margin-top:|<table\b/i.test(body);
+    this.useRichEditor = false;
+    this.form.bodyHtml = body;
+    this.destroyEditor();
+    this.cdr.detectChanges();
+    setTimeout(() => {
+      this.initEditor(body);
+      this.applyEditorChromeDefaults();
+      this.scheduleAutoPageBreaks();
+    }, 0);
+  }
+
   async importDocumentFile(event: Event): Promise<void> {
     const input = event.target as HTMLInputElement;
     const file = input.files?.[0];
     if (!file) return;
+    try {
+      await this.importFromFile(file);
+    } finally {
+      input.value = '';
+    }
+  }
+
+  async importFromFile(file: File, opts?: { notify?: boolean }): Promise<void> {
 
     const name = file.name.toLowerCase();
     const isDocx = name.endsWith('.docx');
@@ -6481,12 +6521,10 @@ ${paginatorScriptTag(paginateCfg)}
 
     if (isLegacyDoc) {
       this.notyf.error('Old .doc format is not supported. Please Save As .docx in Word, then import.');
-      input.value = '';
       return;
     }
     if (!isDocx && !isHtml && !isTxt) {
       this.notyf.error('Supported formats: .docx, .html, .htm, .txt');
-      input.value = '';
       return;
     }
 
@@ -6597,11 +6635,13 @@ ${paginatorScriptTag(paginateCfg)}
               : hasEmbeddedLetterhead
                 ? ' — Word letterhead kept in document'
                 : ' — no letterhead (upload one & select “Use uploaded letterhead”)';
-            this.notyf.success(
-              isDocx
-                ? `Word template imported${lhNote}`
-                : 'Document imported into editor',
-            );
+            if (opts?.notify !== false) {
+              this.notyf.success(
+                isDocx
+                  ? `Word template imported${lhNote}`
+                  : 'Document imported into editor',
+              );
+            }
           }
         }, 150);
       }, 0);
@@ -6610,7 +6650,6 @@ ${paginatorScriptTag(paginateCfg)}
       this.notyf.error(err?.message || 'Failed to import document');
     } finally {
       this.importingDoc = false;
-      input.value = '';
     }
   }
 

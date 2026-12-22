@@ -211,7 +211,7 @@ function buildBondCostVars(monthlyCtc) {
   const recruitment = Math.round(ctc * 0.6);
   const training = Math.round(ctc * 0.4);
   const salaryPerDay = ctc ? Math.round(ctc / calendarDays) : 0;
-  const computerPerDay = salaryPerDay ? Math.round(salaryPerDay / 2) : 0;
+  const computerPerDay = salaryPerDay ? Math.floor(salaryPerDay / 2) : 0;
   return {
     calendar_days_month: String(calendarDays),
     working_days_month: String(workingDays),
@@ -2139,3 +2139,4 @@ exports.deleteGeneratedDocuments = async (req, res) => {
 };
 
 exports.buildVariableMap = buildVariableMap;
+exports.fillTemplate = fillTemplate;

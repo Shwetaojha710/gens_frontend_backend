@@ -89,7 +89,7 @@
                 class="form-control"
                 [(ngModel)]="obj['percentage']"
                 name="percentage"
-                min="0"
+                min="-100"
                 step="0.01"
                 placeholder="e.g. 10"
               />
@@ -182,15 +182,15 @@
             </div>
           </div>
 
+          <!--
           <div class="alert alert-info mt-3 mb-0" role="alert">
             Formula:
-            <strong>(Previous Salary × Percentage%) × Number of Months</strong>
+            <strong>Appraisal ke salary heads par percentage lagakar naya amount, phir (After Hike − Previous Salary) × Number of Months</strong>
             <div class="small text-muted mt-1">
-              Previous Salary = salary before appraisal / hike
+              Previous Salary = salary before appraisal / hike. Har salary head ka amount appraisal ki tarah whole rupee mein round hota hai.
             </div>
-            <br />
-            <!-- Example: Salary ₹44,000 + 10% appraisal → ₹4,400/month × 4 months = <strong>₹17,600</strong> -->
           </div>
+          -->
         </div>
       </div>
     </div>
@@ -258,26 +258,26 @@
                   <td>{{ i + 1 }}</td>
                   <td>{{ row.employeeName }}</td>
                   <td>{{ row.empCode }}</td>
-                  <td class="text-end">₹{{ (row.previousSalary ?? row.monthlySalary) | number: '1.0-2' }}</td>
+                  <td class="text-end">₹{{ (row.previousSalary ?? row.monthlySalary) | number: '1.2-2' }}</td>
                   <td>
                     <input
                       type="number"
                       class="form-control form-control-sm"
                       [(ngModel)]="row.percentage"
                       (ngModelChange)="onRowPercentageChange(row)"
-                      min="0"
+                      min="-100"
                       step="0.01"
                       [name]="'pct_' + row.employeeId"
                       placeholder="%"
                     />
                   </td>
-                  <td class="text-end">₹{{ row.monthlyIncrement | number: '1.0-2' }}</td>
+                  <td class="text-end">₹{{ row.monthlyIncrement | number: '1.2-2' }}</td>
                   <td class="text-end">
-                    <strong>₹{{ row.revisedAfterHike | number: '1.0-2' }}</strong>
+                    <strong>₹{{ row.revisedAfterHike | number: '1.2-2' }}</strong>
                   </td>
                   <td class="text-end">{{ row.monthCount }}</td>
                   <td class="text-end">
-                    <strong>₹{{ row.totalArrear | number: '1.0-2' }}</strong>
+                    <strong>₹{{ row.totalArrear | number: '1.2-2' }}</strong>
                   </td>
                   <td>
                     <button
@@ -455,7 +455,7 @@
                   <td>{{ row.effectiveLabel }} – {{ row.implementationLabel }}</td>
                   <td>{{ row.payoutLabel }}</td>
                   <td class="text-end">{{ row.percentage != null ? row.percentage + '%' : '-' }}</td>
-                  <td class="text-end">₹{{ row.totalArrear | number: '1.0-2' }}</td>
+                  <td class="text-end">₹{{ row.totalArrear | number: '1.2-2' }}</td>
                   <td>
                     <span class="badge" [ngClass]="getStatusClass(row.status)">{{
                       row.status | titlecase
@@ -535,7 +535,7 @@
         <div class="row mb-3">
           <div class="col-md-2">
             <small class="text-muted">Previous Salary</small>
-            <div>₹{{ (previewRow.previousSalary ?? previewRow.monthlySalary) | number: '1.0-2' }}</div>
+            <div>₹{{ (previewRow.previousSalary ?? previewRow.monthlySalary) | number: '1.2-2' }}</div>
           </div>
           <div class="col-md-2">
             <small class="text-muted">Percentage</small>
@@ -543,15 +543,15 @@
           </div>
           <div class="col-md-2">
             <small class="text-muted">Hike / Month</small>
-            <div>₹{{ previewRow.monthlyIncrement | number: '1.0-2' }}</div>
+            <div>₹{{ previewRow.monthlyIncrement | number: '1.2-2' }}</div>
           </div>
           <div class="col-md-3">
             <small class="text-muted">After Hike</small>
-            <div><strong>₹{{ previewRow.revisedAfterHike | number: '1.0-2' }}</strong></div>
+            <div><strong>₹{{ previewRow.revisedAfterHike | number: '1.2-2' }}</strong></div>
           </div>
           <div class="col-md-3">
             <small class="text-muted">Total Arrear</small>
-            <div><strong>₹{{ previewRow.totalArrear | number: '1.0-2' }}</strong></div>
+            <div><strong>₹{{ previewRow.totalArrear | number: '1.2-2' }}</strong></div>
           </div>
         </div>
         <div class="small text-muted mb-2" *ngIf="previewRow.formula">{{ previewRow.formula }}</div>
@@ -569,16 +569,16 @@
             <tbody>
               <tr *ngFor="let m of previewRow.months">
                 <td>{{ m.monthLabel }}</td>
-                <td class="text-end">₹{{ m.actualPaid | number: '1.0-2' }}</td>
-                <td class="text-end">₹{{ m.monthlyIncrement || m.arrearAmount | number: '1.0-2' }}</td>
-                <td class="text-end">₹{{ m.revisedSalary | number: '1.0-2' }}</td>
-                <td class="text-end">₹{{ m.arrearAmount | number: '1.0-2' }}</td>
+                <td class="text-end">₹{{ m.actualPaid | number: '1.2-2' }}</td>
+                <td class="text-end">₹{{ m.monthlyIncrement || m.arrearAmount | number: '1.2-2' }}</td>
+                <td class="text-end">₹{{ m.revisedSalary | number: '1.2-2' }}</td>
+                <td class="text-end">₹{{ m.arrearAmount | number: '1.2-2' }}</td>
               </tr>
             </tbody>
             <tfoot>
               <tr>
                 <th colspan="4" class="text-end">Total Arrear</th>
-                <th class="text-end">₹{{ previewRow.totalArrear | number: '1.0-2' }}</th>
+                <th class="text-end">₹{{ previewRow.totalArrear | number: '1.2-2' }}</th>
               </tr>
             </tfoot>
           </table>
@@ -633,7 +633,7 @@
           </div>
           <div class="col-md-2">
             <small class="text-muted">Total Arrear</small>
-            <div><strong>₹{{ selectedDetail.totalArrear | number: '1.0-2' }}</strong></div>
+            <div><strong>₹{{ selectedDetail.totalArrear | number: '1.2-2' }}</strong></div>
           </div>
         </div>
 
@@ -650,9 +650,9 @@
             <tbody>
               <tr *ngFor="let m of selectedDetail.details">
                 <td>{{ m.monthLabel }}</td>
-                <td class="text-end">₹{{ m.actualPaid | number: '1.0-2' }}</td>
-                <td class="text-end">₹{{ m.difference | number: '1.0-2' }}</td>
-                <td class="text-end">₹{{ m.arrearAmount | number: '1.0-2' }}</td>
+                <td class="text-end">₹{{ m.actualPaid | number: '1.2-2' }}</td>
+                <td class="text-end">₹{{ m.difference | number: '1.2-2' }}</td>
+                <td class="text-end">₹{{ m.arrearAmount | number: '1.2-2' }}</td>
               </tr>
             </tbody>
           </table>

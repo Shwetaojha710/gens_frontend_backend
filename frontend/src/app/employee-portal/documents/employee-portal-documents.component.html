@@ -83,6 +83,69 @@
     </div>
   </div>
 
+  <!-- Approved documents, including Free Formatting Document -->
+  <div *ngIf="!loading && active" class="mt-4">
+    <h6 class="fw-semibold mb-2"><i class="ri ri-checkbox-circle-line me-1 text-primary"></i>Approved Documents</h6>
+    <p class="text-muted small mb-3">Letters and documents approved by HR/Admin for you.</p>
+
+    <div *ngIf="approvedLoading" class="text-center py-3">
+      <div class="spinner-border spinner-border-sm text-primary"></div>
+    </div>
+
+    <div *ngIf="!approvedLoading && !approvedDocuments.length" class="text-muted small mb-3">
+      No approved documents available yet.
+    </div>
+
+    <div *ngIf="!approvedLoading && approvedDocuments.length">
+      <div *ngFor="let group of approvedGroups" class="mb-3">
+        <div class="fw-semibold small mb-2">{{ group.name }}</div>
+        <div class="row g-3">
+          <div *ngFor="let item of group.items" class="col-12 col-sm-6 col-md-4">
+            <div class="epd-card epd-card--appointment">
+              <div class="epd-card__icon-wrap">
+                <i class="ri ri-file-text-line"></i>
+              </div>
+              <div class="epd-card__body">
+                <div class="epd-card__label">{{ item.documentName }}</div>
+                <div class="epd-card__date" *ngIf="item.approvedAt">
+                  Approved: {{ item.approvedAt | date: 'dd MMM yyyy' }}
+                </div>
+                <div class="epd-badge epd-badge--ready mb-2">
+                  <i class="ri ri-check-line me-1"></i>Approved
+                </div>
+                <div class="d-flex gap-2 flex-wrap">
+                  <button class="epd-action-btn epd-action-btn--print"
+                    [disabled]="approvedBusy === item.source + '_' + item.sourceId + '_view'"
+                    (click)="viewApproved(item)">
+                    <i class="ri ri-eye-line me-1"></i>View
+                  </button>
+                  <button class="epd-action-btn epd-action-btn--download"
+                    [disabled]="approvedBusy === item.source + '_' + item.sourceId + '_dl'"
+                    (click)="downloadApproved(item)">
+                    <i class="ri ri-download-line me-1"></i>Download
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div *ngIf="approvedPreviewOpen" class="epd-approved-modal" (click)="closeApprovedPreview()">
+    <div class="epd-approved-modal__dialog" (click)="$event.stopPropagation()">
+      <div class="d-flex justify-content-between align-items-center p-3 border-bottom">
+        <h6 class="mb-0">{{ approvedPreviewTitle }}</h6>
+        <button type="button" class="btn-close" aria-label="Close" (click)="closeApprovedPreview()"></button>
+      </div>
+      <iframe *ngIf="approvedPreviewUrl && approvedPreviewKind === 'pdf'" [src]="approvedPreviewUrl"
+        title="Approved document" style="width:100%;height:75vh;border:0;background:#fff;"></iframe>
+      <iframe *ngIf="approvedPreviewUrl && approvedPreviewKind === 'html'" [src]="approvedPreviewUrl" sandbox="allow-same-origin allow-modals"
+        title="Approved document" style="width:100%;height:75vh;border:0;background:#fff;"></iframe>
+    </div>
+  </div>
+
   <!-- Company insurance policy (Master — all employees) -->
   <div *ngIf="!loading && active" class="mt-4">
     <h6 class="fw-semibold mb-2"><i class="ri ri-file-shield-2-line me-1 text-primary"></i>Company Insurance Policy</h6>
