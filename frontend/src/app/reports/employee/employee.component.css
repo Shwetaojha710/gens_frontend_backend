@@ -1,0 +1,15 @@
+.report-edit-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.35);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1080;
+  padding: 16px;
+}
+
+.report-edit-modal {
+  width: 100%;
+  max-width: 420px;
+}

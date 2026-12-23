@@ -440,6 +440,7 @@ exports.createEmp = async (req, res) => {
     designationId,
     departmentId,
     joiningDate,
+    education,
     reportingPersonId,
     shift_id,
     guarantorName,
@@ -690,6 +691,7 @@ exports.createEmp = async (req, res) => {
       nationality,
       pinCode,
       joiningDate: joiningDate || "01/01/1970",
+      education: education ? String(education).trim().slice(0, 255) : null,
       empCode,
       departmentId,
       designationId,
@@ -1061,6 +1063,7 @@ exports.updateEmp = async (req, res) => {
     status,
     reportingPersonId,
     joiningDate,
+    education,
     empCode,
     role,
     guarantorName,
@@ -1287,6 +1290,9 @@ exports.updateEmp = async (req, res) => {
     if (reportingPersonId !== undefined)
       updateData.reportingPersonId = reportingPersonId;
     if (joiningDate !== undefined) updateData.joiningDate = joiningDate;
+    if (education !== undefined) {
+      updateData.education = education ? String(education).trim().slice(0, 255) : null;
+    }
     if (guarantorName != undefined) updateData.guarantorName = guarantorName;
     if (guarantorAge != undefined) updateData.guarantorAge = guarantorAge;
     if (guarantorRelation != undefined) updateData.guarantorRelation = guarantorRelation;

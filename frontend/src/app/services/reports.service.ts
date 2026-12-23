@@ -15,6 +15,10 @@ export class ReportsService {
     return this.http.post(`${this.baseUrl}employee-report`, { status });
   }
 
+  updateEmployeeReportField(data: { employeeId: string; field: string; value: any }): Observable<any> {
+    return this.http.post(`${this.baseUrl}employee-report-field`, data);
+  }
+
   getPayrollReport(month: number, year: number): Observable<any> {
     return this.http.post(`${this.baseUrl}payroll-report`, { month, year });
   }

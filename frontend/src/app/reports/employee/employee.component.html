@@ -120,7 +120,16 @@
                       <span *ngIf="col.key === 'status'; else textCell" class="badge rounded-pill" [ngClass]="getStatusBadge(member.status)">
                         {{ member.status }}
                       </span>
-                      <ng-template #textCell>{{ member[col.key] }}</ng-template>
+                      <ng-template #textCell>
+                        <span class="d-inline-flex align-items-center gap-2">
+                          <span>{{ member[col.key] }}</span>
+                          <button *ngIf="canEditMissing(member, col.key)" type="button"
+                            class="btn btn-xs btn-outline-primary py-0 px-1"
+                            (click)="openMissingEdit(member, col, $event)">
+                            Edit
+                          </button>
+                        </span>
+                      </ng-template>
                     </ng-template>
                   </td>
                 </tr>
@@ -162,6 +171,29 @@
             </div>
           </div>
         </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="report-edit-backdrop" *ngIf="editOpen" (click)="closeMissingEdit()">
+  <div class="report-edit-modal card" (click)="$event.stopPropagation()">
+    <div class="card-body">
+      <h6 class="mb-1">Edit {{ editLabel }}</h6>
+      <p class="text-muted mb-3">{{ editEmployee?.name }}</p>
+
+      <select *ngIf="editInputType === 'select'" class="form-select" [(ngModel)]="editValue">
+        <option value="">Select {{ editLabel }}</option>
+        <option *ngFor="let option of editOptions" [value]="option.value">{{ option.label }}</option>
+      </select>
+      <input *ngIf="editInputType !== 'select'" class="form-control" [type]="editInputType"
+        [(ngModel)]="editValue" [placeholder]="'Enter ' + editLabel" />
+
+      <div class="d-flex justify-content-end gap-2 mt-3">
+        <button type="button" class="btn btn-sm btn-outline-secondary" (click)="closeMissingEdit()" [disabled]="editSaving">Cancel</button>
+        <button type="button" class="btn btn-sm btn-primary" (click)="saveMissingEdit()" [disabled]="editSaving">
+          {{ editSaving ? 'Saving...' : 'Save' }}
+        </button>
       </div>
     </div>
   </div>

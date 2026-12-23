@@ -5,6 +5,10 @@ const Designation = require("../../models/designation");
 const Branch = require("../../models/branch");
 const EmploymentType = require("../../models/employmentType");
 const Country = require("../../models/country");
+const Document = require("../../models/documents");
+const DocumentType = require("../../models/documentType");
+const Shift = require("../../models/shift");
+const { writeAudit, toPlain } = require("../../helper/auditLog");
 const bill = require("../../models/bill");
 const bill_info = require("../../models/bill_info");
 const Basic = require("../../models/basic");
@@ -21,6 +25,7 @@ const ROLE_LABELS = {
   employee: "Employee",
   director: "Director",
   hr: "HR",
+  project_manager: "Project Manager",
 };
 
 const displayOrNA = (v) =>
@@ -39,6 +44,12 @@ const formatWeekOffDays = (days) => {
   }
   return "N/A";
 };
+
+const EDUCATION_TYPE_PATTERN =
+  /educat|graduat|mark\s*sheet|degree|qualif|diploma|intermediate|secondary|high\s*school|\b10th\b|\b12th\b|\bb\.?\s*tech\b|\bmba\b|\bbca\b|\bmca\b/i;
+
+const isEducationDocumentType = (typeName) =>
+  EDUCATION_TYPE_PATTERN.test(String(typeName || ""));
 
 const DEPARTMENT_COLORS = [
   "#154D71",
@@ -321,7 +332,7 @@ exports.getEmployeeReport = async (req, res) => {
       employeeWhere.status = status;
     }
 
-    const [departments, employees, designations, branches, empTypes, countries] =
+    const [departments, employees, designations, branches, empTypes, countries, documentTypes] =
       await Promise.all([
         Department.findAll({
           where: { tenantId, branchId, status: "active" },
@@ -342,6 +353,7 @@ exports.getEmployeeReport = async (req, res) => {
             "gender",
             "status",
             "joiningDate",
+            "education",
             "dateOfBirth",
             "age",
             "adhaarNo",
@@ -395,6 +407,11 @@ exports.getEmployeeReport = async (req, res) => {
           attributes: ["id", "name"],
           raw: true,
         }),
+        DocumentType.findAll({
+          where: { tenantId },
+          attributes: ["id", "type"],
+          raw: true,
+        }),
       ]);
 
     const designationMap = Object.fromEntries(
@@ -414,6 +431,34 @@ exports.getEmployeeReport = async (req, res) => {
         `${e.firstName || ""} ${e.lastName || ""}`.trim(),
       ]),
     );
+
+    const educationTypeMap = Object.fromEntries(
+      (documentTypes || [])
+        .filter((item) => isEducationDocumentType(item.type))
+        .map((item) => [String(item.id), item.type]),
+    );
+    const educationTypeIds = Object.keys(educationTypeMap);
+    const educationByEmployee = {};
+    if (employees.length && educationTypeIds.length) {
+      const educationDocs = await Document.findAll({
+        where: {
+          tenantId,
+          employeeId: { [Op.in]: employees.map((e) => e.id) },
+          type: { [Op.in]: educationTypeIds },
+          status: "active",
+        },
+        attributes: ["employeeId", "type"],
+        raw: true,
+      });
+      educationDocs.forEach((doc) => {
+        const label = educationTypeMap[String(doc.type)];
+        if (!label) return;
+        if (!educationByEmployee[doc.employeeId]) educationByEmployee[doc.employeeId] = [];
+        if (!educationByEmployee[doc.employeeId].includes(label)) {
+          educationByEmployee[doc.employeeId].push(label);
+        }
+      });
+    }
 
     // Reporting persons may be outside the filtered status set — fetch missing names
     const missingManagerIds = [
@@ -495,6 +540,7 @@ exports.getEmployeeReport = async (req, res) => {
         branch: resolveBranches(employee),
         shift: displayOrNA(employee.shift_id),
         weekOffDays: formatWeekOffDays(employee.week_off_days),
+        departmentId: employee.departmentId || null,
         department: departmentMap[employee.departmentId] || "Unassigned",
         designation: designationMap[employee.designationId] || "N/A",
         employmentType: empTypeMap[employee.empType] || "N/A",
@@ -513,6 +559,11 @@ exports.getEmployeeReport = async (req, res) => {
         city: displayOrNA(employee.city),
         permanentAddress: displayOrNA(employee.permanentAddress),
         currentAddress: displayOrNA(employee.currentAddress),
+        education: displayOrNA(employee.education) !== "N/A"
+          ? displayOrNA(employee.education)
+          : educationByEmployee[employee.id]?.length
+            ? educationByEmployee[employee.id].join(", ")
+            : "N/A",
         status: employee.status || "N/A",
         profileImage: employee.profileImage
           ? `${process.env.IMG_BASE_URL}/${employee.profileImage}`
@@ -529,6 +580,313 @@ exports.getEmployeeReport = async (req, res) => {
     );
   } catch (error) {
     return Helper.response(false, error?.message, {}, res, 500);
+  }
+};
+
+const REPORT_EDIT_FIELDS = new Set([
+  "empCode",
+  "firstName",
+  "lastName",
+  "mobile",
+  "alternateMobile",
+  "gender",
+  "email",
+  "adhaarNo",
+  "panNo",
+  "bloodGroup",
+  "martialStatus",
+  "joiningDate",
+  "education",
+  "fatherName",
+  "motherName",
+  "guarantorName",
+  "guarantorAge",
+  "guarantorRelation",
+  "guarantorAddress",
+  "nationality",
+  "dateOfBirth",
+  "age",
+  "shift",
+  "department",
+  "designation",
+  "employmentType",
+  "hourlyRate",
+  "role",
+  "reportingPerson",
+  "country",
+  "pinCode",
+  "state",
+  "city",
+  "permanentAddress",
+  "currentAddress",
+]);
+
+const REPORT_ROLE_VALUES = new Set([
+  "director",
+  "manager",
+  "project_manager",
+  "teamLeader",
+  "employee",
+  "hr",
+]);
+
+const blankValue = (value) => value == null || String(value).trim() === "";
+
+const educationDocumentNames = async (tenantId, employeeId) => {
+  const documentTypes = await DocumentType.findAll({
+    where: { tenantId },
+    attributes: ["id", "type"],
+    raw: true,
+  });
+  const educationTypeIds = documentTypes
+    .filter((item) => isEducationDocumentType(item.type))
+    .map((item) => item.id);
+  if (!educationTypeIds.length) return [];
+  const docs = await Document.findAll({
+    where: {
+      tenantId,
+      employeeId,
+      type: { [Op.in]: educationTypeIds },
+      status: "active",
+    },
+    attributes: ["type"],
+    raw: true,
+  });
+  return docs.length ? docs : [];
+};
+
+const reportFieldIsMissing = async (field, employee, tenantId) => {
+  if (field === "education") {
+    if (!blankValue(employee.education)) return false;
+    const docs = await educationDocumentNames(tenantId, employee.id);
+    return docs.length === 0;
+  }
+  if (field === "department") return blankValue(employee.departmentId);
+  if (field === "designation") return blankValue(employee.designationId);
+  if (field === "employmentType") return blankValue(employee.empType);
+  if (field === "reportingPerson") return blankValue(employee.reportingPersonId);
+  if (field === "shift") return blankValue(employee.shift_id);
+  if (field === "age") {
+    if (!blankValue(employee.age)) return false;
+    if (!employee.dateOfBirth) return true;
+    const years = moment().diff(moment(employee.dateOfBirth), "years");
+    return !(years > 0 && years < 120);
+  }
+  const storedKey = {
+    hourlyRate: "hourlyRate",
+  }[field] || field;
+  return blankValue(employee[storedKey]);
+};
+
+const parseReportDate = (value) => {
+  const text = String(value || "").trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return null;
+  const parsed = moment(text, "YYYY-MM-DD", true);
+  return parsed.isValid() ? text : null;
+};
+
+exports.updateEmployeeReportField = async (req, res) => {
+  try {
+    const context = getRequestContext(req);
+    if (context.error) {
+      return Helper.response(false, context.error, {}, res, context.statusCode);
+    }
+
+    const { tenantId, branchId } = context;
+    const employeeId = req.body?.employeeId;
+    const field = String(req.body?.field || "").trim();
+    const rawValue = req.body?.value;
+
+    if (!employeeId) {
+      return Helper.response(false, "Employee ID is required", {}, res, 400);
+    }
+    if (!REPORT_EDIT_FIELDS.has(field)) {
+      return Helper.response(false, "This field cannot be edited from the report", {}, res, 400);
+    }
+
+    const employee = await empPersonal.findOne({
+      where: { id: employeeId, tenantId, branchId },
+    });
+    if (!employee) {
+      return Helper.response(false, "Employee not found", {}, res, 404);
+    }
+
+    const missing = await reportFieldIsMissing(field, employee, tenantId);
+    if (!missing) {
+      return Helper.response(false, "This detail is already filled", {}, res, 400);
+    }
+
+    const value = typeof rawValue === "string" ? rawValue.trim() : rawValue;
+    if (value == null || value === "") {
+      return Helper.response(false, "Please enter a value", {}, res, 400);
+    }
+
+    const updateData = { updatedBy: req.users?.id || null };
+
+    if (field === "firstName" || field === "lastName" || field === "fatherName" || field === "motherName"
+      || field === "guarantorName" || field === "guarantorRelation" || field === "guarantorAddress"
+      || field === "nationality" || field === "state" || field === "city"
+      || field === "permanentAddress" || field === "currentAddress" || field === "education") {
+      const text = String(value).trim();
+      if (!text) return Helper.response(false, "Please enter a value", {}, res, 400);
+      if (field === "education" && text.length > 255) {
+        return Helper.response(false, "Education must be 255 characters or less", {}, res, 400);
+      }
+      updateData[field] = text;
+    } else if (field === "empCode") {
+      const empCode = String(value).trim();
+      const taken = await empPersonal.findOne({
+        where: { tenantId, empCode, id: { [Op.ne]: employee.id } },
+      });
+      if (taken) return Helper.response(false, "Employee Code Already Exists", {}, res, 400);
+      updateData.empCode = empCode;
+    } else if (field === "mobile" || field === "alternateMobile") {
+      const mobile = String(value).replace(/\D/g, "");
+      if (!Helper.isValidMobile(mobile)) {
+        return Helper.response(false, "Please enter a valid 10 digit mobile number", {}, res, 400);
+      }
+      updateData[field] = mobile;
+    } else if (field === "email") {
+      const email = String(value).trim();
+      if (!Helper.isValidEmail(email)) {
+        return Helper.response(false, "Please enter a valid email address", {}, res, 400);
+      }
+      const taken = await empPersonal.findOne({
+        where: { email, id: { [Op.ne]: employee.id } },
+      });
+      if (taken) return Helper.response(false, "Email Already Exists", {}, res, 400);
+      updateData.email = email;
+    } else if (field === "adhaarNo") {
+      const adhaarNo = String(value).replace(/\s|-/g, "");
+      if (!Helper.isValidAadhaar(adhaarNo)) {
+        return Helper.response(false, "Please enter a valid 12 digit Aadhaar number", {}, res, 400);
+      }
+      updateData.adhaarNo = adhaarNo;
+    } else if (field === "panNo") {
+      const panNo = String(value).trim().toUpperCase();
+      if (!Helper.isValidPAN(panNo)) {
+        return Helper.response(false, "Please enter a valid PAN (e.g., ABCDE1234F)", {}, res, 400);
+      }
+      updateData.panNo = panNo;
+    } else if (field === "gender" || field === "martialStatus" || field === "bloodGroup") {
+      const allowed = empPersonal.rawAttributes[field].values || [];
+      if (!allowed.includes(value)) {
+        return Helper.response(false, `Invalid ${field}`, {}, res, 400);
+      }
+      updateData[field] = value;
+    } else if (field === "joiningDate" || field === "dateOfBirth") {
+      const dateValue = parseReportDate(value);
+      if (!dateValue) {
+        return Helper.response(false, "Please select a valid date", {}, res, 400);
+      }
+      if (field === "dateOfBirth") {
+        const years = moment().diff(moment(dateValue), "years");
+        if (years < 18) {
+          return Helper.response(false, "Age must be 18 or above", {}, res, 400);
+        }
+        updateData.dateOfBirth = dateValue;
+        updateData.age = years;
+      } else {
+        updateData.joiningDate = dateValue;
+      }
+    } else if (field === "age" || field === "guarantorAge") {
+      const age = Number(value);
+      if (!Number.isInteger(age) || age <= 0) {
+        return Helper.response(false, "Please enter a valid age", {}, res, 400);
+      }
+      if (field === "age" && age < 18) {
+        return Helper.response(false, "Age must be 18 or above", {}, res, 400);
+      }
+      updateData[field] = age;
+    } else if (field === "hourlyRate") {
+      const hourlyRate = Number(value);
+      if (!Number.isFinite(hourlyRate) || hourlyRate < 0) {
+        return Helper.response(false, "Please enter a valid hourly rate", {}, res, 400);
+      }
+      updateData.hourlyRate = hourlyRate;
+    } else if (field === "pinCode") {
+      const pinCode = String(value).replace(/\D/g, "");
+      if (!/^\d{6}$/.test(pinCode)) {
+        return Helper.response(false, "Please enter a valid 6 digit PIN code", {}, res, 400);
+      }
+      updateData.pinCode = pinCode;
+    } else if (field === "role") {
+      if (!REPORT_ROLE_VALUES.has(value)) {
+        return Helper.response(false, "Please select a valid role", {}, res, 400);
+      }
+      updateData.role = value;
+    } else if (field === "country") {
+      const country = await Country.findOne({ where: { id: value } });
+      if (!country) return Helper.response(false, "Please select a valid country", {}, res, 400);
+      updateData.country = String(country.id);
+    } else if (field === "shift") {
+      const shift = await Shift.findOne({ where: { tenantId, branchId, shift: value } });
+      if (!shift) return Helper.response(false, "Please select a valid shift", {}, res, 400);
+      updateData.shift_id = value;
+    } else if (field === "department") {
+      const department = await Department.findOne({
+        where: { id: value, tenantId, branchId },
+      });
+      if (!department) return Helper.response(false, "Please select a valid department", {}, res, 400);
+      updateData.departmentId = department.id;
+      if (employee.designationId) {
+        const designation = await Designation.findOne({
+          where: { id: employee.designationId, tenantId, branchId },
+        });
+        if (!designation || String(designation.department) !== String(department.id)) {
+          updateData.designationId = null;
+        }
+      }
+    } else if (field === "designation") {
+      if (blankValue(employee.departmentId)) {
+        return Helper.response(false, "Please set department first", {}, res, 400);
+      }
+      const designation = await Designation.findOne({
+        where: {
+          id: value,
+          tenantId,
+          branchId,
+          department: employee.departmentId,
+          status: "active",
+        },
+      });
+      if (!designation) return Helper.response(false, "Please select a valid designation", {}, res, 400);
+      updateData.designationId = designation.id;
+    } else if (field === "employmentType") {
+      const empType = await EmploymentType.findOne({
+        where: { id: value, tenantId, branchId },
+      });
+      if (!empType) return Helper.response(false, "Please select a valid employment type", {}, res, 400);
+      updateData.empType = empType.id;
+    } else if (field === "reportingPerson") {
+      if (String(value) === String(employee.id)) {
+        return Helper.response(false, "Employee cannot report to themselves", {}, res, 400);
+      }
+      const manager = await empPersonal.findOne({
+        where: { id: value, tenantId, branchId, status: "active" },
+      });
+      if (!manager) return Helper.response(false, "Please select a valid reporting person", {}, res, 400);
+      updateData.reportingPersonId = manager.id;
+    } else {
+      return Helper.response(false, "This field cannot be edited from the report", {}, res, 400);
+    }
+
+    const oldEmp = toPlain(employee);
+    await employee.update(updateData);
+    await writeAudit({
+      req,
+      actionType: "EMP_UPDATE",
+      referenceId: employee.id,
+      employeeId: employee.id,
+      oldValue: oldEmp,
+      newValue: toPlain(employee),
+      remarks: `Employee report field updated: ${field}`,
+    });
+
+    return Helper.response(true, "Employee detail updated", { id: employee.id, field }, res, 200);
+  } catch (error) {
+    console.error("Employee report field update error:", error);
+    return Helper.response(false, error?.message || "Unable to update employee detail", {}, res, 500);
   }
 };
 

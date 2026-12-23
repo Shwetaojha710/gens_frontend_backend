@@ -139,6 +139,10 @@ const empPersonal = sequelize.define(
       type: DataTypes.DATEONLY,
       allowNull: true,
     },
+    education: {
+      type: DataTypes.STRING,
+      allowNull: true,
+    },
     exitDate: {
       type: DataTypes.DATEONLY,
       allowNull: true,
@@ -281,6 +285,13 @@ const empPersonal = sequelize.define(
         defaultValue: null,
       });
       console.log("empPersonal.week_off_days column added");
+    }
+    if (!desc.education) {
+      await qi.addColumn("empPersonals", "education", {
+        type: DataTypes.STRING,
+        allowNull: true,
+      });
+      console.log("empPersonal.education column added");
     }
   } catch (error) {
     console.error(

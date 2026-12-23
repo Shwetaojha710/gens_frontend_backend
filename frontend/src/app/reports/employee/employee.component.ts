@@ -8,6 +8,8 @@ import * as FileSaver from 'file-saver';
 import * as pdfMake from 'pdfmake/build/pdfmake';
 import * as pdfFonts from 'pdfmake/build/vfs_fonts';
 import { ReportsService } from '../../services/reports.service';
+import { MasterService } from '../../services/master.service';
+import { EmployeeService } from '../../services/employee.service';
 
 const pdfMakeX: any = pdfMake;
 pdfMakeX.vfs = (pdfFonts as any).vfs;
@@ -16,6 +18,26 @@ interface ColumnDef {
   key: string;
   label: string;
 }
+
+interface EditOption {
+  value: string;
+  label: string;
+}
+
+const NON_EDITABLE_FIELDS = new Set(['name', 'status', 'branch', 'weekOffDays', 'isContractual']);
+
+const SELECT_FIELDS = new Set([
+  'gender',
+  'bloodGroup',
+  'martialStatus',
+  'shift',
+  'department',
+  'designation',
+  'employmentType',
+  'role',
+  'reportingPerson',
+  'country',
+]);
 
 @Component({
   selector: 'app-employee',
@@ -44,6 +66,7 @@ export class EmployeeComponent {
     { key: 'bloodGroup', label: 'Blood Group' },
     { key: 'martialStatus', label: 'Marital Status' },
     { key: 'joiningDate', label: 'Joining Date' },
+    { key: 'education', label: 'Education' },
     { key: 'fatherName', label: 'Father Name' },
     { key: 'motherName', label: 'Mother Name' },
     { key: 'guarantorName', label: 'Guarantor Name' },
@@ -96,11 +119,173 @@ export class EmployeeComponent {
   itemsPerPage = 10;
   totalPages = 0;
 
+  editOpen = false;
+  editSaving = false;
+  editEmployee: any = null;
+  editField = '';
+  editLabel = '';
+  editValue: any = '';
+  editOptions: EditOption[] = [];
+  editInputType: 'text' | 'date' | 'number' | 'select' = 'text';
+
+  private readonly genderOptions: EditOption[] = [
+    { value: 'Male', label: 'Male' },
+    { value: 'Female', label: 'Female' },
+    { value: 'Other', label: 'Other' },
+  ];
+  private readonly maritalOptions: EditOption[] = [
+    { value: 'Single', label: 'Single' },
+    { value: 'Married', label: 'Married' },
+    { value: 'Divorced', label: 'Divorced' },
+    { value: 'Separated', label: 'Separated' },
+    { value: 'Widowed', label: 'Widowed' },
+  ];
+  private readonly bloodOptions: EditOption[] = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-']
+    .map((value) => ({ value, label: value }));
+  private readonly roleOptions: EditOption[] = [
+    { value: 'director', label: 'Director' },
+    { value: 'manager', label: 'Manager' },
+    { value: 'project_manager', label: 'Project Manager' },
+    { value: 'teamLeader', label: 'Team Leader' },
+    { value: 'hr', label: 'HR' },
+    { value: 'employee', label: 'Employee' },
+  ];
+
   constructor(
     private reportsService: ReportsService,
+    private masterService: MasterService,
+    private employeeService: EmployeeService,
     private router: Router
   ) {
     this.loadReport();
+  }
+
+  isMissing(value: any): boolean {
+    const text = String(value ?? '').trim();
+    return !text || text === 'N/A' || text === 'Unassigned';
+  }
+
+  canEditMissing(member: any, key: string): boolean {
+    if (!member || NON_EDITABLE_FIELDS.has(key)) return false;
+    return this.isMissing(member[key]);
+  }
+
+  openMissingEdit(member: any, col: ColumnDef, event: Event) {
+    event.stopPropagation();
+    if (!this.canEditMissing(member, col.key)) return;
+    if (col.key === 'designation' && !member.departmentId) {
+      this.notyf.error('Please set department first');
+      return;
+    }
+
+    this.editEmployee = member;
+    this.editField = col.key;
+    this.editLabel = col.label;
+    this.editValue = '';
+    this.editOptions = [];
+    this.editInputType = SELECT_FIELDS.has(col.key)
+      ? 'select'
+      : col.key === 'joiningDate' || col.key === 'dateOfBirth'
+        ? 'date'
+        : col.key === 'age' || col.key === 'guarantorAge' || col.key === 'hourlyRate'
+          ? 'number'
+          : 'text';
+    this.editOpen = true;
+    this.loadEditOptions(member, col.key);
+  }
+
+  closeMissingEdit() {
+    if (this.editSaving) return;
+    this.editOpen = false;
+    this.editEmployee = null;
+    this.editField = '';
+    this.editValue = '';
+    this.editOptions = [];
+  }
+
+  saveMissingEdit() {
+    const value = typeof this.editValue === 'string' ? this.editValue.trim() : this.editValue;
+    if (value === '' || value == null) {
+      this.notyf.error('Please enter a value');
+      return;
+    }
+    if (!this.editEmployee?.id || !this.editField) return;
+
+    this.editSaving = true;
+    this.reportsService.updateEmployeeReportField({
+      employeeId: this.editEmployee.id,
+      field: this.editField,
+      value,
+    }).subscribe({
+      next: (res: any) => {
+        this.editSaving = false;
+        if (res.status === true) {
+          this.notyf.success(res.message || 'Updated');
+          this.closeMissingEdit();
+          this.loadReport();
+          return;
+        }
+        if (res.status === 'expired') {
+          this.router.navigate(['login']);
+          return;
+        }
+        this.notyf.error(res.message || 'Unable to update');
+      },
+      error: (err: any) => {
+        this.editSaving = false;
+        this.notyf.error(err?.error?.message || 'Unable to update');
+      },
+    });
+  }
+
+  private loadEditOptions(member: any, key: string) {
+    if (key === 'gender') this.editOptions = this.genderOptions;
+    else if (key === 'martialStatus') this.editOptions = this.maritalOptions;
+    else if (key === 'bloodGroup') this.editOptions = this.bloodOptions;
+    else if (key === 'role') this.editOptions = this.roleOptions;
+    else if (key === 'department') {
+      this.masterService.Departmentsdd({}).subscribe((res: any) => {
+        this.editOptions = this.toOptions(res?.data, 'value', 'label');
+      });
+    } else if (key === 'designation') {
+      this.masterService.designationDD({ department: member.departmentId }).subscribe((res: any) => {
+        this.editOptions = this.toOptions(res?.data, 'value', 'label');
+      });
+    } else if (key === 'employmentType') {
+      this.masterService.getEmployee().subscribe((res: any) => {
+        this.editOptions = this.toOptions(res?.data, 'id', 'name');
+      });
+    } else if (key === 'shift') {
+      this.masterService.getshifts().subscribe((res: any) => {
+        const rows = Array.isArray(res?.data) ? res.data : [];
+        this.editOptions = rows
+          .map((row: any) => String(row?.shift || row?.value || row?.label || '').trim())
+          .filter(Boolean)
+          .map((name: string) => ({ value: name, label: name }));
+      });
+    } else if (key === 'reportingPerson') {
+      this.masterService.getemployeeList().subscribe((res: any) => {
+        const rows = Array.isArray(res?.data) ? res.data : [];
+        this.editOptions = rows
+          .filter((row: any) => row?.value && row.value !== 'All' && row.value !== member.id)
+          .map((row: any) => ({ value: String(row.value), label: String(row.label || '') }));
+      });
+    } else if (key === 'country') {
+      this.employeeService.getCountry().subscribe((res: any) => {
+        const rows = Array.isArray(res) ? res : (Array.isArray(res?.data) ? res.data : []);
+        this.editOptions = this.toOptions(rows, 'value', 'label');
+      });
+    }
+  }
+
+  private toOptions(rows: any, valueKey: string, labelKey: string): EditOption[] {
+    if (!Array.isArray(rows)) return [];
+    return rows
+      .map((row: any) => ({
+        value: String(row?.[valueKey] ?? row?.value ?? row?.id ?? ''),
+        label: String(row?.[labelKey] ?? row?.label ?? row?.name ?? ''),
+      }))
+      .filter((row: EditOption) => row.value && row.label);
   }
 
   loadReport() {
