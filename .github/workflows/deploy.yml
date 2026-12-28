@@ -72,10 +72,9 @@ jobs:
       - name: Syntax-check backend before deploy
         working-directory: backend
         run: |
+          set -e
           node --check server.js
-          node --check app/controller/tenant/appApi.js
-          node --check app/helper/helper.js
-          node --check app/models/empPersonal.js
+          find app -type f -name '*.js' -print0 | xargs -0 -n 1 node --check
           echo "Backend syntax OK"
 
       - name: Setup SSH
@@ -538,6 +537,23 @@ jobs:
           echo "Home HTTP $code"
           if [ "$code" = "000" ]; then
             echo "ERROR: live host unreachable after deploy"
+            exit 1
+          fi
+
+          # nginx answers 502/503/504 when the Node API is down.
+          api_ok=0
+          for i in 1 2 3 4 5 6; do
+            api_code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 20 "${BASE}/api/api/" || echo "000")
+            echo "API attempt $i: HTTP $api_code"
+            case "$api_code" in
+              000|502|503|504) sleep 5 ;;
+              *) api_ok=1; break ;;
+            esac
+          done
+          if [ "$api_ok" != "1" ]; then
+            echo "ERROR: backend API is not responding after deploy"
+            ssh ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_HOST }} \
+              "export NVM_DIR=\"\$HOME/.nvm\"; [ -s \"\$NVM_DIR/nvm.sh\" ] && . \"\$NVM_DIR/nvm.sh\"; pm2 logs ${{ steps.env.outputs.PM2_NAME }} --lines 60 --nostream" || true
             exit 1
           fi
 
