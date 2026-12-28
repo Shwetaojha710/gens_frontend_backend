@@ -11,6 +11,7 @@ const empPersonal = require("../../models/empPersonal");
 const ContractualDayApproval = require("../../models/contractual_day_approval");
 const Holiday = require("../../models/holiday");
 const holiday = require("../../models/holiday");
+const AttendanceRegularizationModel = require("../../models/attendance_regularization");
 const path = require("path");
 const fs = require("fs");
 const HolidayType = require("../../models/HolidayType");
@@ -405,30 +406,71 @@ exports.getMonthlyAttendance = async (req, res) => {
     // LEAVE FETCH (ONCE)
     // =========================
 
+    // Only leaves that overlap THIS month, for these employees, and are not
+    // rejected / self-declined (same rule as the other attendance views).
+    const monthStartStr = startDate.format("YYYY-MM-DD");
+    const monthEndStr = endDate.format("YYYY-MM-DD");
     const leaveList = await leave_application.findAll({
       where: {
         tenantId,
         branchId,
-        status: { [Op.ne]: "self_declined" },
+        employeeId: { [Op.in]: employees.map((e) => e.id) },
+        status: { [Op.notIn]: ["rejected", "self_declined"] },
+        fromDate: { [Op.lte]: monthEndStr },
+        toDate: { [Op.gte]: monthStartStr },
       },
       raw: true,
     });
 
-    // convert leave into employee-wise map
+    // convert leave into employee-wise map, keyed by full date (YYYY-MM-DD).
+    // (Keying by day-of-month alone made e.g. an October 5–12 leave show on December 5–12.)
     const leaveMap = {};
 
     leaveList.forEach((l) => {
-      let current = moment(l.fromDate);
-      const end = moment(l.toDate);
+      let current = moment(l.fromDate).startOf("day");
+      const end = moment(l.toDate).startOf("day");
 
       while (current.isSameOrBefore(end)) {
-        if (!leaveMap[l.employeeId]) leaveMap[l.employeeId] = {};
-
-        leaveMap[l.employeeId][current.date()] = l;
-
+        const key = current.format("YYYY-MM-DD");
+        if (key >= monthStartStr && key <= monthEndStr) {
+          if (!leaveMap[l.employeeId]) leaveMap[l.employeeId] = {};
+          leaveMap[l.employeeId][key] = l;
+        }
         current.add(1, "day");
       }
     });
+
+    // =========================
+    // REGULARIZATION REQUESTS (this month) — shown on the day, approvable from Attendance Logs
+    // =========================
+    const regularizationMap = {};
+    try {
+      const regRows = await AttendanceRegularizationModel.findAll({
+        where: {
+          tenantId,
+          branchId,
+          employeeId: { [Op.in]: employees.map((e) => e.id) },
+          attendanceDate: { [Op.between]: [monthStartStr, monthEndStr] },
+        },
+        attributes: ["id", "employeeId", "attendanceDate", "inTimeRequested", "outTimeRequested", "reason", "status", "createdAt"],
+        order: [["createdAt", "ASC"]],
+        raw: true,
+      });
+      for (const r of regRows) {
+        const key = String(r.attendanceDate).slice(0, 10);
+        if (!regularizationMap[r.employeeId]) regularizationMap[r.employeeId] = {};
+        // latest request for the day wins
+        regularizationMap[r.employeeId][key] = {
+          id: r.id,
+          status: r.status,
+          inTimeRequested: r.inTimeRequested,
+          outTimeRequested: r.outTimeRequested,
+          reason: r.reason,
+        };
+      }
+    } catch (regErr) {
+      console.error("getMonthlyAttendance regularization fetch failed:", regErr.message);
+    }
 
     // =========================
     // MAIN LOOP
@@ -447,6 +489,7 @@ exports.getMonthlyAttendance = async (req, res) => {
     for (const emp of employees) {
       const recordMap = groupedRecords[emp.id] || {};
       const empLeaveMap = leaveMap[emp.id] || {};
+      const empRegMap = regularizationMap[emp.id] || {};
 
       // fetch shift once per employee
       const shiftMap = await Shift.findAll({
@@ -481,36 +524,49 @@ exports.getMonthlyAttendance = async (req, res) => {
           // Explicit Absent uploaded (no check-in / check-out)
           status = "Absent";
         } else {
-          // priority logic when no uploaded attendance row
+          // priority logic when no uploaded attendance row:
+          // Week Off → Holiday → Leave → Absent.
+          // A week-off day stays "Week Off" even if a leave range or a holiday covers it.
+          const isWeekOffDay = WeekOff.resolveWeekOff({
+            emp,
+            date: currentDate,
+            shiftIsWeekOff: weekOffDays.includes(dayName),
+            rosterMap: weekOffRosterMap,
+          });
+          const leave = empLeaveMap[currentDate.format("YYYY-MM-DD")];
 
-          if (holidayMap[i]) {
+          if (isWeekOffDay) {
+            status = "Week Off";
+          } else if (holidayMap[i]) {
             status = "Holiday";
-          } else if (empLeaveMap[i]) {
-            const leave = empLeaveMap[i];
-
+          } else if (leave) {
             if (leave.duration_type === "first_half") status = "First Half";
             else if (leave.duration_type === "second_half")
               status = "Second Half";
             else status = "On Leave";
-          } else if (
-            WeekOff.resolveWeekOff({
-              emp,
-              date: currentDate,
-              shiftIsWeekOff: weekOffDays.includes(dayName),
-              rosterMap: weekOffRosterMap,
-            })
-          ) {
-            status = "Week Off";
           } else {
             status = "Absent";
           }
         }
 
+        const dateKey = currentDate.format("YYYY-MM-DD");
+        const dayLeave = empLeaveMap[dateKey] || null;
+        // Half-day leave is reported even when the employee also punched (e.g. present 2nd half + FH leave)
+        const halfDay =
+          dayLeave?.duration_type === "first_half"
+            ? "FH"
+            : dayLeave?.duration_type === "second_half"
+              ? "SH"
+              : null;
+
         data.push({
-          date: currentDate.format("YYYY-MM-DD"),
+          date: dateKey,
           checkIn: entry?.checkIn || null,
           checkOut: entry?.checkOut || null,
           status,
+          halfDay,
+          leaveStatus: dayLeave ? dayLeave.status : null,
+          regularization: empRegMap[dateKey] || null,
         });
       }
 
@@ -2891,8 +2947,8 @@ exports.uploadAttendance = async (req, res) => {
               checkOutTime == "00:00" ? null : `${dateStr} ${checkOutTime}`;
 
             const shiftKey = String(emp.shift_id || "").trim().toLowerCase();
-            if (shiftKey === "night" || shiftKey === "afternoon") {
-              // Afternoon / Night checkout at midnight is the next day, not a missing punch.
+            if (shiftKey && shiftKey !== "day" && shiftKey !== "general") {
+              // Overnight checkout at midnight is the next day, not a missing punch.
               const uploadedOut =
                 checkOut ||
                 (/^00:00(?::00)?$/.test(String(checkOutTime).trim())
@@ -4199,6 +4255,24 @@ exports.getWeekendAttendance = async (req, res) => {
       attendanceMap[record.employeeId].push(record);
     }
 
+    // Holidays of this branch in the month — working on a holiday is also off-day work
+    const monthHolidays = await holiday.findAll({
+      where: {
+        tenantId,
+        branchId,
+        date: {
+          [Op.between]: [startDate.format("YYYY-MM-DD"), endDate.format("YYYY-MM-DD")],
+        },
+      },
+      attributes: ["date", "holiday_name", "status"],
+      raw: true,
+    });
+    const holidayByDate = {};
+    for (const h of monthHolidays) {
+      if (h.status && String(h.status).toLowerCase() !== "active") continue;
+      holidayByDate[String(h.date).slice(0, 10)] = h.holiday_name || "Holiday";
+    }
+
     const weekendAttendance = [];
     const weekOffRosterMap = await WeekOff.loadRosterMap({
       tenantId,
@@ -4263,10 +4337,12 @@ exports.getWeekendAttendance = async (req, res) => {
             })
           : !!(empShift && empShift.is_week_off);
 
-        if (!empShift && !isEmpWeekOff) continue;
+        const holidayName = holidayByDate[checkInTime.format("YYYY-MM-DD")] || null;
 
-        // Week off BUT employee present
-        if (isEmpWeekOff) {
+        if (!empShift && !isEmpWeekOff && !holidayName) continue;
+
+        // Week off OR holiday BUT employee present
+        if (isEmpWeekOff || holidayName) {
           weekendAttendance.push({
             id: rec.id,
             employeeId: emp.id,
@@ -4276,7 +4352,8 @@ exports.getWeekendAttendance = async (req, res) => {
             day: dayName,
             checkIn: checkInTime.format("HH:mm:ss"),
             checkOut: checkOutTime ? checkOutTime.format("HH:mm:ss") : "--",
-            status: "Present on Week Off",
+            status: isEmpWeekOff ? "Present on Week Off" : "Present on Holiday",
+            holidayName,
             is_comp_off_approve: rec?.is_comp_off_approve,
             duration,
           });

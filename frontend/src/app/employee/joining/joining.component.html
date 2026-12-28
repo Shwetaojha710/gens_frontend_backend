@@ -258,9 +258,9 @@
               <label class="col-form-label fw-bold">Shift
                 <!-- <span *ngIf="!updateFlag" style="color: red"> *</span> -->
               </label>
-              <ng-select [items]="shift" bindLabel="label" bindValue="value" [(ngModel)]="personalDetails['shift_id']"
-                [multiple]="false" placeholder="Select shift" name="country" id="select2Danger" #shiftRef="ngModel">
-              </ng-select>
+              <app-shift-select [items]="shift" [(ngModel)]="personalDetails['shift_id']"
+                placeholder="Select shift" name="shift_id" #shiftRef="ngModel">
+              </app-shift-select>
               <small class="text-danger" *ngIf="updateFlag==false && shiftRef.invalid && shiftRef.touched">
                 Select shift
               </small>

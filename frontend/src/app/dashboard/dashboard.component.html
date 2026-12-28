@@ -251,6 +251,40 @@
     </div>
 
 
+    <!-- Bulk actions for checked rows -->
+    <div class="bulk-bar" *ngIf="selectedTableKeys.size > 0">
+      <span class="bulk-bar__count">
+        <i class="ri ri-checkbox-multiple-line"></i>
+        {{ selectedTableRows.length }} selected
+      </span>
+      <ng-container *ngIf="activeEmployeeSectionTab === 'employee'">
+        <button type="button" class="bulk-bar__btn" (click)="exportSelectedEmployeesCsv()">
+          <i class="ri ri-download-2-line"></i> Export CSV
+        </button>
+        <button type="button" class="bulk-bar__btn" *ngIf="selectedTableRows.length === 1" (click)="viewSelectedEmployee()">
+          <i class="fa fa-eye"></i> View profile
+        </button>
+      </ng-container>
+      <ng-container *ngIf="activeEmployeeSectionTab === 'leave'">
+        <button type="button" class="bulk-bar__btn bulk-bar__btn--ok"
+          [disabled]="!selectedActionableLeaves.length || bulkLeaveBusy"
+          (click)="bulkLeaveStatus('approved')">
+          <i class="ri ri-check-line"></i> Approve ({{ selectedActionableLeaves.length }})
+        </button>
+        <button type="button" class="bulk-bar__btn bulk-bar__btn--bad"
+          [disabled]="!selectedActionableLeaves.length || bulkLeaveBusy"
+          (click)="bulkLeaveStatus('rejected')">
+          <i class="ri ri-close-line"></i> Reject ({{ selectedActionableLeaves.length }})
+        </button>
+        <small class="bulk-bar__note" *ngIf="selectedActionableLeaves.length < selectedTableRows.length">
+          Already approved / rejected requests are skipped.
+        </small>
+      </ng-container>
+      <button type="button" class="bulk-bar__btn bulk-bar__btn--ghost" (click)="clearTableSelection()">
+        Clear
+      </button>
+    </div>
+
     <!-- Table -->
     <div class="table-wrapper">
 
@@ -258,7 +292,13 @@
           <thead>
             <!-- Employee headers -->
             <tr *ngIf="activeEmployeeSectionTab == 'employee'">
-              <th class="check"><input type="checkbox" /></th>
+              <th class="check">
+                <input type="checkbox" title="Select all on this page"
+                  [checked]="allPageRowsSelected"
+                  [indeterminate]="somePageRowsSelected"
+                  [disabled]="!pagedTableRows.length"
+                  (change)="toggleSelectAllPage($any($event.target).checked)" />
+              </th>
               <th>Employee</th>
               <th>Employee ID</th>
               <th>Department</th>
@@ -271,7 +311,13 @@
 
             <!-- Leave headers -->
             <tr *ngIf="activeEmployeeSectionTab == 'leave'">
-              <th class="check"><input type="checkbox" /></th>
+              <th class="check">
+                <input type="checkbox" title="Select all on this page"
+                  [checked]="allPageRowsSelected"
+                  [indeterminate]="somePageRowsSelected"
+                  [disabled]="!pagedTableRows.length"
+                  (change)="toggleSelectAllPage($any($event.target).checked)" />
+              </th>
               <th>Employee</th>
               <th>Employee ID</th>
               <th>Leave Type</th>
@@ -288,7 +334,8 @@
               <ng-container *ngIf="activeEmployeeSectionTab === 'employee'">
                 <tr *ngFor="let item of pagedTableRows">
                   <td>
-                    <input type="checkbox" />
+                    <input type="checkbox" [checked]="isTableRowSelected(item)"
+                      (change)="toggleTableRow(item, $any($event.target).checked)" />
                   </td>
 
                   <td>
@@ -353,7 +400,8 @@
               <ng-container *ngIf="activeEmployeeSectionTab === 'leave'">
                 <tr *ngFor="let item of pagedTableRows">
                   <td>
-                    <input type="checkbox" />
+                    <input type="checkbox" [checked]="isTableRowSelected(item)"
+                      (change)="toggleTableRow(item, $any($event.target).checked)" />
                   </td>
 
                   <td>

@@ -1,0 +1,116 @@
+:host {
+  display: block;
+}
+
+:host ::ng-deep .shift-select .ng-select-container {
+  min-height: 38px;
+  border-radius: 8px;
+  border-color: #d9e2ec;
+  background: #fff;
+}
+
+:host ::ng-deep .shift-select.ng-select-focused:not(.ng-select-opened) > .ng-select-container,
+:host ::ng-deep .shift-select.ng-select-opened > .ng-select-container {
+  border-color: var(--app-button, #00b4a6);
+  box-shadow: 0 0 0 0.18rem rgba(0, 180, 166, 0.16);
+}
+
+:host ::ng-deep .shift-select .ng-value-container {
+  padding-left: 10px;
+}
+
+:host ::ng-deep .shift-select .ng-value-container .ng-value {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
+}
+
+:host ::ng-deep .shift-select .ng-value-label {
+  display: block;
+  width: 100%;
+}
+
+:host ::ng-deep .shift-select .ng-dropdown-panel {
+  margin-top: 4px;
+  min-width: min(300px, calc(100vw - 24px));
+  border: 1px solid #d7e6ea;
+  border-radius: 10px;
+  overflow: hidden;
+  box-shadow: 0 12px 28px rgba(15, 61, 76, 0.12);
+}
+
+:host ::ng-deep .shift-select .ng-dropdown-panel .ng-option {
+  padding: 9px 12px;
+  line-height: 1.2;
+}
+
+:host ::ng-deep .shift-select .ng-dropdown-panel .ng-option.ng-option-marked,
+:host ::ng-deep .shift-select .ng-dropdown-panel .ng-option.ng-option-selected {
+  background: rgba(0, 180, 166, 0.1);
+}
+
+.shift-choice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+
+.shift-choice-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+  color: #0f3d4c;
+}
+
+.shift-choice-time {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: 0 0 auto;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(0, 180, 166, 0.22);
+  background: rgba(0, 180, 166, 0.12);
+  color: #087f76;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.shift-choice-time i {
+  font-size: 10px;
+}
+
+:host-context(html.dark) .shift-choice-name,
+:host-context(html.dark-style) .shift-choice-name,
+:host-context([data-bs-theme='dark']) .shift-choice-name {
+  color: #f1f5f9;
+}
+
+:host-context(html.dark) .shift-choice-time,
+:host-context(html.dark-style) .shift-choice-time,
+:host-context([data-bs-theme='dark']) .shift-choice-time {
+  background: rgba(0, 180, 166, 0.18);
+  border-color: rgba(94, 234, 212, 0.28);
+  color: #5eead4;
+}
+
+:host-context(html.dark) ::ng-deep .shift-select .ng-select-container,
+:host-context(html.dark-style) ::ng-deep .shift-select .ng-select-container,
+:host-context([data-bs-theme='dark']) ::ng-deep .shift-select .ng-select-container {
+  background: #0f172a;
+  border-color: #475569;
+}
+
+:host-context(html.dark) ::ng-deep .shift-select .ng-dropdown-panel,
+:host-context(html.dark-style) ::ng-deep .shift-select .ng-dropdown-panel,
+:host-context([data-bs-theme='dark']) ::ng-deep .shift-select .ng-dropdown-panel {
+  background: #1e293b;
+  border-color: rgba(148, 163, 184, 0.2);
+}

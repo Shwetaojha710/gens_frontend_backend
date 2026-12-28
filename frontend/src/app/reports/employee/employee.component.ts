@@ -7,12 +7,15 @@ import * as XLSX from 'xlsx';
 import * as FileSaver from 'file-saver';
 import * as pdfMake from 'pdfmake/build/pdfmake';
 import * as pdfFonts from 'pdfmake/build/vfs_fonts';
+import { registerPdfMakeFonts } from '../../shared/utils/pdfmake-fonts';
 import { ReportsService } from '../../services/reports.service';
 import { MasterService } from '../../services/master.service';
 import { EmployeeService } from '../../services/employee.service';
+import { shiftDropdownOptions } from '../../shared/utils/shift-option.util';
+import { ShiftSelectComponent } from '../../shared/shift-select/shift-select.component';
 
 const pdfMakeX: any = pdfMake;
-pdfMakeX.vfs = (pdfFonts as any).vfs;
+registerPdfMakeFonts(pdfMake, pdfFonts); // fonts for every pdfmake version
 
 interface ColumnDef {
   key: string;
@@ -41,7 +44,7 @@ const SELECT_FIELDS = new Set([
 
 @Component({
   selector: 'app-employee',
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, ShiftSelectComponent],
   templateUrl: './employee.component.html',
   styleUrl: './employee.component.css'
 })
@@ -258,10 +261,7 @@ export class EmployeeComponent {
     } else if (key === 'shift') {
       this.masterService.getshifts().subscribe((res: any) => {
         const rows = Array.isArray(res?.data) ? res.data : [];
-        this.editOptions = rows
-          .map((row: any) => String(row?.shift || row?.value || row?.label || '').trim())
-          .filter(Boolean)
-          .map((name: string) => ({ value: name, label: name }));
+        this.editOptions = shiftDropdownOptions(rows);
       });
     } else if (key === 'reportingPerson') {
       this.masterService.getemployeeList().subscribe((res: any) => {

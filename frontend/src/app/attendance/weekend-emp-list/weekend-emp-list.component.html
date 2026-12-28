@@ -137,7 +137,14 @@
                   </td>
                   <td>
                     {{item?.day}}
-                    <!-- {{item?.status}} -->
+                    <!-- Off-day type: week off or holiday (with name) -->
+                    <br *ngIf="item?.status" />
+                    <small class="badge px-2"
+                      *ngIf="item?.status"
+                      [ngClass]="item?.holidayName && item?.status === 'Present on Holiday' ? 'bg-label-info' : 'bg-label-secondary'"
+                      [title]="item?.status">
+                      {{ item?.status === 'Present on Holiday' ? ('Holiday · ' + (item?.holidayName || '')) : 'Week Off' }}
+                    </small>
                   </td>
                   <td>{{item?.checkIn}}
 

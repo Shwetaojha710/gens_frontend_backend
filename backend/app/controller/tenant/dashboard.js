@@ -15,6 +15,9 @@ const Branch = require("../../models/branch.js");
 const { Op, Sequelize } = require("sequelize");
 const moment = require("moment");
 
+/** Max rows sent for the dashboard Employee / Leave table (client-side paging). */
+const DASHBOARD_TABLE_MAX_ROWS = 1000;
+
 const BADGE_COLORS = ["primary", "warning", "info", "danger", "success"];
 const DEPARTMENT_COLORS = [
   "#154D71",
@@ -249,7 +252,8 @@ const getDashboardBaseData = async (
       ],
       order: [["joiningDate", "DESC"]],
       raw: true,
-      limit: 7,
+      // Dashboard table pages / searches on the client — send the whole list (was 7).
+      limit: DASHBOARD_TABLE_MAX_ROWS,
     }),
     holiday.findAll({
       where: { tenantId, branchId, status: "active" },
@@ -260,7 +264,7 @@ const getDashboardBaseData = async (
     leaveApplication.findAll({
       where: leaveWhere,
       order: [["createdAt", "DESC"]],
-      limit: 7,
+      limit: DASHBOARD_TABLE_MAX_ROWS, // was 7 — table pages on the client
       raw: true,
     }),
     empPersonal.findAll({

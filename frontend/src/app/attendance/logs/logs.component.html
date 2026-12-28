@@ -71,6 +71,8 @@
               <span class="text-info">SH = Second Half</span> &nbsp;
 
               <span class="text-primary">WO = Week Off</span> &nbsp;
+              <span class="att-mini att-mini--reg att-mini--reg-pending att-mini--legend"><i class="fa-regular fa-clock"></i> R</span>
+              = Regularization (click to approve) &nbsp;
             </p>
           </div>
           <div class="d-md-flex justify-content-between align-items-center dt-layout-end col-md-auto mt-0">
@@ -163,6 +165,18 @@
                         }">
                         {{ item.dayTime[day] || '--' }}
                       </span>
+                      <!-- Half-day leave on a day that also has attendance -->
+                      <span *ngIf="showHalfDayBadge(item, day)" class="att-mini att-mini--half"
+                        [title]="item.dayMeta[day].halfDay === 'FH' ? 'First half leave' : 'Second half leave'">
+                        {{ item.dayMeta[day].halfDay }}
+                      </span>
+                      <!-- Regularization request (click to view / approve) -->
+                      <button *ngIf="item.dayMeta?.[day]?.regularization as reg" type="button"
+                        class="att-mini att-mini--reg" [ngClass]="'att-mini--reg-' + reg.status"
+                        [title]="'Regularization ' + reg.status + ' — click to view' + (reg.status === 'pending' ? ' / approve' : '')"
+                        (click)="openRegularization(item, day)">
+                        <i [ngClass]="regularizationIcon(reg.status)"></i> R
+                      </button>
                     </td>
                   </tr>
                 </tbody>

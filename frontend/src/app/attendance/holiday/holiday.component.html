@@ -104,15 +104,12 @@
               <label for="formFile" class="form-label">Upload Image <span style="color: red">*</span></label>
               <input #fileInput class="form-control" type="file" id="formFile" type="file"
                 (change)="onFileChange($event)" accept="image/*" />
-              <div *ngIf="sanitizedImage">
-                <button style="position: absolute; right: 356px" (click)="close()" type="button" class="btn-close"
-                  data-dismiss="modal" aria-label="Close"></button>
-                <!-- If image, show thumbnail -->
-                <div>
-                  <img [src]="sanitizedImage" alt="Uploaded Image" class="img-thumbnail"
-                    style="max-width: 80px; max-height: 80px; margin-top: 8px; object-fit: cover; border: 1px solid #cfd0d6; border-radius: 5px;"
-                    (click)="openModal1(sanitizedImage)" />
-                </div>
+              <div *ngIf="sanitizedImage" class="hol-thumb">
+                <!-- If image, show thumbnail; ✕ sits on its corner (no fixed page offset) -->
+                <img [src]="sanitizedImage" alt="Uploaded Image" class="img-thumbnail hol-thumb__img"
+                  (click)="openModal1(sanitizedImage)" />
+                <button (click)="close()" type="button" class="btn-close hol-thumb__close"
+                  data-dismiss="modal" aria-label="Remove image" title="Remove image"></button>
 
 
 
@@ -196,14 +193,14 @@
         </div>
       </div> -->
 
-         <h5 class="card-header d-flex justify-content-between align-items-center">
-          <span>Holiday List</span>
-          <div class="d-flex justify-content-between align-items-center w-0">
+         <h5 class="card-header hol-list-head">
+          <span class="hol-list-head__title">Holiday List</span>
+          <div class="hol-list-head__tools">
             <ng-select [items]="yearList" bindLabel="label" bindValue="value" [(ngModel)]="NewObj['year']"
-              [multiple]="false" placeholder="Select Year" name="state" id="select2Danger" class="w-100 mx-1" required
+              [multiple]="false" placeholder="Select Year" name="state" id="select2Danger" class="hol-year-select" required
               #enCashableRef="ngModel" (change)="fetchHoliday()">
             </ng-select>
-            <button *ngIf="createFlag == false" type="button" class="btn btn-xs btn-block btn-primary mx-2"
+            <button *ngIf="createFlag == false" type="button" class="btn btn-xs btn-primary text-nowrap"
               (click)="opencreate()">
               <i class="fa-solid fa-plus"></i>&nbsp;Add
             </button>
@@ -239,14 +236,14 @@
                   </td>
 
                 <td>{{ item["holiday_name"] }}</td>
-                <td>{{ item["date"] | date:'dd-MM-YYYY'}}</td>
+                <td class="text-nowrap">{{ item["date"] | date:'dd-MM-yyyy'}}</td>
                 <td>
                   <img [src]="item['image1']" alt="Document" width="100" height="auto" style="cursor: pointer"
                     (click)="openModal1(item['image1'])" />
                 </td>
-                <td>{{ item["createdAt"] }}</td>
+                <td class="text-nowrap">{{ item["createdAt"] | date:'dd-MM-yyyy, hh:mm a' }}</td>
 
-                <td>
+                <td class="text-nowrap">
                   <button type="button" class="btn btn-sm btn-outline-success" (click)="update(item)">
                     <i class="fas fa-edit"></i>
                   </button>

@@ -10,6 +10,12 @@ const HolidayType = require("../../models/HolidayType");
 const { Op } = require("sequelize");
 const sequelize = require("../../connection/connection");
 const { writeAudit, toPlain } = require("../../helper/auditLog");
+const {
+  casualLeaveCreditForMonth,
+  loadLeaveCreditSettings,
+  normalizeLeaveCreditSettings,
+} = require("../../helper/initialCasualLeave");
+const leaveCreditSetting = require("../../models/leaveCreditSetting");
 
 
 
@@ -587,21 +593,15 @@ exports.getLeaveLedger = async (req, res) => {
       );
     };
 
-    /** CL only: first 3 months after joining → 1, then → 2. Comp Off / others → 0. */
+    const leaveCreditSettings = await loadLeaveCreditSettings(tenantId, branchId);
+
+    /** CL credit comes from the branch leave-credit setting. Comp Off / others → 0. */
     const getMonthlyLeaveCredit = (type, joiningDate, year, month) => {
       if (!type || isCompOffLeave(type)) return 0;
       if (!isCLLeave(type)) return 0;
 
-      if (!joiningDate || !year || !month) return 2;
-
-      const joiningMonthStart = moment(joiningDate).startOf("month");
-      const rowMonthStart = moment(
-        `${year}-${String(month).padStart(2, "0")}-01`,
-        "YYYY-MM-DD",
-      );
-      const monthsSinceJoining = rowMonthStart.diff(joiningMonthStart, "months");
-      // Joining month=0, 2nd=1, 3rd=2 → 1 leave; from 4th month (3+) → 2
-      return monthsSinceJoining < 3 ? 1 : 2;
+      const credit = casualLeaveCreditForMonth(joiningDate, year, month, leaveCreditSettings);
+      return credit == null ? leaveCreditSettings.postProbationCredit : credit;
     };
 
     const result = leaveBalanceData.map((r) => {
@@ -2206,5 +2206,70 @@ exports.approveCompOffLeave = async (req, res) => {
     console.log("CompOff Error:", error);
 
     return Helper.response(false, error.message, [], res, 500);
+  }
+};
+
+exports.getLeaveCreditSetting = async (req, res) => {
+  try {
+    const tenantId = req.users && req.users.tenantId;
+    const branchId = req.users && req.users.branchId;
+    if (!branchId || branchId == "null") {
+      return Helper.response(false, "branchId is required!", {}, res, 200);
+    }
+    if (!tenantId) {
+      return Helper.response(false, "tenantId is required!", {}, res, 200);
+    }
+
+    const settings = await loadLeaveCreditSettings(tenantId, branchId);
+    return Helper.response(true, "Leave credit setting fetched.", settings, res, 200);
+  } catch (error) {
+    console.error("Error fetching leave credit setting:", error);
+    return Helper.response(false, error.message, {}, res, 500);
+  }
+};
+
+exports.saveLeaveCreditSetting = async (req, res) => {
+  try {
+    const tenantId = req.users && req.users.tenantId;
+    const branchId = req.users && req.users.branchId;
+    if (!branchId || branchId == "null") {
+      return Helper.response(false, "branchId is required!", {}, res, 200);
+    }
+    if (!tenantId) {
+      return Helper.response(false, "tenantId is required!", {}, res, 200);
+    }
+
+    const settings = normalizeLeaveCreditSettings(req.body || {});
+    if (
+      settings.fullCredit < 0 ||
+      settings.halfCredit < 0 ||
+      settings.probationMonthlyCredit < 0 ||
+      settings.postProbationCredit < 0
+    ) {
+      return Helper.response(false, "Leave credit cannot be negative.", {}, res, 200);
+    }
+
+    const [row, created] = await leaveCreditSetting.findOrCreate({
+      where: { tenantId, branchId },
+      defaults: {
+        ...settings,
+        tenantId,
+        branchId,
+        createdBy: req.users?.id || null,
+        updatedBy: req.users?.id || null,
+      },
+    });
+
+    if (!created) {
+      await row.update({
+        ...settings,
+        updatedBy: req.users?.id || null,
+      });
+    }
+
+    return Helper.response(true, "Leave credit setting saved.", settings, res, 200);
+  } catch (error) {
+    console.error("Error saving leave credit setting:", error);
+    return Helper.response(false, error.message, {}, res, 500);
   }
 };

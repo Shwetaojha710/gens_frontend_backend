@@ -79,6 +79,7 @@ LetterApproval.sync({ alter: false }).catch(err =>
   require('./app/models/as_event'),
   // Employee-wise week off roster
   require('./app/models/employeeWeekOffRoster'),
+  require('./app/models/leaveCreditSetting'),
   // WhatsApp AI Customer Relationship Agent
   require('./app/models/ai_agent'),
   require('./app/models/ai_agent_settings'),

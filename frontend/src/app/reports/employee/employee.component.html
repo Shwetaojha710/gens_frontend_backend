@@ -182,7 +182,10 @@
       <h6 class="mb-1">Edit {{ editLabel }}</h6>
       <p class="text-muted mb-3">{{ editEmployee?.name }}</p>
 
-      <select *ngIf="editInputType === 'select'" class="form-select" [(ngModel)]="editValue">
+      <app-shift-select *ngIf="editInputType === 'select' && editField === 'shift'"
+        [items]="editOptions" [(ngModel)]="editValue" name="editShift" placeholder="Select shift">
+      </app-shift-select>
+      <select *ngIf="editInputType === 'select' && editField !== 'shift'" class="form-select" [(ngModel)]="editValue">
         <option value="">Select {{ editLabel }}</option>
         <option *ngFor="let option of editOptions" [value]="option.value">{{ option.label }}</option>
       </select>

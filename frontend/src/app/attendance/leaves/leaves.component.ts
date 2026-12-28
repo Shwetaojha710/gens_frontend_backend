@@ -35,6 +35,16 @@ export class LeavesComponent {
   // }
   leaveList: any = [];
   editingId: number | null = null;
+  creditSetting: any = {
+    joinCutoffDay: 15,
+    zeroCreditAfterDay: 21,
+    fullCredit: 1,
+    halfCredit: 0.5,
+    probationMonthlyCredit: 1,
+    probationDays: 90,
+    postProbationCredit: 2,
+    restoreHalfCredit: true,
+  };
 
   constructor(
     private master: MasterService,
@@ -50,6 +60,46 @@ export class LeavesComponent {
 
 
     await this.fetchLeaveList();
+    this.loadCreditSetting();
+  }
+
+  loadCreditSetting() {
+    this.master.getLeaveCreditSetting().subscribe({
+      next: (response: any) => {
+        const status = this.statusService.handleResponseStatus(response.status, response.message);
+        if (status === true && response.data) {
+          this.creditSetting = {
+            ...this.creditSetting,
+            ...response.data,
+            restoreHalfCredit: response.data.restoreHalfCredit !== false,
+          };
+        } else if (status === 'expired') {
+          this.router.navigate(['login']);
+        }
+      },
+      error: () => {
+        this.notyf.error('Failed to load leave credit setting.');
+      },
+    });
+  }
+
+  saveCreditSetting() {
+    this.master.saveLeaveCreditSetting(this.creditSetting).subscribe({
+      next: (response: any) => {
+        const status = this.statusService.handleResponseStatus(response.status, response.message);
+        if (status === true) {
+          this.notyf.success(response.message || 'Leave credit setting saved.');
+          if (response.data) this.creditSetting = { ...this.creditSetting, ...response.data };
+        } else if (status === 'expired') {
+          this.router.navigate(['login']);
+        } else {
+          this.notyf.error(response.message || 'Could not save leave credit setting.');
+        }
+      },
+      error: () => {
+        this.notyf.error('Could not save leave credit setting.');
+      },
+    });
   }
   cr_flag: any = false
   changePaidLeave() {

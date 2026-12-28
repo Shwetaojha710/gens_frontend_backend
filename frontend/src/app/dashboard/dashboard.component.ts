@@ -20,6 +20,8 @@ import { NgSelectModule } from '@ng-select/ng-select';
 import { FormsModule } from '@angular/forms';
 import { EmployeeService } from '../services/employee.service';
 import Swal from 'sweetalert2';
+import { forkJoin, of } from 'rxjs';
+import { catchError } from 'rxjs/operators';
 
 export type ChartOptions = {
   series: ApexAxisChartSeries;
@@ -588,6 +590,7 @@ export class DashboardComponent {
 
   setEmployeeSectionTab(tab: 'employee' | 'leave') {
     this.activeEmployeeSectionTab = tab;
+    this.clearTableSelection();
     this.loadDashboard();
   }
 
@@ -820,6 +823,131 @@ get pageNumbers(): number[] {
 
 onTableSearch(): void {
   this.currentPage = 1;
+}
+
+/* ---------- Employee / Leave table: checkbox selection + bulk actions ---------- */
+
+/** Keys of the selected rows (current tab). */
+selectedTableKeys = new Set<string>();
+bulkLeaveBusy = false;
+
+tableRowKey(item: any): string {
+  const id = item?.id ?? item?.leaveId ?? item?.empCode ?? item?.employeeId;
+  return `${this.activeEmployeeSectionTab}:${id != null ? id : JSON.stringify(item)}`;
+}
+
+isTableRowSelected(item: any): boolean {
+  return this.selectedTableKeys.has(this.tableRowKey(item));
+}
+
+toggleTableRow(item: any, checked: boolean): void {
+  const key = this.tableRowKey(item);
+  if (checked) this.selectedTableKeys.add(key);
+  else this.selectedTableKeys.delete(key);
+}
+
+/** Header checkbox: every row on the current page is selected. */
+get allPageRowsSelected(): boolean {
+  const rows = this.pagedTableRows;
+  return rows.length > 0 && rows.every((r) => this.isTableRowSelected(r));
+}
+
+/** Header checkbox "partly" state. */
+get somePageRowsSelected(): boolean {
+  const rows = this.pagedTableRows;
+  const n = rows.filter((r) => this.isTableRowSelected(r)).length;
+  return n > 0 && n < rows.length;
+}
+
+/** Header checkbox click: select / clear all rows on the current page. */
+toggleSelectAllPage(checked: boolean): void {
+  for (const r of this.pagedTableRows) this.toggleTableRow(r, checked);
+}
+
+/** Selected rows (across pages, current tab and search). */
+get selectedTableRows(): any[] {
+  return this.filteredTableRows.filter((r) => this.isTableRowSelected(r));
+}
+
+clearTableSelection(): void {
+  this.selectedTableKeys.clear();
+}
+
+/** Leave rows that can still be approved / rejected. */
+private isLeaveActionable(item: any): boolean {
+  return !['approved', 'rejected', 'self_declined'].includes(String(item?.status || '').toLowerCase());
+}
+
+get selectedActionableLeaves(): any[] {
+  return this.selectedTableRows.filter((r) => this.isLeaveActionable(r));
+}
+
+/** Export the selected employees as CSV. */
+exportSelectedEmployeesCsv(): void {
+  const rows = this.selectedTableRows;
+  if (!rows.length) return;
+  const head = ['Employee', 'Employee ID', 'Gender', 'Department', 'Designation', 'Joining Date'];
+  const esc = (v: any) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const lines = rows.map((r: any) =>
+    [r.name, r.empCode, r.gender, r.departmentName, r.designationName || r.badge || r.role, r.joiningDate]
+      .map(esc)
+      .join(','),
+  );
+  const csv = '\ufeff' + [head.map(esc).join(','), ...lines].join('\r\n');
+  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `employees_${new Date().toISOString().slice(0, 10)}.csv`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+  this.notyf.success(`${rows.length} employee(s) exported`);
+}
+
+/** Open the profile when exactly one employee is selected. */
+viewSelectedEmployee(): void {
+  const rows = this.selectedTableRows;
+  if (rows.length === 1) this.openEmployeeProfile(rows[0]);
+}
+
+/** Approve / reject every selected pending leave (one confirmation, same API as the row buttons). */
+bulkLeaveStatus(status: 'approved' | 'rejected'): void {
+  const items = this.selectedActionableLeaves;
+  if (!items.length || this.bulkLeaveBusy) return;
+  const label = status === 'approved' ? 'approve' : 'reject';
+  Swal.fire({
+    title: 'Are you sure?',
+    text: `Do you want to ${label} ${items.length} leave request(s)?`,
+    icon: 'warning',
+    showCancelButton: true,
+    confirmButtonText: status === 'approved' ? 'Yes, approve all' : 'Yes, reject all',
+    cancelButtonText: 'Cancel',
+    reverseButtons: true,
+  }).then((result) => {
+    if (!result.isConfirmed) return;
+    this.bulkLeaveBusy = true;
+    forkJoin(
+      items.map((item) =>
+        this.masterService
+          .UpdateApplyLeaveStatus({ ...item, status })
+          .pipe(catchError((err: any) => of({ status: false, message: err?.error?.message }))),
+      ),
+    ).subscribe((responses: any[]) => {
+      this.bulkLeaveBusy = false;
+      if (responses.some((r) => r?.status === 'expired')) {
+        this.router.navigate(['login']);
+        return;
+      }
+      const ok = responses.filter((r) => r?.status === true).length;
+      const failed = responses.length - ok;
+      if (ok) this.notyf.success(`${ok} leave request(s) ${status}`);
+      if (failed) {
+        const msg = responses.find((r) => r?.status !== true)?.message;
+        this.notyf.error(`${failed} could not be ${status}${msg ? ': ' + msg : ''}`);
+      }
+      this.clearTableSelection();
+      this.loadDashboard();
+    });
+  });
 }
 
 goToPage(p: number): void {

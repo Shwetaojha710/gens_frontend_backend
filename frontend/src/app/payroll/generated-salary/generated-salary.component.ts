@@ -12,6 +12,7 @@ import { StatusService } from '../../services/status.service';
 declare let bootstrap: any;
 import * as pdfMake from "pdfmake/build/pdfmake";
 import * as pdfFonts from "pdfmake/build/vfs_fonts";
+import { registerPdfMakeFonts } from "../../shared/utils/pdfmake-fonts";
 import { SearchPaginationComponent } from '../../master/search-pagination/search-pagination.component';
 import * as XLSX from 'xlsx';
 import FileSaver from 'file-saver';
@@ -20,7 +21,7 @@ import { saveAs } from "file-saver";
 import { toWords } from 'number-to-words';
 // Tell TS/ESBuild that pdfMake is dynamic
 const pdfMakeX: any = pdfMake;
-pdfMakeX.vfs = (pdfFonts as any).vfs;
+registerPdfMakeFonts(pdfMake, pdfFonts); // fonts for every pdfmake version
 @Component({
   selector: 'app-generated-salary',
   imports: [NgSelectModule,
@@ -576,6 +577,85 @@ export class GeneratedSalaryComponent {
   closeModal() {
 
     this.modal.hide();
+  }
+
+  /* ---------- Monthly deduction breakdown (read-only) ---------- */
+
+  deductionFor: any = null;
+  deductionDetail: any = null;
+  deductionLoading = false;
+  deductionError = '';
+  private deductionModal: any = null;
+
+  /** Click on the Monthly Deduction amount → date-wise breakdown from the salary engine + saved bill. */
+  openDeductionBreakdown(item: any): void {
+    this.deductionFor = item;
+    this.deductionDetail = null;
+    this.deductionError = '';
+    this.deductionLoading = true;
+
+    const el = document.getElementById('DeductionBreakdownModal');
+    if (el) {
+      this.deductionModal = bootstrap.Modal.getOrCreateInstance(el);
+      this.deductionModal.show();
+    }
+
+    this.payroll
+      .getSalaryDeductionBreakdown({
+        employeeId: item?.employeeId,
+        month: item?.month,
+        year: item?.year,
+        bill_id: item?.bill_id,
+      })
+      .subscribe({
+        next: (response: any) => {
+          this.deductionLoading = false;
+          const status = this.statusService.handleResponseStatus(response?.status, response?.message || '');
+          if (status === true) {
+            this.deductionDetail = response.data || null;
+          } else if (status === 'expired') {
+            this.deductionModal?.hide();
+            this.router.navigate(['login']);
+          } else {
+            this.deductionError = response?.message || 'Could not load the deduction breakdown';
+          }
+        },
+        error: (err: any) => {
+          this.deductionLoading = false;
+          this.deductionError = err?.error?.message || 'Could not load the deduction breakdown';
+        },
+      });
+  }
+
+  closeDeductionBreakdown(): void {
+    this.deductionModal?.hide();
+  }
+
+  deductionCategoryClass(key: string): string {
+    switch (key) {
+      case 'absent': return 'bg-label-danger';
+      case 'halfday': return 'bg-label-warning';
+      case 'late': return 'bg-label-info';
+      case 'leave': return 'bg-label-primary';
+      case 'exit': return 'bg-label-secondary';
+      default: return 'bg-label-secondary';
+    }
+  }
+
+  regularizationStatusClass(status: string): string {
+    if (status === 'approved') return 'bg-label-success';
+    if (status === 'rejected') return 'bg-label-danger';
+    return 'bg-label-warning';
+  }
+
+  leaveDurationLabel(d: string): string {
+    return d === 'first_half' ? 'First Half' : d === 'second_half' ? 'Second Half' : 'Full Day';
+  }
+
+  monthLabel(month: any, year: any): string {
+    const m = Number(month);
+    if (!m || !year) return '';
+    return new Date(Number(year), m - 1, 1).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
   }
 
   getPaySlip(item: any) {

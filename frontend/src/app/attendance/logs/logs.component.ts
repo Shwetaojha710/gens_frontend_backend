@@ -251,7 +251,7 @@ export class LogsComponent implements AfterViewChecked {
             'On Leave': 'L',
             'Holiday': 'H',
             'First Half': 'FH',
-            'Second Half': 'H',
+            'Second Half': 'SH', // was 'H' → second-half leave showed as Holiday
           };
 
           this.AttendanceMasterList = this.AttendanceMasterList.map((item: any) => ({
@@ -265,6 +265,8 @@ export class LogsComponent implements AfterViewChecked {
           this.AttendanceMasterList.forEach((employee: any) => {
 
             employee.dayTime = {};
+            // Extra per-day info: half-day leave on a worked day + regularization request
+            employee.dayMeta = {};
 
             this.dayList.forEach(day => {
 
@@ -273,6 +275,11 @@ export class LogsComponent implements AfterViewChecked {
               const match = employee.data.find((entry: any) =>
                 entry.date.endsWith(`-${dayNum}`)
               );
+              employee.dayMeta[day] = {
+                date: match?.date || null,
+                halfDay: match?.halfDay || null,
+                regularization: match?.regularization || null,
+              };
 
               //s Format Time Function
               const formatTime = (dateTime: string) => {
@@ -714,6 +721,77 @@ export class LogsComponent implements AfterViewChecked {
     });
 
   }
+  /** Half-day leave badge only when the day also shows attendance times (FH/SH days already say FH/SH). */
+  showHalfDayBadge(employee: any, day: string): boolean {
+    const meta = employee?.dayMeta?.[day];
+    const text = employee?.dayTime?.[day];
+    return !!meta?.halfDay && !!text && text !== meta.halfDay && text !== '--' && text.includes('-');
+  }
+
+  regularizationIcon(status: string): string {
+    if (status === 'approved') return 'fa-solid fa-check';
+    if (status === 'rejected') return 'fa-solid fa-xmark';
+    return 'fa-regular fa-clock';
+  }
+
+  /** Click on the R badge: show the request and approve / reject it (same API as the Regularize page). */
+  openRegularization(employee: any, day: string): void {
+    const reg = employee?.dayMeta?.[day]?.regularization;
+    if (!reg) return;
+    const date = employee?.dayMeta?.[day]?.date || day;
+    const esc = (v: any) =>
+      String(v ?? '—').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' } as any)[c]);
+    const fmt = (v: any) => {
+      if (!v) return '—';
+      const s = String(v);
+      const m = s.match(/(\d{1,2}:\d{2})/);
+      return m ? m[1] : s;
+    };
+    const statusLabel = reg.status === 'approved' ? 'Approved' : reg.status === 'rejected' ? 'Rejected' : 'Pending';
+    const html = `
+      <div style="text-align:left;font-size:14px;line-height:1.7">
+        <div><b>Employee:</b> ${esc(employee.employee_name)} (${esc(employee.empCode)})</div>
+        <div><b>Date:</b> ${esc(date)}</div>
+        <div><b>Current punch:</b> ${esc(employee.dayTime?.[day])}</div>
+        <div><b>Requested In:</b> ${esc(fmt(reg.inTimeRequested))} &nbsp; <b>Out:</b> ${esc(fmt(reg.outTimeRequested))}</div>
+        <div><b>Reason:</b> ${esc(reg.reason)}</div>
+        <div><b>Status:</b> ${esc(statusLabel)}</div>
+      </div>`;
+
+    if (reg.status !== 'pending') {
+      Swal.fire({ title: 'Regularization request', html, icon: reg.status === 'approved' ? 'success' : 'info' });
+      return;
+    }
+
+    Swal.fire({
+      title: 'Regularization request',
+      html,
+      icon: 'question',
+      showCancelButton: true,
+      showDenyButton: true,
+      confirmButtonText: 'Approve',
+      denyButtonText: 'Reject',
+      cancelButtonText: 'Close',
+      reverseButtons: true,
+    }).then((result) => {
+      if (!result.isConfirmed && !result.isDenied) return;
+      const status = result.isConfirmed ? 'approved' : 'rejected';
+      this.master.UpdateApplyRegularizeStatus({ ids: [reg.id], status }).subscribe({
+        next: (res: any) => {
+          if (res?.status === true) {
+            this.notyf.success(res?.message || `Regularization ${status}`);
+            this.fetchAttendance();
+          } else if (res?.status === 'expired') {
+            this.router.navigate(['login']);
+          } else {
+            this.notyf.error(res?.message || `Could not ${status === 'approved' ? 'approve' : 'reject'} request`);
+          }
+        },
+        error: (err: any) => this.notyf.error(err?.error?.message || 'Could not update regularization'),
+      });
+    });
+  }
+
   getStatusClass(status: any): string {
     switch (status) {
       case 'pending': return 'bg-light-warning';

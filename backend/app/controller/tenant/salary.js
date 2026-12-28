@@ -26,6 +26,7 @@ const comp_off = require("../../models/comp_off");
 const { literal } = require("sequelize");
 const { writeAudit } = require("../../helper/auditLog");
 const { markArrearsPaid } = require("./arrear");
+const { casualLeaveCreditForMonth, loadLeaveCreditSettings } = require("../../helper/initialCasualLeave");
 
 
 const dayMap = {
@@ -2863,9 +2864,13 @@ exports.generateSalary = async (req, res) => {
         currentMonth == 12 ? Number(emp.year) + 1 : Number(emp.year);
 
       // --- Next month CL credit + carry-forward ---
-      // Rule: joining month + next 2 months → 1 CL each; from 4th month → 2 CL.
-      // Example: join April → Apr/May/Jun = 1 each, July onwards = 2.
+      // Credit comes from the branch leave-credit setting.
+      // Joining month: full credit before the cutoff day, half credit through the no-credit day, and 0 after that day.
+      // During probation: probation monthly credit.
+      // After probation: post-probation credit, plus the joining half credit once
+      // in the month probation ends.
       // Remaining next month = unused CL this month (carry) + new month credit.
+      const leaveCreditSettings = await loadLeaveCreditSettings(tenantId, branchId);
       for (const leaveData of emp.leavebalance || []) {
         if (!isCLLeaveName(leaveData.leave_name)) continue;
 
@@ -2888,7 +2893,7 @@ exports.generateSalary = async (req, res) => {
         const nextYear =
           currentMonth == 12 ? Number(emp.year) + 1 : Number(emp.year);
 
-        let monthlyCLAddition = 2;
+        let monthlyCLAddition = leaveCreditSettings.postProbationCredit;
         const joiningDate =
           emp.joiningDate ||
           (
@@ -2901,17 +2906,8 @@ exports.generateSalary = async (req, res) => {
           )?.joiningDate;
 
         if (joiningDate) {
-          const joiningMonthStart = moment(joiningDate).startOf("month");
-          const nextMonthStart = moment(
-            `${nextYear}-${String(nextMonth).padStart(2, "0")}-01`,
-            "YYYY-MM-DD",
-          );
-          const monthsSinceJoining = nextMonthStart.diff(
-            joiningMonthStart,
-            "months",
-          );
-          // 0,1,2 (first 3 months incl. joining) → 1; 3+ → 2
-          monthlyCLAddition = monthsSinceJoining < 3 ? 1 : 2;
+          const credit = casualLeaveCreditForMonth(joiningDate, nextYear, nextMonth, leaveCreditSettings);
+          if (credit != null) monthlyCLAddition = credit;
         }
 
         // Next month balance = old unused CL + new credit
@@ -3126,6 +3122,31 @@ console.log("Total Salary:", finalTotal);
     if (GetSalaryList.length == 0) {
       return Helper.response(false, "No Data Found", {}, res, 200);
     }
+
+    // Monthly deduction per bill = saved DED rows (employee side; employer contributions excluded),
+    // same split as the salary View popup. One batched query — shown as a clickable amount in the list.
+    const monthlyDeductionByBill = {};
+    try {
+      const billIds = [...new Set(GetSalaryList.map((b) => b.bill_id).filter(Boolean))];
+      if (billIds.length) {
+        const dedInfo = await bill_info.findAll({
+          where: { tenantId, branchId, month, year, pay_code: "DED", bill_id: { [Op.in]: billIds } },
+          attributes: ["bill_id", "pay_component_id", "amount"],
+          raw: true,
+        });
+        const compIds = [...new Set(dedInfo.map((d) => d.pay_component_id).filter(Boolean))];
+        const comps = compIds.length
+          ? await deductionS.findAll({ where: { tenantId, branchId, id: { [Op.in]: compIds } }, attributes: ["id", "name"], raw: true })
+          : [];
+        const nameById = Object.fromEntries(comps.map((c) => [c.id, c.name || ""]));
+        for (const d of dedInfo) {
+          if (/employer/i.test(nameById[d.pay_component_id] || "")) continue;
+          monthlyDeductionByBill[d.bill_id] = (monthlyDeductionByBill[d.bill_id] || 0) + Number(d.amount || 0);
+        }
+      }
+    } catch (e) {
+      console.error("GeneratedSalaryList monthly deduction", e.message);
+    }
     // Get start and end date of the month
     const startOfMonth = new Date(year, month - 1, 1);
     const endOfMonth = new Date(year, month, 0, 23, 59, 59);
@@ -3260,6 +3281,7 @@ console.log("Total Salary:", finalTotal);
           ifscCode: bankDetails?.ifscCode,
           net_amount: Math.round(item?.net_amount).toFixed(0) ?? 0,
           TotalSalary: Math.round(Ctc?.finalCTC / 12).toFixed(0) ?? 0,
+          monthly_deduction: Math.round(monthlyDeductionByBill[item?.bill_id] || 0),
           leaveTaken: fullDays ?? 0,
           halfDays: halfDays ?? 0,
           allowedLeave:
@@ -5182,9 +5204,13 @@ exports.calculateAttendance = async (req, res) => {
       attributes: ["employeeId"],
     });
 
-    employeeId = employeeId.filter((item) => {
-      return !employees.some((emp) => emp.employeeId == item);
-    });
+    // Skip employees whose salary is already generated — except for the read-only
+    // deduction breakdown (internal call sets req.__includeGenerated, never from the client).
+    if (!req.__includeGenerated) {
+      employeeId = employeeId.filter((item) => {
+        return !employees.some((emp) => emp.employeeId == item);
+      });
+    }
     // Real punches only — exclude uploaded Week Off markers (check_in_time = WEEK_OFF)
     const attendanceEmployees = await attendance.findAll({
       where: {
@@ -6112,6 +6138,7 @@ exports.calculateAttendance = async (req, res) => {
         const endOfDayUTC = `${dayStr} 23:59:59`;
         if (new Date(newEnddate) < new Date(date)) {
           absentdaysArr.push({
+            units: 1,
             date: dayStr,
             reason: "Left Employee",
           });
@@ -6126,12 +6153,14 @@ exports.calculateAttendance = async (req, res) => {
             sandwichLeave.leavestatus === "unpaid"
           ) {
             absentdaysArr.push({
+              units: 1,
               date: dayStr,
               reason: "Sandwich leave unpaid",
             });
             absentDays++;
           } else if (isUnpaidCutLeave(sandwichLeave)) {
             absentdaysArr.push({
+              units: 1,
               date: dayStr,
               reason: `Leave ${leaveAppStatusOf(sandwichLeave) || sandwichLeave.leavestatus || "unpaid"} - LOP`,
             });
@@ -6180,6 +6209,7 @@ exports.calculateAttendance = async (req, res) => {
         // Punch in without punch out is a half day, not a full absence.
         if (hasRealCheckIn && !hasRealCheckOut) {
           absentdaysArr.push({
+            units: 0.5,
             date: dayStr,
             reason: "Punch out missing halfDays",
           });
@@ -6216,6 +6246,7 @@ exports.calculateAttendance = async (req, res) => {
           } else if (isUnpaidCutLeave(leaveType)) {
             // Pending, rejected, or balance-exhausted unpaid leave with no punch.
             absentdaysArr.push({
+              units: 1,
               date: dayStr,
               reason: `Leave ${leaveAppStatusOf(leaveType) || leaveType.leavestatus || "unpaid"} - LOP`,
             });
@@ -6225,6 +6256,7 @@ exports.calculateAttendance = async (req, res) => {
             leaveType.leavestatus === "unpaid"
           ) {
             absentdaysArr.push({
+              units: 1,
               date: dayStr,
               reason: "Sandwich leave unpaid",
             });
@@ -6233,12 +6265,14 @@ exports.calculateAttendance = async (req, res) => {
             fullDays++;
           } else if (leaveType?.duration_type == "half_full") {
             absentdaysArr.push({
+              units: 0.5,
               date: dayStr,
               reason: "halfDays applied",
             });
             halfDays++;
           } else {
             absentdaysArr.push({
+              units: 1,
               date: dayStr,
               reason: "Attendance and Leave not available",
             });
@@ -6266,6 +6300,7 @@ exports.calculateAttendance = async (req, res) => {
           const leaveTypeBad = leaveDateMap[dayStr];
           if (isUnpaidCutLeave(leaveTypeBad)) {
             absentdaysArr.push({
+              units: 1,
               date: dayStr,
               reason: `Leave ${leaveAppStatusOf(leaveTypeBad) || leaveTypeBad.leavestatus || "unpaid"} - LOP`,
             });
@@ -6281,6 +6316,7 @@ exports.calculateAttendance = async (req, res) => {
             }
           } else {
             absentdaysArr.push({
+              units: 1,
               date: dayStr,
               reason: "Invalid attendance punch",
             });
@@ -6327,6 +6363,7 @@ exports.calculateAttendance = async (req, res) => {
             halfDays++;
           } else {
             absentdaysArr.push({
+              units: 1,
               date: dayStr,
               reason: "Late Attendance",
             });
@@ -6342,6 +6379,7 @@ exports.calculateAttendance = async (req, res) => {
             fullDays++;
           } else {
             absentdaysArr.push({
+              units: 0.5,
               date: dayStr,
               reason: "late Attendance halfDays",
             });
@@ -6359,6 +6397,7 @@ exports.calculateAttendance = async (req, res) => {
               fullDays++;
             } else {
               absentdaysArr.push({
+                units: 0.5,
                 date: dayStr,
                 reason: "late attendance halfDays",
               });
@@ -6387,6 +6426,7 @@ exports.calculateAttendance = async (req, res) => {
               fullDays++;
             } else {
               absentdaysArr.push({
+                units: 0.5,
                 date: dayStr,
                 reason: "Early checkout - no approved leave",
               });
@@ -7395,3 +7435,376 @@ exports.calculateAttendance = async (req, res) => {
 //     return Helper.response(false, error?.message, [], res, 500);
 //   }
 // };
+
+// =====================================================================
+// SALARY DEDUCTION BREAKDOWN (read-only)
+// Generated Salary List → click "Monthly Deduction" → date-wise breakdown.
+//  • Saved figures (bill_info DED rows) are the truth for the salary that was paid.
+//  • Date-wise rows come from the SAME attendance engine used to generate salary
+//    (calculateAttendance → absentdaysArr with units), run read-only.
+//  • Leave + regularization records of the month are attached as source records.
+// Nothing is written to the database.
+// =====================================================================
+const AttendanceRegularizationForBreakdown = require("../../models/attendance_regularization");
+
+/** Run calculateAttendance for one employee without the HTTP layer (read-only). */
+const runAttendanceCalcForBreakdown = (users, employeeId, month, year) =>
+  new Promise((resolve) => {
+    const fakeReq = { users, body: { employeeId: [employeeId], month, year }, __includeGenerated: true };
+    let code = 200;
+    const fakeRes = {
+      status(c) {
+        code = c;
+        return this;
+      },
+      json(payload) {
+        resolve({ code, payload });
+        return this;
+      },
+      send(payload) {
+        resolve({ code, payload });
+        return this;
+      },
+    };
+    Promise.resolve(exports.calculateAttendance(fakeReq, fakeRes)).catch((err) =>
+      resolve({ code: 500, payload: { status: false, message: err?.message } }),
+    );
+  });
+
+/** Map an attendance-engine reason to a category shown in the breakdown. */
+const classifyDeductionReason = (reason) => {
+  const r = String(reason || "").toLowerCase();
+  if (r === "left employee") return { category: "exit", label: "Not employed (after exit)" };
+  if (r.includes("sandwich")) return { category: "leave", label: "Sandwich leave (unpaid / LOP)" };
+  if (r.startsWith("leave ")) {
+    if (r.includes("pending")) return { category: "leave", label: "Leave pending approval (LOP)" };
+    if (r.includes("rejected")) return { category: "leave", label: "Leave rejected (LOP)" };
+    return { category: "leave", label: "Unpaid leave / no balance (LOP)" };
+  }
+  if (r.includes("late")) return { category: "late", label: "Late attendance" };
+  if (r.includes("early checkout")) return { category: "halfday", label: "Early checkout" };
+  if (r.includes("punch out missing")) return { category: "halfday", label: "Punch-out missing" };
+  if (r.includes("halfdays")) return { category: "halfday", label: "Half day" };
+  if (r.includes("invalid attendance")) return { category: "absent", label: "Invalid punch" };
+  return { category: "absent", label: "Absent" };
+};
+
+exports.salaryDeductionBreakdown = async (req, res) => {
+  try {
+    const tenantId = req.users?.tenantId;
+    const branchId = req.users?.branchId;
+    if (!branchId || branchId == "null") {
+      return Helper.response(false, "branchId is required!", {}, res, 200);
+    }
+    const { employeeId, month, year, bill_id, preview } = req.body || {};
+    // preview = Generate Salary → Salary List (before the salary is saved): no bill needed,
+    // date-wise rows come straight from the attendance engine. Without `preview` the API
+    // behaves exactly as before (bill required).
+    const isPreview = preview === true || preview === "true";
+    if (!tenantId || !employeeId || !month || !year) {
+      return Helper.response(false, "employeeId, month and year are required", {}, res, 400);
+    }
+
+    // ---------- Saved salary (the bill that was generated) ----------
+    const billRow = await bill.findOne({
+      where: {
+        tenantId,
+        branchId,
+        employeeId,
+        month,
+        year,
+        status: "active",
+        ...(bill_id ? { bill_id } : {}),
+      },
+      raw: true,
+      order: [["createdAt", "desc"]],
+    });
+    if (!billRow && !isPreview) {
+      return Helper.response(false, "Salary is not generated for this employee and month", {}, res, 200);
+    }
+
+    const dedRows = billRow
+      ? await bill_info.findAll({
+          where: { tenantId, branchId, bill_id: billRow.bill_id, month, year, pay_code: "DED" },
+          raw: true,
+        })
+      : [];
+    const compIds = [...new Set(dedRows.map((r) => r.pay_component_id).filter(Boolean))];
+    const comps = compIds.length
+      ? await deductionS.findAll({ where: { tenantId, branchId, id: { [Op.in]: compIds } }, raw: true })
+      : [];
+    const compById = Object.fromEntries(comps.map((c) => [c.id, c]));
+
+    const savedComponents = dedRows.map((r) => {
+      const name = compById[r.pay_component_id]?.name || "Deduction";
+      return {
+        id: r.id,
+        componentId: r.pay_component_id,
+        name,
+        amount: Math.round(Number(r.amount || 0) * 100) / 100,
+        isEmployer: /employer/i.test(name),
+        kind: /^leave deduction$/i.test(name) ? "attendance" : /^penalty$/i.test(name) ? "penalty" : "other",
+      };
+    });
+    const employeeSide = savedComponents.filter((c) => !c.isEmployer);
+    const savedLeaveDeduction = employeeSide.filter((c) => c.kind === "attendance").reduce((s, c) => s + c.amount, 0);
+    const savedPenalty = employeeSide.filter((c) => c.kind === "penalty").reduce((s, c) => s + c.amount, 0);
+    const savedOther = employeeSide.filter((c) => c.kind === "other");
+    const savedTotal = employeeSide.reduce((s, c) => s + c.amount, 0);
+    const employerTotal = savedComponents.filter((c) => c.isEmployer).reduce((s, c) => s + c.amount, 0);
+
+    // ---------- Date-wise rows from the salary attendance engine ----------
+    let calc = null;
+    let calcMessage = null;
+    const calcRes = await runAttendanceCalcForBreakdown(req.users, employeeId, Number(month), Number(year));
+    if (calcRes?.payload?.status === true && Array.isArray(calcRes.payload.data) && calcRes.payload.data.length) {
+      calc = calcRes.payload.data[0];
+    } else {
+      calcMessage = calcRes?.payload?.message || "Attendance details could not be calculated";
+    }
+
+    // Exact per-day rate the engine used: its LOP = round(lopUnits × exactPerDay), while the
+    // perDaySalary it returns is rounded — derive the exact rate so date-wise rows add up exactly.
+    const calcLopUnits = calc ? Math.max(0, Number(calc.employmentDays || 0) - Number(calc.fullDays || 0)) : 0;
+    const exactPerDay =
+      calc && calcLopUnits > 0 && Number(calc.totalDeduction) > 0
+        ? Number(calc.totalDeduction) / calcLopUnits
+        : Number(calc?.perDaySalary || 0);
+    const perDay = Math.round(exactPerDay * 100) / 100;
+    const monthStart = moment(`${year}-${String(month).padStart(2, "0")}-01`, "YYYY-MM-DD");
+    const monthStartStr = monthStart.format("YYYY-MM-DD");
+    const monthEndStr = monthStart.clone().endOf("month").format("YYYY-MM-DD");
+
+    // Regularization requests of the month (all statuses) — source records
+    const regRows = await AttendanceRegularizationForBreakdown.findAll({
+      where: { tenantId, branchId, employeeId, attendanceDate: { [Op.between]: [monthStartStr, monthEndStr] } },
+      attributes: ["id", "attendanceDate", "inTimeRequested", "outTimeRequested", "reason", "status", "createdAt"],
+      order: [["createdAt", "ASC"]],
+      raw: true,
+    });
+    const regByDate = {};
+    regRows.forEach((r) => {
+      regByDate[String(r.attendanceDate).slice(0, 10)] = r;
+    });
+
+    // Leave applications overlapping the month — source records
+    const leaveRows = await leave_application.findAll({
+      where: {
+        tenantId,
+        branchId,
+        employeeId,
+        status: { [Op.ne]: "self_declined" },
+        fromDate: { [Op.lte]: monthEndStr },
+        toDate: { [Op.gte]: monthStartStr },
+      },
+      raw: true,
+    });
+    const leaveTypeIds = [...new Set(leaveRows.map((l) => l.leaveTypeId).filter(Boolean))];
+    const leaveTypes = leaveTypeIds.length
+      ? await leaveMaster.findAll({ where: { id: { [Op.in]: leaveTypeIds } }, raw: true })
+      : [];
+    const leaveTypeName = Object.fromEntries(leaveTypes.map((l) => [l.id, l.leaveName]));
+    const leaveByDate = {};
+    leaveRows.forEach((l) => {
+      let d = moment(l.fromDate).startOf("day");
+      const to = moment(l.toDate).startOf("day");
+      while (d.isSameOrBefore(to)) {
+        const key = d.format("YYYY-MM-DD");
+        if (key >= monthStartStr && key <= monthEndStr) leaveByDate[key] = l;
+        d.add(1, "day");
+      }
+    });
+
+    // Attendance rows of the month — exact source record for every date
+    const attRows = await attendance.findAll({
+      where: {
+        tenantId,
+        branchId,
+        employeeId,
+        [Op.or]: [
+          { date: { [Op.between]: [monthStartStr, monthEndStr] } },
+          { month: Number(month), year: Number(year) },
+        ],
+      },
+      attributes: ["id", "date", "check_in_time", "check_out_time", "is_present"],
+      raw: true,
+    });
+    const attByDate = {};
+    attRows.forEach((a) => {
+      const key = a.date
+        ? String(a.date).slice(0, 10)
+        : a.check_in_time && !/^(WEEK_OFF|WO)$/i.test(String(a.check_in_time))
+          ? moment(a.check_in_time).format("YYYY-MM-DD")
+          : null;
+      if (key && key >= monthStartStr && key <= monthEndStr) attByDate[key] = a;
+    });
+    const punchTime = (v) => {
+      if (!v || /^(WEEK_OFF|WO)$/i.test(String(v))) return null;
+      const m = moment(v, ["YYYY-MM-DD HH:mm:ss", "YYYY-MM-DD HH:mm", moment.ISO_8601]);
+      return m.isValid() ? m.format("HH:mm") : null;
+    };
+
+    // One row per date (the engine never deducts the same date twice); keep first.
+    const seen = new Set();
+    const items = [];
+    for (const row of calc?.absentdaysArr || []) {
+      const date = String(row.date || "").slice(0, 10);
+      if (!date || seen.has(date)) continue;
+      seen.add(date);
+      const { category, label } = classifyDeductionReason(row.reason);
+      const units = category === "exit" ? 0 : Number(row.units || 0);
+      const amount = Math.round(units * exactPerDay * 100) / 100;
+      const leave = leaveByDate[date] || null;
+      const reg = regByDate[date] || null;
+      const att = attByDate[date] || null;
+      items.push({
+        date,
+        day: moment(date).format("dddd"),
+        category,
+        type: label,
+        reason: row.reason,
+        units,
+        amount,
+        calculation:
+          category === "exit"
+            ? "Not deducted — salary is pro-rated to the employment period"
+            : `${units} day × ₹${perDay} per day`,
+        source: leave
+          ? {
+              type: "leave",
+              id: leave.id,
+              status: leave.status,
+              leaveType: leaveTypeName[leave.leaveTypeId] || "Leave",
+              duration: leave.duration_type,
+              fromDate: leave.fromDate ? String(leave.fromDate).slice(0, 10) : null,
+              toDate: leave.toDate ? String(leave.toDate).slice(0, 10) : null,
+              days: leave.days ?? null,
+              reason: leave.reason || leave.leave_reason || null,
+            }
+          : { type: "attendance" },
+        // Exact attendance record of the date (null = no punch / no row)
+        attendance: att
+          ? { id: att.id, checkIn: punchTime(att.check_in_time), checkOut: punchTime(att.check_out_time), isPresent: !!att.is_present }
+          : null,
+        regularization: reg
+          ? { id: reg.id, status: reg.status, inTimeRequested: reg.inTimeRequested, outTimeRequested: reg.outTimeRequested, reason: reg.reason }
+          : null,
+      });
+    }
+    items.sort((a, b) => a.date.localeCompare(b.date));
+
+    // Make the date-wise rows add up exactly to the engine's rounded LOP figure
+    // (put the paisa rounding on the last deducted row).
+    if (calc && Number(calc.totalDeduction) > 0) {
+      const deducted = items.filter((i) => i.units > 0);
+      const unitsSum = deducted.reduce((s, r) => s + r.units, 0);
+      if (deducted.length && Math.abs(unitsSum - calcLopUnits) < 1e-9) {
+        const sumNow = deducted.reduce((s, r) => s + r.amount, 0);
+        const diff = Math.round((Number(calc.totalDeduction) - sumNow) * 100) / 100;
+        if (diff !== 0 && Math.abs(diff) < deducted.length) {
+          const last = deducted[deducted.length - 1];
+          last.amount = Math.round((last.amount + diff) * 100) / 100;
+        }
+      }
+    }
+
+    // Category totals (date-wise) + saved penalty / other components
+    const catDefs = [
+      ["absent", "Absent"],
+      ["halfday", "Half day"],
+      ["late", "Late attendance"],
+      ["leave", "Leave (unpaid / LOP)"],
+      ["exit", "Not employed (after exit)"],
+    ];
+    const categories = catDefs
+      .map(([key, label]) => {
+        const rows = items.filter((i) => i.category === key);
+        return {
+          key,
+          label,
+          count: rows.length,
+          units: rows.reduce((s, r) => s + r.units, 0),
+          amount: Math.round(rows.reduce((s, r) => s + r.amount, 0) * 100) / 100,
+        };
+      })
+      .filter((c) => c.count > 0);
+    const dateWiseTotal = Math.round(items.reduce((s, r) => s + r.amount, 0) * 100) / 100;
+
+    // Paid leaves (approved, not deducted) — shown for completeness, amount 0
+    const deductedDates = new Set(items.map((i) => i.date));
+    const paidLeaves = Object.entries(leaveByDate)
+      .filter(([date, l]) => l.status === "approved" && !deductedDates.has(date))
+      .map(([date, l]) => ({
+        date,
+        day: moment(date).format("dddd"),
+        leaveType: leaveTypeName[l.leaveTypeId] || "Leave",
+        duration: l.duration_type,
+        status: l.status,
+      }))
+      .sort((a, b) => a.date.localeCompare(b.date));
+
+    // Reconciliation: date-wise (current data) vs the saved Leave Deduction
+    const difference = billRow
+      ? Math.round((savedLeaveDeduction - dateWiseTotal) * 100) / 100
+      : Math.round((Number(calc?.totalDeduction || 0) - dateWiseTotal) * 100) / 100;
+    const notes = [];
+    if (!calc) notes.push(calcMessage);
+    if (calc && billRow && Math.abs(difference) >= 1) {
+      notes.push(
+        `Saved Leave Deduction is ₹${savedLeaveDeduction}; the date-wise rows add up to ₹${dateWiseTotal} with today's attendance/leave data. ` +
+          "The difference usually means attendance, leave or regularization changed after the salary was generated (revert and regenerate to apply).",
+      );
+    }
+
+    return Helper.response(
+      true,
+      "Deduction breakdown",
+      {
+        employeeId,
+        month: Number(month),
+        year: Number(year),
+        bill_id: billRow ? billRow.bill_id : null,
+        preview: !billRow,
+        // Salary already saved for this month → changes need revert + regenerate (existing rule)
+        alreadyGenerated: !!billRow,
+        summary: {
+          perDaySalary: perDay,
+          employmentDays: calc?.employmentDays ?? null,
+          paidUnits: calc?.fullDays ?? null,
+          lopUnits: calc ? calcLopUnits : null,
+          recalculatedLeaveDeduction: calc ? Number(calc.totalDeduction || 0) : null,
+          lateDays: calc?.lateDays ?? null,
+          graceLateUsed: calc?.graceLateUsed ?? null,
+          savedLeaveDeduction: Math.round(savedLeaveDeduction * 100) / 100,
+          savedPenalty: Math.round(savedPenalty * 100) / 100,
+          savedTotalDeduction: Math.round(savedTotal * 100) / 100,
+          employerContribution: Math.round(employerTotal * 100) / 100,
+          dateWiseTotal,
+          difference,
+          netPay: billRow ? Math.round(Number(billRow.net_amount || 0)) : null,
+        },
+        categories,
+        items,
+        savedComponents: employeeSide,
+        otherComponents: savedOther,
+        employerComponents: savedComponents.filter((c) => c.isEmployer),
+        paidLeaves,
+        regularizations: regRows.map((r) => ({
+          id: r.id,
+          date: String(r.attendanceDate).slice(0, 10),
+          status: r.status,
+          inTimeRequested: r.inTimeRequested,
+          outTimeRequested: r.outTimeRequested,
+          reason: r.reason,
+          affectsDeduction: deductedDates.has(String(r.attendanceDate).slice(0, 10)),
+        })),
+        notes,
+      },
+      res,
+      200,
+    );
+  } catch (error) {
+    console.error("salaryDeductionBreakdown", error);
+    return Helper.response(false, error?.message || "Could not build deduction breakdown", {}, res, 500);
+  }
+};

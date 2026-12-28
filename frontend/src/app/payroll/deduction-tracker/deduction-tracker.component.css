@@ -1,0 +1,235 @@
+.dt-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1080;
+  background: rgba(15, 23, 42, 0.45);
+}
+
+.dt-panel {
+  position: fixed;
+  z-index: 1081;
+  top: 3vh;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(1100px, calc(100vw - 24px));
+  max-height: 94vh;
+  display: flex;
+  flex-direction: column;
+  background: #fff;
+  border-radius: 14px;
+  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.3);
+}
+
+.dt-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.dt-body {
+  padding: 14px 18px 18px;
+  overflow-y: auto;
+}
+
+.dt-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.dt-summary > div {
+  display: flex;
+  flex-direction: column;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: #f8fafc;
+  border: 1px solid #eef2f7;
+}
+
+.dt-summary span {
+  font-size: 11px;
+  color: #64748b;
+}
+
+.dt-summary b {
+  font-size: 15px;
+  color: #0f2942;
+}
+
+.dt-summary__total {
+  background: #fef2f2 !important;
+  border-color: #fecaca !important;
+}
+
+.dt-summary__total b {
+  color: #b91c1c;
+}
+
+.dt-cats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.dt-cat {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid #e2e8f0;
+  background: #fff;
+  font-size: 12px;
+  color: #334155;
+  cursor: pointer;
+}
+
+.dt-cat.is-active {
+  border-color: #0d9488;
+  box-shadow: 0 0 0 2px rgba(13, 148, 136, 0.18);
+}
+
+.dt-table thead th {
+  font-size: 11px;
+  text-transform: uppercase;
+  color: #475569;
+  background: #f1f5f9;
+  white-space: nowrap;
+}
+
+.dt-row {
+  cursor: pointer;
+}
+
+.dt-row:hover td,
+.dt-row.is-open td {
+  background: #f8fafc;
+}
+
+.dt-detail > td {
+  background: #fbfdff;
+  border-left: 3px solid #0d9488;
+}
+
+.dt-hint {
+  margin: 0 0 8px;
+  font-size: 12.5px;
+  color: #334155;
+}
+
+.dt-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 10px;
+}
+
+.dt-card {
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid #e2e8f0;
+  background: #fff;
+  font-size: 13px;
+}
+
+.dt-card h6 {
+  margin: 0 0 6px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.dt-edit {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: flex-end;
+}
+
+.dt-edit label {
+  display: flex;
+  flex-direction: column;
+  font-size: 11px;
+  color: #64748b;
+}
+
+.dt-badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: capitalize;
+  white-space: nowrap;
+}
+
+.dt-cat--absent { background: #fee2e2; color: #b91c1c; }
+.dt-cat--half { background: #fef3c7; color: #b45309; }
+.dt-cat--late { background: #e0f2fe; color: #0369a1; }
+.dt-cat--leave { background: #ede9fe; color: #6d28d9; }
+.dt-cat--exit { background: #e2e8f0; color: #475569; }
+.dt-cat--other { background: #f1f5f9; color: #334155; }
+.dt-cat--penalty { background: #fff7ed; color: #c2410c; cursor: default; }
+
+.dt-st--ok { background: #dcfce7; color: #15803d; }
+.dt-st--warn { background: #fef3c7; color: #b45309; }
+.dt-st--bad { background: #fee2e2; color: #b91c1c; }
+.dt-st--muted { background: #f1f5f9; color: #475569; }
+
+.dt-section {
+  margin-top: 14px;
+  padding-top: 10px;
+  border-top: 1px dashed #e2e8f0;
+}
+
+.dt-section h6 {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.dt-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dt-list__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: #f8fafc;
+  font-size: 13px;
+}
+
+.btn-xs {
+  padding: 2px 8px;
+  font-size: 12px;
+}
+
+/* Admin dark theme */
+:host-context(html.dark) .dt-panel,
+:host-context([data-bs-theme='dark']) .dt-panel {
+  background: #1e293b;
+  color: #e2e8f0;
+}
+
+:host-context(html.dark) .dt-summary > div,
+:host-context(html.dark) .dt-card,
+:host-context(html.dark) .dt-list__row,
+:host-context([data-bs-theme='dark']) .dt-summary > div,
+:host-context([data-bs-theme='dark']) .dt-card,
+:host-context([data-bs-theme='dark']) .dt-list__row {
+  background: #0f172a;
+  border-color: #334155;
+}
+
+:host-context(html.dark) .dt-summary b,
+:host-context([data-bs-theme='dark']) .dt-summary b {
+  color: #f1f5f9;
+}

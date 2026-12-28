@@ -81,6 +81,10 @@ baseUrl=environment.apiUrl
   getGeneratedSalaryList(data: any): Observable<any> {
     return this.http.post(`${this.baseUrl}generate-Salary-list`, data);
   }
+  /** Date-wise deduction breakdown. Pass `preview: true` before the salary is generated (Salary List). */
+  getSalaryDeductionBreakdown(data: any): Observable<any> {
+    return this.http.post(`${this.baseUrl}salary-deduction-breakdown`, data);
+  }
   revertSalary(data: any): Observable<any> {
     return this.http.post(`${this.baseUrl}revert-Salary`, data);
   }

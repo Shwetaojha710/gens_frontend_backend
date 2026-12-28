@@ -223,3 +223,16 @@ div:where(.swal2-container) div:where(.swal2-html-container){
   font-size: 14px !important;
 }
 
+
+
+/* Monthly Deduction amount → opens the deduction tracker */
+.deduction-link {
+  color: #b91c1c;
+  font-weight: 600;
+  text-decoration: underline dotted;
+}
+
+.deduction-link i {
+  font-size: 11px;
+  opacity: 0.7;
+}

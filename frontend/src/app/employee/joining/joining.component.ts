@@ -8,13 +8,15 @@ import { StatusService } from '../../services/status.service';
 import { Notyf } from 'notyf';
 import { Router } from '@angular/router';
 import { ValidationUtil } from '../../shared/utils/validation.util';
+import { shiftDropdownOptions } from '../../shared/utils/shift-option.util';
+import { ShiftSelectComponent } from '../../shared/shift-select/shift-select.component';
 import { DataService } from '../../services/data.service';
 import { SearchPaginationComponent } from '../../master/search-pagination/search-pagination.component';
 import Swal from 'sweetalert2';
 
 @Component({
   selector: 'app-joining',
-  imports: [FormsModule, CommonModule, NgSelectModule, SearchPaginationComponent],
+  imports: [FormsModule, CommonModule, NgSelectModule, SearchPaginationComponent, ShiftSelectComponent],
   templateUrl: './joining.component.html',
   styleUrl: './joining.component.css'
 })
@@ -150,12 +152,7 @@ export class JoiningComponent {
         if (data?.status === true) {
           const rows = Array.isArray(data.data) ? data.data : [];
           // getShift returns grouped: [{ shift: 'Day', shifts: [...] }, ...]
-          this.shift = rows
-            .map((g: any) => {
-              const name = (g?.shift ?? g?.value ?? g?.label ?? '').toString().trim();
-              return name ? { value: name, label: name } : null;
-            })
-            .filter(Boolean);
+          this.shift = shiftDropdownOptions(rows);
         } else if (data?.status === 'expired') {
           this.router.navigate(['login']);
         } else {

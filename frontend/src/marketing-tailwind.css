@@ -26,6 +26,14 @@
   font-family: Inter, system-ui, sans-serif;
   color: var(--text-primary);
   background: var(--bg-primary);
+  /*
+   * Scroll-reveal "slide-left / slide-right" (and decorative orbs) start up to 48px outside
+   * their final spot. That widened the page → sideways scroll and content cut at the right
+   * edge on tablet / mobile. `clip` (not `hidden`) trims only that horizontal spill — nothing
+   * visible is hidden and position: sticky (header) keeps working.
+   */
+  max-width: 100%;
+  overflow-x: clip;
 }
 
 .gens-marketing.dark,

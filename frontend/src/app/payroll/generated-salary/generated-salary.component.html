@@ -116,6 +116,7 @@
                 <th>Phone</th>
                 <!-- <th>Designation</th> -->
                 <th>Salary</th>
+                <th>Monthly Deduction</th>
                 <th>PaySlip</th>
                 <th>Actions</th>
               </tr>
@@ -136,6 +137,15 @@
                 <td> {{ item["phone"] }}</td>
                 <!-- <td> {{ item["designation"] }}</td> -->
                 <td>{{ item["net_amount"] }}</td>
+                <td>
+                  <button type="button" class="btn btn-sm ded-amount-btn"
+                    [class.ded-amount-btn--zero]="!(+item['monthly_deduction'])"
+                    (click)="openDeductionBreakdown(item)"
+                    title="View date-wise deduction details">
+                    ₹{{ (+item['monthly_deduction'] || 0) | number:'1.0-0' }}
+                    <i class="fas fa-chevron-right ms-1"></i>
+                  </button>
+                </td>
                 <td>
                   <button type="button" class="btn btn-outline-success btn-sm" (click)="getPaySlip(item)"> Get Payslip
                   </button>
@@ -548,6 +558,212 @@
     </div>
   </div>
 </div> -->
+
+
+<!-- ===== Monthly Deduction Breakdown (read-only) ===== -->
+<div class="modal fade" id="DeductionBreakdownModal" tabindex="-1" aria-labelledby="DeductionBreakdownLabel" aria-hidden="true">
+  <div class="modal-dialog modal-xl modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header">
+        <div>
+          <h5 class="modal-title mb-0" id="DeductionBreakdownLabel">Monthly Deduction Breakdown</h5>
+          <small class="text-muted" *ngIf="deductionFor">
+            {{ deductionFor?.employeeName }} ({{ deductionFor?.empCode }}) · {{ monthLabel(deductionFor?.month, deductionFor?.year) }}
+          </small>
+        </div>
+        <button type="button" class="btn-close" (click)="closeDeductionBreakdown()" aria-label="Close"></button>
+      </div>
+
+      <div class="modal-body">
+        <!-- Loading -->
+        <div *ngIf="deductionLoading" class="text-center py-5 text-muted">
+          <span class="spinner-border spinner-border-sm me-2"></span> Loading deduction details…
+        </div>
+
+        <!-- Error -->
+        <div *ngIf="!deductionLoading && deductionError" class="alert alert-danger mb-0">
+          <i class="fas fa-exclamation-circle me-1"></i> {{ deductionError }}
+          <button type="button" class="btn btn-sm btn-outline-danger ms-2" (click)="openDeductionBreakdown(deductionFor)">Retry</button>
+        </div>
+
+        <ng-container *ngIf="!deductionLoading && !deductionError && deductionDetail as d">
+          <!-- Summary -->
+          <div class="row g-2 mb-3">
+            <div class="col-6 col-md-3">
+              <div class="ded-stat ded-stat--total">
+                <small>Total deduction (salary)</small>
+                <strong>₹{{ d.summary.savedTotalDeduction | number:'1.0-2' }}</strong>
+              </div>
+            </div>
+            <div class="col-6 col-md-3">
+              <div class="ded-stat">
+                <small>Attendance / leave (LOP)</small>
+                <strong>₹{{ d.summary.savedLeaveDeduction | number:'1.0-2' }}</strong>
+              </div>
+            </div>
+            <div class="col-6 col-md-3">
+              <div class="ded-stat">
+                <small>Penalty</small>
+                <strong>₹{{ d.summary.savedPenalty | number:'1.0-2' }}</strong>
+              </div>
+            </div>
+            <div class="col-6 col-md-3">
+              <div class="ded-stat">
+                <small>Net pay</small>
+                <strong>₹{{ d.summary.netPay | number:'1.0-0' }}</strong>
+              </div>
+            </div>
+          </div>
+
+          <div class="d-flex flex-wrap gap-2 mb-3 small">
+            <span class="badge bg-label-secondary" *ngIf="d.summary.perDaySalary">Per-day salary: ₹{{ d.summary.perDaySalary | number:'1.0-2' }}</span>
+            <span class="badge bg-label-secondary" *ngIf="d.summary.employmentDays != null">Employment days: {{ d.summary.employmentDays }}</span>
+            <span class="badge bg-label-secondary" *ngIf="d.summary.paidUnits != null">Paid days: {{ d.summary.paidUnits }}</span>
+            <span class="badge bg-label-secondary" *ngIf="d.summary.lopUnits != null">LOP days: {{ d.summary.lopUnits }}</span>
+            <span class="badge bg-label-secondary" *ngIf="d.summary.lateDays != null">Late days: {{ d.summary.lateDays }} (grace used {{ d.summary.graceLateUsed }})</span>
+          </div>
+
+          <!-- Notes / reconciliation -->
+          <div class="alert alert-warning py-2 small" *ngFor="let n of d.notes">
+            <i class="fas fa-info-circle me-1"></i> {{ n }}
+          </div>
+
+          <!-- Category-wise breakdown -->
+          <h6 class="fw-semibold mb-2">Category-wise breakdown</h6>
+          <div class="table-responsive mb-3">
+            <table class="table table-bordered table-sm align-middle mb-0">
+              <thead class="table-light">
+                <tr><th>Category</th><th class="text-end">Days / count</th><th class="text-end">Amount</th></tr>
+              </thead>
+              <tbody>
+                <tr *ngFor="let c of d.categories">
+                  <td><span class="badge" [ngClass]="deductionCategoryClass(c.key)">{{ c.label }}</span></td>
+                  <td class="text-end">{{ c.units }} day(s) · {{ c.count }} date(s)</td>
+                  <td class="text-end">₹{{ c.amount | number:'1.0-2' }}</td>
+                </tr>
+                <tr *ngIf="d.summary.savedPenalty > 0">
+                  <td><span class="badge bg-label-dark">Penalty</span> <small class="text-muted">(entered at salary generation)</small></td>
+                  <td class="text-end">—</td>
+                  <td class="text-end">₹{{ d.summary.savedPenalty | number:'1.0-2' }}</td>
+                </tr>
+                <tr *ngFor="let o of d.otherComponents" [class.text-muted]="!o.amount">
+                  <td><span class="badge bg-label-secondary">{{ o.name }}</span> <small class="text-muted">(salary component)</small></td>
+                  <td class="text-end">—</td>
+                  <td class="text-end">₹{{ o.amount | number:'1.0-2' }}</td>
+                </tr>
+                <tr *ngIf="!d.categories.length && !(d.summary.savedPenalty > 0) && !d.otherComponents.length">
+                  <td colspan="3" class="text-center text-muted">No deductions this month.</td>
+                </tr>
+              </tbody>
+              <tfoot>
+                <tr class="fw-semibold">
+                  <td>Total deduction in salary</td>
+                  <td></td>
+                  <td class="text-end">₹{{ d.summary.savedTotalDeduction | number:'1.0-2' }}</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+
+          <!-- Date-wise details -->
+          <h6 class="fw-semibold mb-2">Date-wise deductions</h6>
+          <div class="table-responsive mb-3" *ngIf="d.items.length; else noDedDays">
+            <table class="table table-striped table-sm align-middle text-nowrap mb-0">
+              <thead class="table-light">
+                <tr>
+                  <th>#</th><th>Date</th><th>Day</th><th>Type</th><th>Reason</th>
+                  <th class="text-end">Days</th><th>Calculation</th><th class="text-end">Amount</th>
+                  <th>Source record</th><th>Regularization</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr *ngFor="let row of d.items; let i = index">
+                  <td>{{ i + 1 }}</td>
+                  <td>{{ row.date | date:'dd MMM yyyy' }}</td>
+                  <td>{{ row.day }}</td>
+                  <td><span class="badge" [ngClass]="deductionCategoryClass(row.category)">{{ row.type }}</span></td>
+                  <td class="text-wrap" style="min-width: 180px">{{ row.reason }}</td>
+                  <td class="text-end">{{ row.units }}</td>
+                  <td class="text-wrap small text-muted" style="min-width: 160px">{{ row.calculation }}</td>
+                  <td class="text-end fw-semibold">₹{{ row.amount | number:'1.0-2' }}</td>
+                  <td>
+                    <ng-container *ngIf="row.source?.type === 'leave'; else attSrc">
+                      <span class="small">Leave: {{ row.source.leaveType }} ({{ leaveDurationLabel(row.source.duration) }})</span><br />
+                      <span class="badge bg-label-secondary text-capitalize">{{ row.source.status }}</span>
+                    </ng-container>
+                    <ng-template #attSrc><span class="small">Attendance record</span></ng-template>
+                  </td>
+                  <td>
+                    <span *ngIf="row.regularization; else noReg" class="badge text-capitalize"
+                      [ngClass]="regularizationStatusClass(row.regularization.status)"
+                      [title]="row.regularization.reason || ''">
+                      {{ row.regularization.status }}
+                    </span>
+                    <ng-template #noReg><span class="text-muted">—</span></ng-template>
+                  </td>
+                </tr>
+              </tbody>
+              <tfoot>
+                <tr class="fw-semibold">
+                  <td colspan="7">Date-wise total (attendance / leave)</td>
+                  <td class="text-end">₹{{ d.summary.dateWiseTotal | number:'1.0-2' }}</td>
+                  <td colspan="2"></td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+          <ng-template #noDedDays>
+            <p class="text-muted small">No date-wise attendance or leave deductions for this month.</p>
+          </ng-template>
+
+          <!-- Paid leaves (no deduction) -->
+          <details class="mb-2" *ngIf="d.paidLeaves.length">
+            <summary class="fw-semibold small">Paid leaves this month — not deducted ({{ d.paidLeaves.length }})</summary>
+            <div class="table-responsive mt-2">
+              <table class="table table-sm mb-0">
+                <thead class="table-light"><tr><th>Date</th><th>Day</th><th>Leave</th><th>Duration</th><th>Status</th></tr></thead>
+                <tbody>
+                  <tr *ngFor="let l of d.paidLeaves">
+                    <td>{{ l.date | date:'dd MMM yyyy' }}</td><td>{{ l.day }}</td><td>{{ l.leaveType }}</td>
+                    <td>{{ leaveDurationLabel(l.duration) }}</td><td><span class="badge bg-label-success text-capitalize">{{ l.status }}</span></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </details>
+
+          <!-- Regularization requests -->
+          <details class="mb-2" *ngIf="d.regularizations.length">
+            <summary class="fw-semibold small">Regularization requests this month ({{ d.regularizations.length }})</summary>
+            <div class="table-responsive mt-2">
+              <table class="table table-sm mb-0">
+                <thead class="table-light"><tr><th>Date</th><th>Requested In</th><th>Requested Out</th><th>Reason</th><th>Status</th><th>On a deducted date</th></tr></thead>
+                <tbody>
+                  <tr *ngFor="let r of d.regularizations">
+                    <td>{{ r.date | date:'dd MMM yyyy' }}</td>
+                    <td>{{ r.inTimeRequested || '—' }}</td><td>{{ r.outTimeRequested || '—' }}</td>
+                    <td class="text-wrap" style="min-width: 160px">{{ r.reason || '—' }}</td>
+                    <td><span class="badge text-capitalize" [ngClass]="regularizationStatusClass(r.status)">{{ r.status }}</span></td>
+                    <td>{{ r.affectsDeduction ? 'Yes' : 'No' }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </details>
+
+          <!-- Employer contributions (not deducted from employee) -->
+          <p class="small text-muted mb-0" *ngIf="d.summary.employerContribution > 0">
+            Employer contributions (not deducted from salary): ₹{{ d.summary.employerContribution | number:'1.0-2' }}
+          </p>
+        </ng-container>
+      </div>
+
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary btn-sm" (click)="closeDeductionBreakdown()">Close</button>
+      </div>
+    </div>
+  </div>
+</div>
 
 <!-- Full Page Loader -->
 <div class="loading-state" *ngIf="isLoading">

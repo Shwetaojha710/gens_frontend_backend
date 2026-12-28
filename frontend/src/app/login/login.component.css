@@ -60,29 +60,28 @@
   background-size: cover;
 }
 
-/* 3 columns: text | girl | card */
+/* 3 columns: text | girl | card — fits any screen (no fixed heights) */
 .gens-login__shell {
   position: relative;
   z-index: 1;
-  display: flex;
-  grid-template-columns: 0.95fr 1.05fr 0.7fr;
-  align-items: start;
-  gap: 24px;
-  max-height: 100vh;
-  max-width: 1660px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr) minmax(340px, 420px);
+  align-items: center;
+  gap: clamp(16px, 2.5vw, 40px);
+  width: 100%;
+  max-width: 1440px;
+  min-height: 100vh;
   margin: 0 auto;
-  padding-top: 102px;
-  margin: auto;
-  /* padding: 36px 34px; */
+  padding: clamp(20px, 5vh, 64px) clamp(16px, 4vw, 64px);
+  box-sizing: border-box;
 }
 
 /* LEFT */
 .gens-login__left {
   display: flex;
   flex-direction: column;
-  justify-content: flex-start;
+  justify-content: center;
   min-width: 0;
-  padding-top: 18px;
 }
 
 .gens-login__brand {
@@ -103,8 +102,7 @@
 } */
 
 .gens-login__intro {
-  margin-top: 36px;
-  max-width: 420px;
+  max-width: 440px;
 }
 
 .gens-login__welcome {
@@ -116,7 +114,7 @@
 
 .gens-login__intro h1 {
   margin: 0 0 12px;
-  font-size: 36px;
+  font-size: clamp(28px, 2.6vw, 42px);
   line-height: 1.15;
   font-weight: 800;
   letter-spacing: -0.02em;
@@ -140,7 +138,8 @@
 
 .gens-login__features {
   list-style: none;
-  margin: 28px 0 0;
+  margin: clamp(18px, 3vh, 28px) 0 0;
+  max-width: 460px;
   padding: 0;
   display: flex;
   flex-direction: column;
@@ -186,10 +185,12 @@
 .gens-login__secure {
   position: absolute;
   z-index: 2;
-  margin-top: auto;
-  padding-bottom: 32px;
+  left: clamp(16px, 4vw, 64px);
+  bottom: clamp(12px, 3vh, 28px);
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
   color: #fff;
-  bottom: 5px;
 }
 
 .gens-login__secure i {
@@ -222,8 +223,8 @@
 .gens-login__hero-wrap {
   position: relative;
   width: 100%;
-  max-width: 440px;
-  padding-top: 18px;
+  max-width: 520px;
+  margin: 0 auto;
 }
 
 .gens-login__hero-arch {
@@ -243,7 +244,8 @@
   z-index: 1;
   display: block;
   width: 100%;
-  height: 500px;
+  height: auto;
+  max-height: min(68vh, 600px);
   object-fit: contain;
   object-position: bottom center;
   border-radius: 0;
@@ -358,15 +360,16 @@
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  padding-top: 12px;
+  min-width: 0;
 }
 
 .gens-login__card {
   width: 100%;
   max-width: 420px;
+  box-sizing: border-box;
   background: #fff;
   border-radius: 24px;
-  padding: 30px 26px 24px;
+  padding: clamp(22px, 3.5vh, 32px) clamp(18px, 2vw, 28px) clamp(18px, 3vh, 26px);
   box-shadow: 0 24px 60px -28px rgba(45, 55, 72, 0.35);
   border: 1px solid #edf2f7;
 }
@@ -584,65 +587,90 @@
   border-color: var(--teal);
 }
 
-@media (max-width: 1100px) {
+/* ── Responsive ──────────────────────────────────────────────── */
+
+/* Laptop: drop the picture, keep text + card */
+@media (max-width: 1199.98px) {
   .gens-login__shell {
-    grid-template-columns: 1fr 1fr;
-    gap: 24px;
+    grid-template-columns: minmax(0, 1fr) minmax(340px, 420px);
   }
 
   .gens-login__center {
-    grid-column: 1 / 1;
-  }
-
-  .gens-login__hero-img {
-    height: 390px;
+    display: none;
   }
 }
 
-@media (max-width: 991px) {
+/* Tablet / phone: card only, centred */
+@media (max-width: 860px) {
   .gens-login__shell {
-    grid-template-columns: 1fr;
-    padding: 24px 16px;
-    gap: 24px;
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: center;
   }
 
   .gens-login__left,
-  .gens-login__center,
-  .gens-login__wave {
-    display: none;
-  }
-
-  .gens-login__card {
-    margin: 12px auto;
-    padding: 28px 20px;
-  }
-
-
-}
-
-@media (max-width: 1024px) {
-  .gens-login__left {
+  .gens-login__center {
     display: none;
   }
 
   .gens-login__right {
-    justify-content: flex-start;
+    justify-content: center;
+    width: 100%;
+  }
+
+  .gens-login__card {
+    max-width: 440px;
   }
 }
 
-@media (min-width: 1024px) and (max-width: 14400px) {
+@media (max-width: 480px) {
   .gens-login__shell {
-    position: relative;
-    z-index: 1;
-    display: grid;
+    padding: 16px 12px;
     align-items: start;
-    gap: 24px;
-    min-height: 100vh;
-    max-width: 1360px;
-    margin: 0 auto;
-    padding-top: 102px;
-    margin: auto;
-    /* padding: 36px 34px; */
+  }
+
+  .gens-login__card {
+    border-radius: 18px;
+    padding: 22px 16px 18px;
+  }
+
+  .gens-login__card h2 {
+    font-size: 20px;
+  }
+
+  .gens-otp {
+    gap: 6px;
+  }
+
+  .gens-otp input {
+    width: 40px;
+    height: 44px;
+  }
+}
+
+/* Short screens (laptops at 125–150% zoom): tighten spacing, hide the footer badge */
+@media (max-height: 760px) and (min-width: 861px) {
+  .gens-login__secure {
+    display: none;
+  }
+
+  .gens-login__features {
+    gap: 12px;
+  }
+
+  .gens-login__features li {
+    padding: 10px 12px;
+  }
+
+  .gens-field {
+    margin-bottom: 12px;
+  }
+
+  .gens-login__sub {
+    margin-bottom: 14px;
+  }
+
+  .gens-login__card-logo {
+    margin-bottom: 10px;
   }
 }
 

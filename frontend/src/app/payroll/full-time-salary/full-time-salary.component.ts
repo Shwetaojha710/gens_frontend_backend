@@ -14,6 +14,7 @@ import * as XLSX from 'xlsx';
 import FileSaver from 'file-saver';
 import Swal from 'sweetalert2';
 import { AttendanceService } from '../../services/attendance.service';
+import { DeductionTrackerComponent } from '../deduction-tracker/deduction-tracker.component';
 
 @Component({
   selector: 'app-full-time-salary',
@@ -22,7 +23,8 @@ import { AttendanceService } from '../../services/attendance.service';
     NgSelectModule,
     FormsModule,
     CommonModule,
-    SearchPaginationComponent
+    SearchPaginationComponent,
+    DeductionTrackerComponent
   ],
   templateUrl: './full-time-salary.component.html',
   styleUrls: ['./full-time-salary.component.css']
@@ -56,6 +58,51 @@ export class FullTimeSalaryComponent {
     { value: 'percentage', label: 'Percentage (Days to Deduct)' },
     { value: 'amount', label: 'Fixed Amount (₹)' },
   ];
+
+  // ── Monthly Deduction tracker (click the deduction amount) ──────────────
+  /** Salary List row whose deduction details are open (null = closed). */
+  deductionRow: any = null;
+
+  openDeductionTracker(item: any) {
+    this.deductionRow = item;
+  }
+
+  closeDeductionTracker() {
+    this.deductionRow = null;
+  }
+
+  /**
+   * After a correction / approval in the tracker: recalculate ONLY that employee with the same
+   * engine (calculate-attendance) and update the row in place — the user's penalty is kept.
+   */
+  refreshSalaryRow(employeeId: string) {
+    if (!employeeId || !this.newObj) return;
+    const body = { ...this.newObj, employeeId: [employeeId] };
+    this.payroll.calculateAttendance(body).subscribe({
+      next: (response: any) => {
+        if (response?.status !== true || !Array.isArray(response.data) || !response.data.length) return;
+        const fresh = response.data[0];
+        const update = (list: any[]) => {
+          const row = (list || []).find((r: any) => r.employeeId === employeeId);
+          if (!row) return;
+          const keep = {
+            isSelected: row.isSelected,
+            rowPenaltyEnabled: row.rowPenaltyEnabled,
+            rowPenaltyType: row.rowPenaltyType,
+            rowPenaltyValue: row.rowPenaltyValue,
+          };
+          Object.assign(row, fresh, keep, { _basePayBeforeRowPenalty: fresh.basePay });
+          if (row.rowPenaltyEnabled) this.applyRowPenalty(row);
+          else row.penaltyAmount = 0;
+        };
+        // SalaryArr, originalList and the visible page share row objects; update each list safely
+        update(this.SalaryArr);
+        update(this.originalList);
+        update(this.filteredSalary);
+      },
+      error: () => this.notyf.error('Could not refresh the salary row — click Submit to recalculate'),
+    });
+  }
 
   onRowPenaltyToggle(item: any) {
     if (!item['rowPenaltyEnabled']) {

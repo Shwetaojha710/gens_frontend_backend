@@ -8,10 +8,11 @@ import * as XLSX from 'xlsx';
 import * as FileSaver from 'file-saver';
 import * as pdfMake from 'pdfmake/build/pdfmake';
 import * as pdfFonts from 'pdfmake/build/vfs_fonts';
+import { registerPdfMakeFonts } from '../../shared/utils/pdfmake-fonts';
 import { ReportsService } from '../../services/reports.service';
 
 const pdfMakeX: any = pdfMake;
-pdfMakeX.vfs = (pdfFonts as any).vfs;
+registerPdfMakeFonts(pdfMake, pdfFonts); // fonts for every pdfmake version
 
 interface ColumnDef {
   key: string;

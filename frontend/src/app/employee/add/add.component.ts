@@ -10,6 +10,8 @@ import { ExperienceComponent } from "../profile/professional-info/experience/exp
 import { BankDetailsComponent } from "../profile/professional-info/bank-details/bank-details.component";
 import Swal from 'sweetalert2';
 import { MasterService } from '../../services/master.service';
+import { shiftDropdownOptions } from '../../shared/utils/shift-option.util';
+import { ShiftSelectComponent } from '../../shared/shift-select/shift-select.component';
 import { Notyf } from 'notyf';
 import * as bootstrap from 'bootstrap';
 import { BasicComponent } from '../../payroll/basic/basic.component';
@@ -33,7 +35,7 @@ import { PermissionService, UserRole } from '../../services/permission.service';
 @Component({
   selector: 'app-add',
   standalone: true,
-  imports: [CommonModule, FormsModule, AssignLeaveComponent, NgSelectModule, RouterModule, NdaComponent, QualificationComponent, ExperienceComponent,
+  imports: [CommonModule, FormsModule, AssignLeaveComponent, NgSelectModule, ShiftSelectComponent, RouterModule, NdaComponent, QualificationComponent, ExperienceComponent,
     BankDetailsComponent, RelevingLetterComponent, BasicComponent, AllowancesComponent, TotalSalaryComponentComponent, DeductionsComponent, OfferLetterComponent, ServiceAgreementComponent, AppointmentLetterComponent, InsuranceDocumentsComponent],
   templateUrl: './add.component.html',
   styleUrls: ['./add.component.css']
@@ -117,7 +119,7 @@ export class AddComponent implements OnDestroy {
     { value: 'Female', label: 'Female' },
     { value: 'Other', label: 'Other' }
   ]
-  shift: any = [{ value: 'Day', label: 'Day' }, { value: 'Afternoon', label: 'Afternoon' }, { value: 'Night', label: 'Night' }]
+  shift: any = []
   // Employee-wise week off (blank = use shift week off)
   weekDays: any = [
     { value: 'Monday', label: 'Monday' }, { value: 'Tuesday', label: 'Tuesday' },
@@ -135,8 +137,19 @@ export class AddComponent implements OnDestroy {
     await this.getstates(this.personalDetails.country)
     await this.getcity(this.personalDetails.state)
     await this.navigateToLeave()
+    this.loadShifts();
+  }
 
-
+  loadShifts() {
+    this.shift = [];
+    this.Documentervice.getshifts().subscribe({
+      next: (data: any) => {
+        if (data?.status === true) {
+          const rows = Array.isArray(data.data) ? data.data : [];
+          this.shift = shiftDropdownOptions(rows);
+        }
+      },
+    });
   }
    getEmploymentTypes() {
     let obj:any={}

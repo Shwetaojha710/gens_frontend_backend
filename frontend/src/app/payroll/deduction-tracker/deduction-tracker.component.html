@@ -1,0 +1,207 @@
+<div class="dt-overlay" (click)="close()"></div>
+<div class="dt-panel" role="dialog" aria-modal="true" aria-label="Monthly deduction details">
+  <!-- Header -->
+  <header class="dt-head">
+    <div class="min-w-0">
+      <h5 class="mb-0">Monthly Deduction — {{ row?.employeeName }} <small class="text-muted">({{ row?.empCode }})</small></h5>
+      <small class="text-muted">Why and when salary is deducted · {{ month }}/{{ year }}</small>
+    </div>
+    <div class="d-flex align-items-center gap-2">
+      <button type="button" class="btn btn-sm btn-outline-secondary" (click)="load(true)" [disabled]="loading || busy" title="Reload">
+        <i class="fas fa-sync-alt" [class.fa-spin]="loading"></i>
+      </button>
+      <button type="button" class="btn-close" (click)="close()" aria-label="Close"></button>
+    </div>
+  </header>
+
+  <div class="dt-body">
+    <div *ngIf="loading && !data" class="text-center py-5 text-muted">
+      <span class="spinner-border spinner-border-sm me-2"></span> Calculating deductions…
+    </div>
+    <div *ngIf="error" class="alert alert-danger">{{ error }}</div>
+
+    <ng-container *ngIf="data">
+      <div *ngIf="data.alreadyGenerated" class="alert alert-warning py-2 small mb-3">
+        <i class="fas fa-lock me-1"></i>
+        Salary for this month is already generated. Corrections here update attendance / leave records,
+        but the saved salary changes only after you revert and regenerate it (existing payroll rule).
+      </div>
+      <div *ngIf="listIsStale" class="alert alert-info py-2 small mb-3">
+        <i class="fas fa-info-circle me-1"></i>
+        Salary List shows ₹{{ row?.totalDeduction }}, current data gives ₹{{ dateWiseTotal }} — the row is refreshed after a correction.
+      </div>
+
+      <!-- Summary -->
+      <div class="dt-summary">
+        <div><span>Per-day salary</span><b>₹{{ data.summary?.perDaySalary }}</b></div>
+        <div><span>Employment days</span><b>{{ data.summary?.employmentDays ?? '—' }}</b></div>
+        <div><span>Paid days</span><b>{{ data.summary?.paidUnits ?? '—' }}</b></div>
+        <div><span>Deducted days (LOP)</span><b>{{ data.summary?.lopUnits ?? '—' }}</b></div>
+        <div><span>Late marks (grace used)</span><b>{{ data.summary?.lateDays ?? 0 }} ({{ data.summary?.graceLateUsed ?? 0 }})</b></div>
+        <div class="dt-summary__total"><span>Total deduction</span><b>₹{{ grandTotal }}</b></div>
+      </div>
+
+      <!-- Category totals (click to filter) -->
+      <div class="dt-cats">
+        <button type="button" class="dt-cat" [class.is-active]="categoryFilter === null" (click)="setFilter(null)">
+          All <b>₹{{ dateWiseTotal }}</b>
+        </button>
+        <button type="button" *ngFor="let c of data.categories" class="dt-cat" [ngClass]="categoryClass(c.key)"
+          [class.is-active]="categoryFilter === c.key" (click)="setFilter(c.key)">
+          {{ c.label }} · {{ c.units }} day(s) <b>₹{{ c.amount }}</b>
+        </button>
+        <span *ngIf="rowPenalty > 0" class="dt-cat dt-cat--penalty">
+          Penalty (Salary List) <b>₹{{ rowPenalty }}</b>
+        </span>
+      </div>
+
+      <!-- Date-wise rows -->
+      <div class="table-responsive">
+        <table class="table table-sm align-middle dt-table">
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th>Category</th>
+              <th>Reason</th>
+              <th>Calculation</th>
+              <th class="text-end">Amount</th>
+              <th>Source</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            <ng-container *ngFor="let item of items">
+              <tr class="dt-row" [class.is-open]="openDate === item.date" (click)="toggle(item)">
+                <td class="text-nowrap"><b>{{ item.date }}</b><br /><small class="text-muted">{{ item.day }}</small></td>
+                <td><span class="dt-badge" [ngClass]="categoryClass(item.category)">{{ item.type }}</span></td>
+                <td class="small">{{ item.reason }}</td>
+                <td class="small text-muted text-nowrap">{{ item.calculation }}</td>
+                <td class="text-end text-nowrap"><b>₹{{ item.amount }}</b></td>
+                <td class="small">
+                  <ng-container *ngIf="item.source?.type === 'leave'">
+                    <span class="dt-badge" [ngClass]="statusClass(item.source.status)">Leave · {{ item.source.status }}</span>
+                  </ng-container>
+                  <ng-container *ngIf="item.source?.type !== 'leave'">
+                    <span class="dt-badge dt-st--muted">{{ item.attendance ? 'Attendance' : 'No attendance' }}</span>
+                  </ng-container>
+                  <span *ngIf="item.regularization" class="dt-badge ms-1" [ngClass]="statusClass(item.regularization.status)">
+                    Reg · {{ item.regularization.status }}
+                  </span>
+                </td>
+                <td class="text-end"><i class="fas" [ngClass]="openDate === item.date ? 'fa-chevron-up' : 'fa-chevron-down'"></i></td>
+              </tr>
+
+              <!-- Source record + actions -->
+              <tr *ngIf="openDate === item.date" class="dt-detail">
+                <td colspan="7">
+                  <p class="dt-hint"><i class="fas fa-lightbulb me-1"></i>{{ fixHint(item) }}</p>
+                  <div class="dt-cards">
+                    <!-- Attendance -->
+                    <div class="dt-card">
+                      <h6><i class="fas fa-fingerprint me-1"></i>Attendance</h6>
+                      <ng-container *ngIf="item.attendance; else noAtt">
+                        <div>Check-in: <b>{{ item.attendance.checkIn || '—' }}</b></div>
+                        <div>Check-out: <b>{{ item.attendance.checkOut || '—' }}</b></div>
+                        <small class="text-muted">Record #{{ item.attendance.id | slice: 0 : 8 }}</small>
+                      </ng-container>
+                      <ng-template #noAtt><div class="text-muted">No attendance record for this date.</div></ng-template>
+
+                      <ng-container *ngIf="item.category !== 'exit' && canAttendance">
+                        <div *ngIf="edit?.date !== item.date" class="mt-2">
+                          <button type="button" class="btn btn-xs btn-outline-primary" (click)="startEdit(item); $event.stopPropagation()" [disabled]="busy">
+                            <i class="fas fa-pen me-1"></i>{{ item.attendance ? 'Correct attendance' : 'Add attendance' }}
+                          </button>
+                        </div>
+                        <div *ngIf="edit?.date === item.date" class="dt-edit mt-2" (click)="$event.stopPropagation()">
+                          <label>In <input type="time" class="form-control form-control-sm" [(ngModel)]="edit!.checkIn" /></label>
+                          <label>Out <input type="time" class="form-control form-control-sm" [(ngModel)]="edit!.checkOut" /></label>
+                          <div class="d-flex gap-1 mt-1">
+                            <button type="button" class="btn btn-xs btn-primary" (click)="saveAttendance()" [disabled]="busy">Save</button>
+                            <button type="button" class="btn btn-xs btn-outline-secondary" (click)="edit = null">Cancel</button>
+                          </div>
+                        </div>
+                      </ng-container>
+                    </div>
+
+                    <!-- Leave -->
+                    <div class="dt-card" *ngIf="item.source?.type === 'leave'">
+                      <h6><i class="fas fa-plane-departure me-1"></i>Leave application</h6>
+                      <div>{{ item.source.leaveType }} · {{ durationLabel(item.source.duration) }}</div>
+                      <div>{{ item.source.fromDate }} → {{ item.source.toDate }} <span *ngIf="item.source.days">({{ item.source.days }} day)</span></div>
+                      <div *ngIf="item.source.reason" class="small text-muted">“{{ item.source.reason }}”</div>
+                      <div class="mt-1"><span class="dt-badge" [ngClass]="statusClass(item.source.status)">{{ item.source.status }}</span></div>
+                      <div class="d-flex gap-1 mt-2" *ngIf="isLeaveActionable(item) && canLeave" (click)="$event.stopPropagation()">
+                        <button type="button" class="btn btn-xs btn-success" (click)="leaveAction(item, 'approved')" [disabled]="busy">Approve</button>
+                        <button type="button" class="btn btn-xs btn-outline-danger" (click)="leaveAction(item, 'rejected')" [disabled]="busy">Reject</button>
+                      </div>
+                    </div>
+
+                    <!-- Regularization -->
+                    <div class="dt-card" *ngIf="item.regularization as reg">
+                      <h6><i class="fas fa-clock me-1"></i>Regularization request</h6>
+                      <div>Requested In <b>{{ timeOnly(reg.inTimeRequested) || '—' }}</b> · Out <b>{{ timeOnly(reg.outTimeRequested) || '—' }}</b></div>
+                      <div *ngIf="reg.reason" class="small text-muted">“{{ reg.reason }}”</div>
+                      <div class="mt-1"><span class="dt-badge" [ngClass]="statusClass(reg.status)">{{ reg.status }}</span></div>
+                      <div class="d-flex gap-1 mt-2" *ngIf="reg.status === 'pending' && canRegularize" (click)="$event.stopPropagation()">
+                        <button type="button" class="btn btn-xs btn-success" (click)="regularizationAction(reg, 'approved')" [disabled]="busy">Approve</button>
+                        <button type="button" class="btn btn-xs btn-outline-danger" (click)="regularizationAction(reg, 'rejected')" [disabled]="busy">Reject</button>
+                      </div>
+                    </div>
+                  </div>
+                </td>
+              </tr>
+            </ng-container>
+            <tr *ngIf="!items.length">
+              <td colspan="7" class="text-center text-muted py-4">No deducted dates{{ categoryFilter ? ' in this category' : '' }}.</td>
+            </tr>
+          </tbody>
+          <tfoot *ngIf="items.length">
+            <tr>
+              <th colspan="4" class="text-end">Date-wise total</th>
+              <th class="text-end">₹{{ dateWiseTotal }}</th>
+              <th colspan="2"></th>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+
+      <!-- Penalty -->
+      <div class="dt-section" *ngIf="rowPenalty > 0">
+        <h6>Penalty</h6>
+        <p class="small mb-0">
+          ₹{{ rowPenalty }} entered on the Salary List row ({{ row?.rowPenaltyType === 'amount' ? 'fixed amount' : row?.rowPenaltyValue + ' day(s)' }}).
+          Change it with the Penalty switch on the row.
+        </p>
+      </div>
+
+      <!-- Regularizations that do not affect a deducted date -->
+      <div class="dt-section" *ngIf="(data.regularizations || []).length">
+        <h6>All regularization requests this month</h6>
+        <div class="dt-list">
+          <div *ngFor="let r of data.regularizations" class="dt-list__row">
+            <span><b>{{ r.date }}</b> · In {{ timeOnly(r.inTimeRequested) || '—' }} · Out {{ timeOnly(r.outTimeRequested) || '—' }}</span>
+            <span class="dt-badge" [ngClass]="statusClass(r.status)">{{ r.status }}</span>
+            <span *ngIf="!r.affectsDeduction" class="small text-muted">no deduction on this date</span>
+            <span class="ms-auto d-flex gap-1" *ngIf="r.status === 'pending' && canRegularize">
+              <button type="button" class="btn btn-xs btn-success" (click)="regularizationAction(r, 'approved')" [disabled]="busy">Approve</button>
+              <button type="button" class="btn btn-xs btn-outline-danger" (click)="regularizationAction(r, 'rejected')" [disabled]="busy">Reject</button>
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Paid leaves (not deducted) -->
+      <div class="dt-section" *ngIf="(data.paidLeaves || []).length">
+        <h6>Paid leaves (not deducted)</h6>
+        <div class="dt-list">
+          <div *ngFor="let l of data.paidLeaves" class="dt-list__row">
+            <span><b>{{ l.date }}</b> · {{ l.leaveType }} · {{ durationLabel(l.duration) }}</span>
+            <span class="dt-badge dt-st--ok">{{ l.status }}</span>
+          </div>
+        </div>
+      </div>
+
+      <p class="small text-muted mt-3 mb-0" *ngFor="let n of data.notes">{{ n }}</p>
+    </ng-container>
+  </div>
+</div>

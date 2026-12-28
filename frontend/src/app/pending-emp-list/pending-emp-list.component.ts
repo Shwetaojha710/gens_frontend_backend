@@ -9,11 +9,13 @@ import { FormsModule } from '@angular/forms';
 import { CommonModule } from '@angular/common';
 import { NgSelectModule } from '@ng-select/ng-select';
 import { SearchPaginationComponent } from '../master/search-pagination/search-pagination.component';
+import { shiftDropdownOptions } from '../shared/utils/shift-option.util';
+import { ShiftSelectComponent } from '../shared/shift-select/shift-select.component';
 import Swal from 'sweetalert2';
 
 @Component({
   selector: 'app-pending-emp-list',
-  imports: [FormsModule, CommonModule, NgSelectModule, SearchPaginationComponent],
+  imports: [FormsModule, CommonModule, NgSelectModule, SearchPaginationComponent, ShiftSelectComponent],
   templateUrl: './pending-emp-list.component.html',
   styleUrl: './pending-emp-list.component.css'
 })
@@ -154,7 +156,20 @@ export class PendingEmpListComponent implements OnDestroy {
     await this.DepartmentDD()
     await this.applyFilters()
     await this.getBranchDD()
+    this.loadShifts();
     this.baseurl = this.master.getBaseUrl();
+  }
+
+  loadShifts() {
+    this.shift = [];
+    this.master.getshifts().subscribe({
+      next: (data: any) => {
+        if (data?.status === true) {
+          const rows = Array.isArray(data.data) ? data.data : [];
+          this.shift = shiftDropdownOptions(rows);
+        }
+      },
+    });
   }
   departmentDD: any = []
   async DepartmentDD() {
@@ -717,7 +732,7 @@ stats:any
     }
   }
 
-  shift: any = [{ value: 'Day', label: 'Day' }, { value: 'Afternoon', label: 'Afternoon' }, { value: 'Night', label: 'Night' }]
+  shift: any = []
   role: any = [{ value: 'manager', label: 'Manager' }, { value: 'teamLeader', label: 'Team Leader' }, { value: 'employee', label: 'employee' }]
 
   maritalStatusList = [

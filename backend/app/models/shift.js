@@ -16,7 +16,7 @@ const Shift = sequelize.define("shift", {
       allowNull: true,
     },
     shift: {
-        type: DataTypes.ENUM('Day', 'Night','Afternoon','General'),
+        type: DataTypes.STRING(100),
         allowNull: false,
         set(value) {
             if (this.isNewRecord) {
@@ -74,5 +74,29 @@ const Shift = sequelize.define("shift", {
 //     .catch((error) => {
 //         console.error("Error creating or updating Shift table:", error);
 //     });
+
+// Existing databases still have shift as an enum of Day/Night/Afternoon/General.
+// Convert it to text so Shift Master can store any unique name.
+(async () => {
+  try {
+    const [rows] = await sequelize.query(`
+      SELECT udt_name
+      FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'shifts' AND column_name = 'shift'
+    `);
+    if (rows[0]?.udt_name === "enum_shifts_shift") {
+      await sequelize.query(
+        `ALTER TABLE shifts ALTER COLUMN shift TYPE VARCHAR(100) USING shift::text`,
+      );
+      await sequelize.query(`DROP TYPE IF EXISTS enum_shifts_shift`);
+      console.log("shifts.shift converted from enum to text");
+    }
+  } catch (error) {
+    console.error(
+      "Error converting shift name column:",
+      error?.parent?.message || error?.message || error,
+    );
+  }
+})();
 
 module.exports = Shift;

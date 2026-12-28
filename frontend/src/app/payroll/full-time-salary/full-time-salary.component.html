@@ -106,7 +106,13 @@
                     {{ item["employeeName"] }}
                   </td>
                   <td>{{ item["TotalSalary"] }}</td>
-                  <td>{{ item["totalDeduction"] }}</td>
+                  <td>
+                    <!-- Click → date-wise deduction details with fix actions -->
+                    <button type="button" class="btn btn-link p-0 deduction-link" (click)="openDeductionTracker(item)"
+                      title="See why and when salary is deducted">
+                      {{ item["totalDeduction"] }} <i class="fas fa-search-dollar ms-1"></i>
+                    </button>
+                  </td>
                   <td>
                     <div class="form-check form-switch mb-1">
                       <input class="form-check-input" type="checkbox" [(ngModel)]="item['rowPenaltyEnabled']"
@@ -924,3 +930,13 @@
 <div class="loading-state" *ngIf="isLoading">
   <div class="loading"></div>
 </div>
+
+<!-- Monthly Deduction tracker (Generate Salary → Salary List) -->
+<app-deduction-tracker
+  *ngIf="deductionRow"
+  [row]="deductionRow"
+  [month]="newObj?.month"
+  [year]="newObj?.year"
+  (closed)="closeDeductionTracker()"
+  (changed)="refreshSalaryRow($event)"
+></app-deduction-tracker>

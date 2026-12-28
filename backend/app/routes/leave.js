@@ -18,6 +18,8 @@ const {
   deleteAssignedLeave,
   generateCompOffLeave,
   approveCompOffLeave,
+  getLeaveCreditSetting,
+  saveLeaveCreditSetting,
 } = require("../controller/tenant/leave");
 
 const router = express.Router();
@@ -39,6 +41,8 @@ router.post("/update-apply-leave-status", Admin, updatedApplyLeaveStatus);
 router.post("/get-applied-leaves", Admin, getAppliedLeaves);
 router.post("/generate-comp-off-leave", Admin, generateCompOffLeave);
 router.post("/approve-comp-off-leave", Admin, approveCompOffLeave);
+router.post("/get-leave-credit-setting", Admin, getLeaveCreditSetting);
+router.post("/save-leave-credit-setting", Admin, saveLeaveCreditSetting);
 // router.post('/get-app-applied-leaves',Admin,getAppAppliedLeaves)
 
 module.exports = router;

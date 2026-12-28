@@ -117,7 +117,15 @@ export class ShiftMasterComponent {
   };
 
   onSubmit() {
+    this.obj.shift = String(this.obj.shift || '').trim().replace(/\s+/g, ' ');
     if (!ValidationUtil.showRequiredError('Shift Type', this.obj.shift, this.notyf)) {
+      return;
+    }
+    const duplicate = (this.shiftList || []).some(
+      (group: any) => String(group?.shift || '').trim().toLowerCase() === this.obj.shift.toLowerCase(),
+    );
+    if (duplicate) {
+      this.notyf.error('Shift with this name already exists');
       return;
     }
 

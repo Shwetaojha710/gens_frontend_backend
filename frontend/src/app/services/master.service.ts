@@ -175,6 +175,14 @@ export class MasterService {
     return this.http.post(`${this.baseUrl}get-leaves`, {});
   }
 
+  getLeaveCreditSetting(): Observable<any> {
+    return this.http.post(`${this.baseUrl}get-leave-credit-setting`, {});
+  }
+
+  saveLeaveCreditSetting(setting: any): Observable<any> {
+    return this.http.post(`${this.baseUrl}save-leave-credit-setting`, setting);
+  }
+
   updateLeave(id: any, dept: any): Observable<any> {
     return this.http.post<any>(`${this.baseUrl}update-leaves`, dept);
   }

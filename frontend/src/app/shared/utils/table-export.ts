@@ -2,9 +2,10 @@
 import * as XLSX from 'xlsx';
 import * as pdfMake from 'pdfmake/build/pdfmake';
 import * as pdfFonts from 'pdfmake/build/vfs_fonts';
+import { registerPdfMakeFonts } from './pdfmake-fonts';
 
 const pdfMakeX: any = pdfMake;
-pdfMakeX.vfs = (pdfFonts as any).vfs;
+registerPdfMakeFonts(pdfMake, pdfFonts); // fonts for every pdfmake version
 
 /** One export column: header text + how to read the value from a row. */
 export interface ExportColumn {

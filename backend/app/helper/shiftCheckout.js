@@ -81,8 +81,31 @@ async function alignShiftCheckout({
     shift = emp?.shift_id;
     if (!branchId) branchId = emp?.branchId;
   }
-  if (!OVERNIGHT_SHIFT_NAMES.has(String(shift || "").trim().toLowerCase())) {
+  const shiftKey = String(shift || "").trim().toLowerCase();
+  // Day and General stay on the attendance date. Night and Afternoon keep the
+  // existing next-day checkout rule. Any other shift name follows its timings.
+  if (shiftKey === "day" || shiftKey === "general") {
     return checkOut;
+  }
+  if (!OVERNIGHT_SHIFT_NAMES.has(shiftKey)) {
+    const dayName = moment(attendanceDate, "YYYY-MM-DD").format("dddd");
+    const rows = await Shift.findAll({
+      where: {
+        tenantId,
+        ...(branchId ? { branchId } : {}),
+        shift,
+      },
+      attributes: ["day_of_week", "startTime", "endTime", "is_week_off"],
+      raw: true,
+    });
+    const working = rows.filter((row) => !row.is_week_off);
+    const shiftRow =
+      working.find((row) => row.day_of_week === dayName) || working[0];
+    const startMin = clockMinutes(shiftRow?.startTime);
+    const endMin = clockMinutes(shiftRow?.endTime);
+    if (startMin == null || endMin == null || endMin > startMin) {
+      return checkOut;
+    }
   }
 
   const outMin = clockMinutes(checkOut);

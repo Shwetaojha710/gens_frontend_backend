@@ -1,0 +1,60 @@
+
+
+/* Monthly Deduction amount (clickable) + breakdown stats */
+.ded-amount-btn {
+  padding: 2px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(220, 38, 38, 0.35);
+  background: rgba(220, 38, 38, 0.06);
+  color: #b91c1c;
+  font-weight: 600;
+  font-size: 12.5px;
+}
+
+.ded-amount-btn:hover {
+  background: #dc2626;
+  border-color: #dc2626;
+  color: #fff;
+}
+
+.ded-amount-btn--zero {
+  border-color: #cbd5e1;
+  background: #f8fafc;
+  color: #64748b;
+}
+
+.ded-amount-btn--zero:hover {
+  background: #475569;
+  border-color: #475569;
+}
+
+.ded-amount-btn i {
+  font-size: 9px;
+}
+
+.ded-stat {
+  height: 100%;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+}
+
+.ded-stat small {
+  display: block;
+  font-size: 11.5px;
+  color: #64748b;
+}
+
+.ded-stat strong {
+  font-size: 18px;
+}
+
+.ded-stat--total {
+  border-color: rgba(220, 38, 38, 0.3);
+  background: rgba(220, 38, 38, 0.05);
+}
+
+.ded-stat--total strong {
+  color: #b91c1c;
+}

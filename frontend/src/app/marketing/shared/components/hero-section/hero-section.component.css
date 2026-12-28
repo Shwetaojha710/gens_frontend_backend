@@ -1,37 +1,45 @@
 .hero-visual {
+  /* Tablet / mobile: image sits under the text, centred, never wider than the screen */
   max-width: min(100%, 44rem);
   isolation: isolate;
   margin-left: auto;
-  margin-right: 0;
+  margin-right: auto;
   clip-path: inset(-10% 0 -10% 0);
 }
 
+/*
+ * Desktop: the image stays inside its own grid column (it used to be 118–122% wide with a
+ * negative left margin, which pushed it under the hero paragraph). padding-left adds a
+ * clear gap from the text; the column itself is already the wider one, so the image stays large.
+ */
 @media (min-width: 1024px) {
   .hero-visual {
-    /* Keep large size, shift left so it stays inside the right edge */
+    width: 100%;
     max-width: 48rem;
-    width: 118%;
-    margin-left: -14%;
+    margin-left: auto;
     margin-right: 0;
+    padding-left: clamp(16px, 2.5vw, 40px);
     justify-self: end;
+    box-sizing: border-box;
   }
 }
 
 @media (min-width: 1280px) {
   .hero-visual {
     max-width: 52rem;
-    width: 120%;
-    margin-left: -16%;
-    margin-right: 0;
   }
 }
 
 @media (min-width: 1536px) {
   .hero-visual {
     max-width: 58rem;
-    width: 122%;
-    margin-left: -18%;
-    margin-right: 0;
+  }
+}
+
+/* Tablet: a little space between the buttons / stats and the image below */
+@media (max-width: 1023.98px) {
+  .hero-visual {
+    margin-top: 8px;
   }
 }
 

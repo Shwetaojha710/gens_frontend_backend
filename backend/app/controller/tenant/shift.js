@@ -3,6 +3,18 @@ const Helper = require("../../helper/helper");
 const attendance = require("../../models/attendance");
 const moment = require("moment");
 const sequelize = require("../../connection/connection");
+const { Op, fn, col, where } = require("sequelize");
+
+const normalizeShiftName = (value) => String(value || "").trim().replace(/\s+/g, " ");
+
+const findShiftByName = (tenantId, branchId, shiftName) =>
+  Shift.findOne({
+    where: {
+      tenantId,
+      branchId,
+      [Op.and]: [where(fn("LOWER", col("shift")), shiftName.toLowerCase())],
+    },
+  });
 
 exports.createShift = async (req, res) => {
   const data = req.body;
@@ -16,6 +28,14 @@ exports.createShift = async (req, res) => {
 
   if (!Array.isArray(data) || data.length === 0) {
     return Helper.response(false, "No shifts provided", [], res, 400);
+  }
+
+  const shiftName = normalizeShiftName(data[0]?.shift);
+  if (!shiftName) {
+    return Helper.response(false, "Shift name is required", [], res, 400);
+  }
+  if (shiftName.length > 100) {
+    return Helper.response(false, "Shift name must be 100 characters or less", [], res, 400);
   }
 
   const arrayPush = [];
@@ -43,7 +63,7 @@ exports.createShift = async (req, res) => {
 
     arrayPush.push({
       day_of_week: item.day_of_week,
-      shift: item.shift,
+      shift: shiftName,
       startTime: isWeekOff ? "00:00:00" : startTime,
       endTime: isWeekOff ? "00:00:00" : endTime,
       tenantId,
@@ -56,10 +76,7 @@ exports.createShift = async (req, res) => {
   }
 
   try {   
-    const shiftName = arrayPush[0].shift;
-    const existingShifts = await Shift.findOne({
-      where: { tenantId, shift: shiftName, branchId },
-    });
+    const existingShifts = await findShiftByName(tenantId, branchId, shiftName);
 
     if (existingShifts) {
       return Helper.response(false, "Shift with this name already exists", [], res, 400);

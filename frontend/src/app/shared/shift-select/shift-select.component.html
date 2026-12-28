@@ -1,0 +1,36 @@
+<ng-select
+  class="shift-select"
+  [items]="items"
+  bindLabel="label"
+  bindValue="value"
+  [ngModel]="value"
+  [ngModelOptions]="{ standalone: true }"
+  (ngModelChange)="onSelect($event)"
+  (blur)="markTouched()"
+  [disabled]="isDisabled"
+  [multiple]="false"
+  [clearable]="false"
+  [searchable]="true"
+  [placeholder]="placeholder"
+  notFoundText="No shift found"
+>
+  <ng-template ng-label-tmp let-item="item">
+    <span class="shift-choice">
+      <span class="shift-choice-name">{{ item.name || item.label }}</span>
+      <span class="shift-choice-time" *ngIf="item.timing">
+        <i class="fa-regular fa-clock" aria-hidden="true"></i>
+        {{ item.timing }}
+      </span>
+    </span>
+  </ng-template>
+
+  <ng-template ng-option-tmp let-item="item">
+    <span class="shift-choice shift-choice-option">
+      <span class="shift-choice-name">{{ item.name || item.label }}</span>
+      <span class="shift-choice-time" *ngIf="item.timing">
+        <i class="fa-regular fa-clock" aria-hidden="true"></i>
+        {{ item.timing }}
+      </span>
+    </span>
+  </ng-template>
+</ng-select>

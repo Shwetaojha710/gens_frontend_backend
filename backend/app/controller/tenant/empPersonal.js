@@ -731,6 +731,7 @@ exports.createEmp = async (req, res) => {
         tenantId,
         branchId: newEmp.branchId || branchId,
         createdBy: req.users && req.users.id,
+        joiningDate: newEmp.joiningDate,
       });
     } catch (leaveError) {
       console.error("Initial CL could not be assigned:", leaveError?.message || leaveError);
@@ -1364,6 +1365,7 @@ exports.updateEmp = async (req, res) => {
           tenantId,
           branchId: existingEmp.branchId || branchId,
           createdBy: req.users && req.users.id,
+          joiningDate: existingEmp.joiningDate,
         });
       } catch (leaveError) {
         console.error("Initial CL could not be assigned:", leaveError?.message || leaveError);
@@ -1777,6 +1779,7 @@ exports.approveAllPendingEmp = async (req, res) => {
             tenantId,
             branchId,
             createdBy: req.users && req.users.id,
+            joiningDate: emp.joiningDate,
           });
         } catch (leaveError) {
           console.error("Initial CL could not be assigned:", leaveError?.message || leaveError);
