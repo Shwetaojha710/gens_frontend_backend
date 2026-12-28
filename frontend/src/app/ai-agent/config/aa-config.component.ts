@@ -73,6 +73,9 @@ export class AaConfigComponent implements OnInit {
             wt.body ||
             'Hello World\nWelcome and congratulations!! This message demonstrates your ability to send a WhatsApp message notification from the Cloud API, hosted by Meta. Thank you for taking the time to test with us.',
           autoSendWelcomeTemplate: wt.autoSend !== false,
+          followUpSchedulerEnabled: s?.meta?.followUpSchedulerEnabled === true,
+          followUpTemplateName: s?.meta?.followUpTemplate?.name || '',
+          followUpTemplateLanguage: s?.meta?.followUpTemplate?.language || 'en_US',
         };
       },
       error: () => (this.loading = false),

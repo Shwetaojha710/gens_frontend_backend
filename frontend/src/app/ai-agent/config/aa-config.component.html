@@ -133,6 +133,22 @@
             <label class="form-label">Message preview (display only)</label>
             <textarea class="form-control" rows="4" [(ngModel)]="form.welcomeTemplateBody" name="welcomeTemplateBody"></textarea>
           </div>
+          <div class="col-12 border-top pt-3">
+            <h6 class="mb-2">Follow-up scheduler (nurturing leads)</h6>
+            <p class="small text-muted mb-2">
+              Sends due "not ready" follow-ups automatically, 09:00–20:00 IST. The server must also have
+              <code>AI_AGENT_FOLLOWUP_SCHEDULER=true</code>.
+            </p>
+            <div class="form-check mb-2">
+              <input class="form-check-input" type="checkbox" [(ngModel)]="form.followUpSchedulerEnabled" name="followUpSchedulerEnabled" id="fuSched" />
+              <label class="form-check-label" for="fuSched">Enable automatic follow-ups for this tenant</label>
+            </div>
+            <label class="form-label">Follow-up template (used when the 24h window is closed)</label>
+            <input class="form-control mb-2" [(ngModel)]="form.followUpTemplateName" name="followUpTemplateName" placeholder="e.g. gens_followup (leave blank to skip)" />
+            <label class="form-label">Language</label>
+            <input class="form-control" [(ngModel)]="form.followUpTemplateLanguage" name="followUpTemplateLanguage" placeholder="en_US" />
+            <div class="form-text">Must be an approved Meta template with no variables. Without it, leads outside the 24h window are skipped.</div>
+          </div>
           <div class="col-12">
             <label class="form-label small text-muted">Webhook URL (set in Meta Developer Console)</label>
             <input class="form-control form-control-sm" [value]="webhookUrl" readonly />

@@ -126,6 +126,7 @@ app.use(cors({
   credentials: true
 }));
 app.use(cookieParser());
+app.use(cookieParser());
 
 
 // Capture raw body for WhatsApp webhook signature verification (X-Hub-Signature-256)
@@ -198,6 +199,27 @@ app.get('/', (req, res, next) => {
   }
 });
 
+// The embedded document editor can navigate to the backend root through an old
+// library link. Send that request back to the editor instead of "Cannot GET /".
+app.get('/', (req, res, next) => {
+  try {
+    const ctrl = require('./app/controller/tenant/freeFormattingDocument');
+    const referer = String(req.get('referer') || '');
+    let ticket = ctrl._readTicket(req);
+    if (!ticket) {
+      const fromReferer = referer.match(/[?&]t=([0-9a-f]+)/i);
+      if (fromReferer) ticket = ctrl._readTicket({ query: { t: fromReferer[1] }, headers: {} });
+    }
+    if (!ticket) return next();
+    const prefix = process.env.FFD_PUBLIC_PREFIX || '/api/ffd/proxy';
+    const match = referer.match(/\/(?:designer|edit|view)\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i);
+    const target = match ? `${prefix}/designer/${match[1]}` : `${prefix}/`;
+    return res.redirect(`${target}?t=${encodeURIComponent(ticket.ticket)}`);
+  } catch (_) {
+    return next();
+  }
+});
+
 app.use("/uploads", express.static(path.join(__dirname, "uploads")));
 
 app.get("/download/:file", (req, res) => {
@@ -214,5 +236,8 @@ app.get("/download/:file", (req, res) => {
 
 
 app.listen(port, () => console.log(`Server running on port ${port}`));
+
+// AI agent follow-up scheduler: off unless AI_AGENT_FOLLOWUP_SCHEDULER=true
+require('./app/helper/aiAgentFollowupScheduler').startFollowUpScheduler();
 
 

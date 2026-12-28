@@ -27,6 +27,9 @@ export class AddComoffComponent {
     this.createFlag = false
 
   }
+
+
+
   async empList() {
     this.EmpList = []
     this.master.getemployeeList().subscribe((data: { [x: string]: any; data: any; }) => {
@@ -402,6 +405,8 @@ export class AddComoffComponent {
     this.masterSelected = this.AttendanceMasterList.every((item: any) => item.editable);
 
   }
+  
+
   createFlag: any = false
   listflag: any = true
   updateFlag: any = false
@@ -413,5 +418,12 @@ export class AddComoffComponent {
   }
 
 
-
 }
+
+
+
+
+
+
+
+

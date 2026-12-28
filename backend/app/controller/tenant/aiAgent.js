@@ -198,7 +198,11 @@ exports.saveConfig = hr("saveConfig", async (req, res) => {
     b.welcomeTemplateBody != null ||
     typeof b.autoSendWelcomeTemplate === "boolean";
   const hasSalesEmailPatch = b.salesNotifyEmail !== undefined;
-  if (hasWelcomePatch || hasSalesEmailPatch) {
+  const hasFollowUpPatch =
+    b.followUpSchedulerEnabled !== undefined ||
+    b.followUpTemplateName !== undefined ||
+    b.followUpTemplateLanguage !== undefined;
+  if (hasWelcomePatch || hasSalesEmailPatch || hasFollowUpPatch) {
     const nextMeta = { ...(settings.meta || {}) };
     if (hasWelcomePatch) {
       const current = getWelcomeTemplate(settings);
@@ -224,6 +228,27 @@ exports.saveConfig = hr("saveConfig", async (req, res) => {
     if (hasSalesEmailPatch) {
       const email = String(b.salesNotifyEmail || "").trim();
       nextMeta.salesNotifyEmail = email || null;
+    }
+    if (hasFollowUpPatch) {
+      // Follow-up scheduler opt-in (tenant level). Off unless explicitly true.
+      if (typeof b.followUpSchedulerEnabled === "boolean") {
+        nextMeta.followUpSchedulerEnabled = b.followUpSchedulerEnabled;
+      }
+      // Approved Meta template used when the 24h customer window is closed.
+      if (b.followUpTemplateName !== undefined || b.followUpTemplateLanguage !== undefined) {
+        const currentFu = nextMeta.followUpTemplate || {};
+        const name =
+          b.followUpTemplateName !== undefined
+            ? String(b.followUpTemplateName || "").trim()
+            : String(currentFu.name || "").trim();
+        const language =
+          b.followUpTemplateLanguage !== undefined
+            ? String(b.followUpTemplateLanguage || "").trim()
+            : String(currentFu.language || "").trim();
+        nextMeta.followUpTemplate = name
+          ? { name, language: language || "en_US", components: currentFu.components }
+          : null;
+      }
     }
     settingsPatch.meta = nextMeta;
   }
