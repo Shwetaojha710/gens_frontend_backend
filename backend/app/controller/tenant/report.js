@@ -9,6 +9,7 @@ const Document = require("../../models/documents");
 const DocumentType = require("../../models/documentType");
 const Shift = require("../../models/shift");
 const { writeAudit, toPlain } = require("../../helper/auditLog");
+const { recalcLeaveAfterJoiningDateChange } = require("../../helper/initialCasualLeave");
 const bill = require("../../models/bill");
 const bill_info = require("../../models/bill_info");
 const Basic = require("../../models/basic");
@@ -883,7 +884,24 @@ exports.updateEmployeeReportField = async (req, res) => {
       remarks: `Employee report field updated: ${field}`,
     });
 
-    return Helper.response(true, "Employee detail updated", { id: employee.id, field }, res, 200);
+    let leaveRecalculation = null;
+    if (field === "joiningDate") {
+      leaveRecalculation = await recalcLeaveAfterJoiningDateChange({
+        req,
+        employeeId: employee.id,
+        tenantId,
+        branchId: employee.branchId || branchId,
+        oldJoiningDate: oldEmp.joiningDate,
+      });
+    }
+
+    return Helper.response(
+      true,
+      "Employee detail updated",
+      leaveRecalculation ? { id: employee.id, field, leaveRecalculation } : { id: employee.id, field },
+      res,
+      200,
+    );
   } catch (error) {
     console.error("Employee report field update error:", error);
     return Helper.response(false, error?.message || "Unable to update employee detail", {}, res, 500);

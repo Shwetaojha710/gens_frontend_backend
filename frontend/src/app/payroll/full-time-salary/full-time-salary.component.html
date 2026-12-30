@@ -100,7 +100,7 @@
                   <td>
                     <input type="checkbox" [(ngModel)]="item.isSelected" (change)="isAllSelected()" />
                   </td>
-                  <th scope="row">{{ i + 1 }}</th>
+                  <th scope="row">{{ (currentPage - 1) * pageSize + i + 1 }}</th>
                   <td>
                     {{ item["empCode"] }}
                     {{ item["employeeName"] }}

@@ -213,6 +213,8 @@ export class DeductionTrackerComponent implements OnInit {
     if (!this.canLeave || this.busy) return;
     const leave = item.source;
     Swal.fire({
+      // render above this modal (its overlay is z-index 1080+; SweetAlert defaults to 1060)
+      customClass: { container: 'dt-swal-top' },
       title: status === 'approved' ? 'Approve leave?' : 'Reject leave?',
       html: `${leave.leaveType} · ${leave.fromDate} → ${leave.toDate} (${this.durationLabel(leave.duration)})${this.finalizedWarning()}`,
       icon: 'question',
@@ -240,6 +242,8 @@ export class DeductionTrackerComponent implements OnInit {
   regularizationAction(reg: any, status: 'approved' | 'rejected'): void {
     if (!this.canRegularize || this.busy || !reg?.id) return;
     Swal.fire({
+      // render above this modal (its overlay is z-index 1080+; SweetAlert defaults to 1060)
+      customClass: { container: 'dt-swal-top' },
       title: status === 'approved' ? 'Approve regularization?' : 'Reject regularization?',
       html:
         `Requested In <b>${this.timeOnly(reg.inTimeRequested) || '—'}</b> · Out <b>${this.timeOnly(reg.outTimeRequested) || '—'}</b>` +
@@ -287,6 +291,8 @@ export class DeductionTrackerComponent implements OnInit {
       this.notyf.open({ type: 'warning', message: 'Check-out is before check-in — treated as next day if it is an overnight shift.' } as any);
     }
     Swal.fire({
+      // render above this modal (its overlay is z-index 1080+; SweetAlert defaults to 1060)
+      customClass: { container: 'dt-swal-top' },
       title: 'Correct attendance?',
       html: `${e.date}: In <b>${e.checkIn}</b> · Out <b>${e.checkOut || '—'}</b>${this.finalizedWarning()}`,
       icon: 'question',

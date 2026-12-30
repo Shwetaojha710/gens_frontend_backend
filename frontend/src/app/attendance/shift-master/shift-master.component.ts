@@ -85,6 +85,32 @@ export class ShiftMasterComponent {
   }
 
   /** Match the column by weekday name. Array index mis-places Afternoon when a day is missing or unsorted. */
+  /** Copy one day's start/end time to all days, or to Monday–Friday only. */
+  applyTimingToAll(source: any, scope: 'all' | 'weekdays') {
+    const weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
+    let changed = 0;
+    const startTime = source.startTime;
+    const endTime = source.endTime;
+    (this.weekArr || []).forEach((row: any) => {
+      const isWeekday = weekdays.includes(String(row?.day_of_week || '').trim());
+      if (scope === 'weekdays' && !isWeekday) {
+        // Mon–Fri: Saturday / Sunday become empty (= week off)
+        row.startTime = '';
+        row.endTime = '';
+        return;
+      }
+      if (row === source) return;
+      row.startTime = startTime;
+      row.endTime = endTime;
+      changed++;
+    });
+    this.notyf.success(
+      scope === 'all'
+        ? `Timing copied to all days (${changed}). Clear a day to keep it as week off.`
+        : 'Timing copied to Monday–Friday. Saturday & Sunday cleared (week off).',
+    );
+  }
+
   shiftForDay(group: any, day: string) {
     return (group?.shifts || []).find(
       (s: any) => String(s?.day_of_week || '').trim() === day,
@@ -278,7 +304,15 @@ export class ShiftMasterComponent {
 
   }
   deleteshift(data: any) {
-    this.shiftService.deleteShift(data).subscribe({
+    // Crew row from the table = { shift, shifts: [day rows] } and has no own id → send the
+    // crew name + its day-row ids. A single day row still sends its id as before.
+    const payload = data?.id
+      ? { id: data.id }
+      : {
+          shift: data?.shift,
+          ids: (data?.shifts || []).map((s: any) => s?.id).filter(Boolean),
+        };
+    this.shiftService.deleteShift(payload).subscribe({
       next: (response: any) => {
         console.log('response', response);
         let message = response.message ? response.message : 'Data found Successfully';

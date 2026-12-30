@@ -1456,3 +1456,9 @@ html.dark-style .alv-seg__btn.is-active,
   color: #fff !important;
 }
 
+
+
+/* Deduction tracker (Salary List): its confirmation popups must sit above the tracker modal */
+.swal2-container.dt-swal-top {
+  z-index: 1100 !important;
+}

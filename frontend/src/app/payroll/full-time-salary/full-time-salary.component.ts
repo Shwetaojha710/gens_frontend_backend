@@ -174,7 +174,8 @@ export class FullTimeSalaryComponent {
 
 
   onPageSizeChange(size: number) {
-    this.pageSize = size;
+    this.pageSize = Number(size) || 10;
+    this.itemsPerPage = this.pageSize; // keep the pager (bound to itemsPerPage) in sync
     this.currentPage = 1;
     this.applyFilters();
   }
@@ -196,6 +197,11 @@ export class FullTimeSalaryComponent {
     }
 
     let data = [...this.SalaryArr];
+    // Keep the page inside the list (e.g. after Submit returns fewer rows, rows are generated
+    // and removed, or a search narrows the list) — otherwise "Showing 21 to 2 of 2" with no rows.
+    const lastPage = Math.max(1, Math.ceil(data.length / this.pageSize));
+    if (this.currentPage > lastPage) this.currentPage = lastPage;
+    if (this.currentPage < 1) this.currentPage = 1;
     // pagination
     const start = (this.currentPage - 1) * this.pageSize;
     const end = start + this.pageSize;
@@ -469,6 +475,7 @@ isAllAttendanceSelected() {
 
   generateExcel() {
     this.isLoading = true;
+    this.currentPage = 1;
     this.SalaryArr = []
     this.originalList = []
     // let newObj = Object.assign({}, this.obj)
@@ -841,6 +848,7 @@ isAllAttendanceSelected() {
     }
     this.newObj = {}
     this.isLoading = true;
+    this.currentPage = 1;
     this.SalaryArr = []
     this.originalList = []
     this.absentDaysArr = []

@@ -250,27 +250,63 @@ exports.updateShift = async (req, res) => {
 };
 
 exports.deleteShift = async (req, res) => {
-  const { id } = req.body;
+  // Accepts one day-row ({ id }) — unchanged — or a whole crew from the Shift Master table:
+  // { shift: "<name>" } and/or { ids: [...] }. The crew row has no own id (it groups 7 day-rows),
+  // which is why deleting it returned 400 before.
+  const { id, ids, shift } = req.body || {};
   const tenantId = req.users && req.users.tenantId;
+  const branchId = req.users && req.users.branchId;
 
-  if (!id || !tenantId) {
-    return Helper.response(false, "Shift ID and Tenant ID are required", [], res, 400);
+  const idList = Array.isArray(ids) ? ids.filter(Boolean) : [];
+  const shiftName = normalizeShiftName(shift);
+
+  if (!tenantId || (!id && !idList.length && !shiftName)) {
+    return Helper.response(false, "Shift ID (or shift name) and Tenant ID are required", [], res, 400);
+  }
+  if (!branchId) {
+    return Helper.response(false, "branchId is required!", {}, res, 200);
   }
 
-    const branchId = req.users && req.users.branchId;
-   if( !branchId) {
-      return Helper.response(false, "branchId is required!", {}, res, 200);
+  try {
+    // Single day-row (old behaviour)
+    if (id && !idList.length && !shiftName) {
+      const shiftToDelete = await Shift.findOne({ where: { id, tenantId, branchId } });
+      if (!shiftToDelete) {
+        return Helper.response(false, "Shift not found", [], res, 404);
+      }
+      await shiftToDelete.destroy();
+      return Helper.response(true, "Shift deleted successfully", [], res, 200);
     }
 
-  try {
-    const shiftToDelete = await Shift.findOne({ where: { id, tenantId, branchId } });
-
-    if (!shiftToDelete) {
+    // Whole crew
+    const where = { tenantId, branchId };
+    if (idList.length) where.id = { [Op.in]: idList };
+    else where.shift = shiftName;
+    const rows = await Shift.findAll({ where, attributes: ["id", "shift"], raw: true });
+    if (!rows.length) {
       return Helper.response(false, "Shift not found", [], res, 404);
     }
 
-    await shiftToDelete.destroy();
-    return Helper.response(true, "Shift deleted successfully", [], res, 200);
+    // Do not delete a shift that active employees still use (their attendance would lose its rules)
+    const names = [...new Set(rows.map((r) => normalizeShiftName(r.shift)).filter(Boolean))];
+    if (names.length) {
+      const empPersonal = require("../../models/empPersonal");
+      const inUse = await empPersonal.count({
+        where: { tenantId, branchId, status: "active", shift_id: { [Op.in]: names } },
+      });
+      if (inUse > 0) {
+        return Helper.response(
+          false,
+          `This shift is assigned to ${inUse} active employee(s). Move them to another shift first, then delete it.`,
+          { inUse },
+          res,
+          200,
+        );
+      }
+    }
+
+    const deleted = await Shift.destroy({ where: { tenantId, branchId, id: { [Op.in]: rows.map((r) => r.id) } } });
+    return Helper.response(true, "Shift deleted successfully", { deleted }, res, 200);
   } catch (error) {
     console.error("Error deleting shift:", error);
     return Helper.response(false, "Internal Server Error", [], res, 500);

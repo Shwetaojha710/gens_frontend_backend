@@ -17,7 +17,7 @@ const deduction = require("../../models/deductions");
 const document = require("../../models/documents");
 const bankAccnt = require("../../models/bankAccnt");
 const leave_balance = require("../../models/leaveBalance");
-const { assignInitialCasualLeave } = require("../../helper/initialCasualLeave");
+const { assignInitialCasualLeave, recalcLeaveAfterJoiningDateChange } = require("../../helper/initialCasualLeave");
 const Designation = require("../../models/designation");
 const Tenant = require("../../models/tenant");
 const Subscription = require("../../models/subscription");
@@ -1354,6 +1354,17 @@ exports.updateEmp = async (req, res) => {
     const wasPending = String(existingEmp.emp_status || "").toLowerCase() === "pending";
     const newEmp = toPlain(existingEmp);
     await existingEmp.update(updateData);
+    // Joining date changed → re-apply the CL credit rule to open (not yet paid) months only.
+    let leaveRecalculation = null;
+    if (joiningDate !== undefined) {
+      leaveRecalculation = await recalcLeaveAfterJoiningDateChange({
+        req,
+        employeeId: existingEmp.id,
+        tenantId,
+        branchId: existingEmp.branchId || branchId,
+        oldJoiningDate: oldEmp.joiningDate,
+      });
+    }
     const becameApproved =
       isPendingAction &&
       wasPending &&
@@ -1392,6 +1403,9 @@ exports.updateEmp = async (req, res) => {
       });
     }
 
+    if (leaveRecalculation && existingEmp.dataValues) {
+      existingEmp.dataValues.leaveRecalculation = leaveRecalculation;
+    }
     return Helper.response(
       true,
       "Employee updated successfully",

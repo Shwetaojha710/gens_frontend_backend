@@ -82,6 +82,8 @@ export class EmployeePortalAttendanceComponent implements OnInit, OnDestroy {
   loading = false;
   rows: Record<string, unknown>[] = [];
   summary: Record<string, unknown> | null = null;
+  /** Card / donut counts calculated by the backend (get-monthly-attendance → statusCounts). */
+  statusCounts: Record<string, any> | null = null;
   profile: Record<string, unknown> | null = null;
   photoFailed = false;
   searchQuery = '';
@@ -283,6 +285,18 @@ export class EmployeePortalAttendanceComponent implements OnInit, OnDestroy {
     weekOff: number;
     leave: number;
   } {
+    // Backend count (preferred). The local count below is only a fallback for an older API.
+    const c = this.statusCounts;
+    if (c && typeof c['total'] === 'number') {
+      return {
+        total: c['total'],
+        onTime: Number(c['present'] || 0),
+        late: Number(c['late'] || 0),
+        absent: Number(c['absent'] || 0),
+        weekOff: Number(c['weekOff'] || 0),
+        leave: Number(c['leave'] || 0),
+      };
+    }
     const acc = {
       onTime: 0,
       late: 0,
@@ -470,9 +484,11 @@ export class EmployeePortalAttendanceComponent implements OnInit, OnDestroy {
         const r = raw as {
           AttendanceList?: { data?: Record<string, unknown>[] }[];
           summary?: Record<string, unknown>;
+          statusCounts?: Record<string, any>;
         };
         this.rows = r.AttendanceList?.[0]?.data || [];
         this.summary = r.summary || null;
+        this.statusCounts = r.statusCounts || null;
         this.searchQuery = '';
         this.statusFilter = null;
         this.buildCharts();
@@ -481,6 +497,7 @@ export class EmployeePortalAttendanceComponent implements OnInit, OnDestroy {
         this.loading = false;
         this.rows = [];
         this.summary = null;
+        this.statusCounts = null;
         this.donutOptions = {};
         this.hoursChartOptions = {};
         this.notyf.error(err.message || 'Could not load attendance.');

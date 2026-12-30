@@ -41,6 +41,7 @@
                     <th scope="col">Day</th>
                     <th scope="col">Start Time</th>
                     <th scope="col">End Time</th>
+                    <th scope="col">Copy</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -52,6 +53,19 @@
                     </td>
                     <td>
                       <input class="form-control" type="time" [(ngModel)]="item['endTime']" />
+                    </td>
+                    <td class="text-nowrap">
+                      <!-- Copy this day's timing to the other days -->
+                      <button type="button" class="btn btn-xs btn-outline-primary me-1"
+                        [disabled]="!item['startTime'] && !item['endTime']"
+                        (click)="applyTimingToAll(item, 'all')" title="Copy this timing to all 7 days">
+                        Apply to all
+                      </button>
+                      <button type="button" class="btn btn-xs btn-outline-secondary"
+                        [disabled]="!item['startTime'] && !item['endTime']"
+                        (click)="applyTimingToAll(item, 'weekdays')" title="Copy to Monday–Friday and clear Saturday/Sunday (week off)">
+                        Mon–Fri
+                      </button>
                     </td>
                   </tr>
                 </tbody>

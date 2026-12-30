@@ -769,6 +769,58 @@ exports.upcomingLeave = async (req, res) => {
   }
 };
 
+/**
+ * Day-status buckets for the Employee Portal cards + donut (one bucket per day).
+ * Order: Week Off → Holiday → Leave → Absent → Half day → Late → On Time.
+ * Present = on time + half day; Weekly Off card = week off + holiday.
+ */
+const attendanceStatusCategory = (status) => {
+  const s = String(status || "").toLowerCase();
+  if (s.includes("week off")) return "weekOff";
+  if (s.includes("gazetted") || s.includes("holiday")) return "holiday";
+  if (
+    s.includes("leave - first half") ||
+    s.includes("leave - second half") ||
+    s.includes("leave - full day") ||
+    s.includes("on leave") ||
+    s.startsWith("leave") ||
+    s.includes("first half") ||
+    s.includes("second half")
+  ) {
+    return "leave";
+  }
+  if (s.includes("absent")) return "absent";
+  if (s.includes("half day")) return "halfDay";
+  if (s.includes("late")) return "late";
+  if (s.includes("on time") || s === "present") return "onTime";
+  return "other";
+};
+
+const buildAttendanceStatusCounts = (days) => {
+  const acc = { onTime: 0, late: 0, absent: 0, weekOff: 0, holiday: 0, leave: 0, halfDay: 0, other: 0 };
+  for (const d of days || []) acc[attendanceStatusCategory(d?.status)]++;
+  const total = (days || []).length;
+  const pct = (n) => (total ? Math.round((n / total) * 1000) / 10 : 0);
+  const present = acc.onTime + acc.halfDay;
+  const weekOff = acc.weekOff + acc.holiday;
+  return {
+    total,
+    present,
+    late: acc.late,
+    absent: acc.absent,
+    leave: acc.leave,
+    weekOff,
+    breakdown: acc, // raw buckets (holiday / halfDay are folded into the cards above)
+    percent: {
+      present: pct(present),
+      absent: pct(acc.absent),
+      late: pct(acc.late),
+      leave: pct(acc.leave),
+      weekOff: pct(weekOff),
+    },
+  };
+};
+
 exports.getAttendance = async (req, res) => {
   const { month, year } = req.body;
   const tenantId = req.users?.tenantId;
@@ -1273,6 +1325,8 @@ exports.getAttendance = async (req, res) => {
         AttendanceList: finalResult,
         summary,
         latePayrollPreview,
+        // Portal KPI cards + Monthly Summary donut (counted here, not in the browser)
+        statusCounts: buildAttendanceStatusCounts(data),
       },
       res,
       200,

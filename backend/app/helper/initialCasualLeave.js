@@ -167,8 +167,188 @@ async function assignInitialCasualLeave({ employeeId, tenantId, branchId, create
   });
 }
 
+function parseJoiningDay(value) {
+  if (!value) return null;
+  const strict = moment(value, ["YYYY-MM-DD", "DD/MM/YYYY", moment.ISO_8601], true);
+  const parsed = strict.isValid() ? strict : moment(value);
+  return parsed.isValid() ? parsed.startOf("day") : null;
+}
+
+/** Credits the system could have stored for this month with this joining date (same rules as above). */
+function storedCreditCandidates(joiningDate, year, month, settings) {
+  const credit = casualLeaveCreditForMonth(joiningDate, year, month, settings);
+  // assignInitialCasualLeave falls back to fullCredit, salary generation to postProbationCredit.
+  return credit == null ? [settings.fullCredit, settings.postProbationCredit] : [credit];
+}
+
+const sameCredit = (a, b) => Math.abs(Number(a) - Number(b)) < 0.05;
+
+/**
+ * After a joining-date change, re-apply the Casual Leave credit rule to the
+ * employee's existing CL balance rows. Nothing else is touched:
+ * - no rows are created or deleted (no duplicate allocation)
+ * - months whose salary is already generated (a bill exists) are left as they are
+ * - a row is changed only when its totalAssigned is exactly what the OLD joining
+ *   date gave, so manually assigned balances are never overwritten
+ * - a row is skipped when the lower credit would make the remaining balance negative
+ * - only totalAssigned, remainingLeaves (same difference) and updatedBy change
+ * All row updates run in one transaction; on error nothing is saved.
+ * Running it again with the same dates changes nothing.
+ */
+async function recalculateCasualLeaveForJoiningDate({
+  employeeId,
+  tenantId,
+  branchId,
+  oldJoiningDate,
+  newJoiningDate,
+  updatedBy,
+}) {
+  const oldDay = parseJoiningDay(oldJoiningDate);
+  const newDay = parseJoiningDay(newJoiningDate);
+  const summary = {
+    changed: false,
+    oldJoiningDate: oldDay ? oldDay.format("YYYY-MM-DD") : null,
+    newJoiningDate: newDay ? newDay.format("YYYY-MM-DD") : null,
+    updated: [],
+    skipped: [],
+  };
+  if (!employeeId || !tenantId || !newDay) return summary;
+  if (oldDay && oldDay.isSame(newDay, "day")) return summary;
+
+  const bill = require("../models/bill");
+  const types = await leaveMaster.findAll({ where: { tenantId }, attributes: ["id", "leaveName", "leaveCode"], raw: true });
+  const casualTypeIds = types.filter(isCasualLeave).map((type) => type.id);
+  if (!casualTypeIds.length) return summary;
+
+  const bills = await bill.findAll({
+    where: { tenantId, employeeId },
+    attributes: ["year", "month"],
+    raw: true,
+  });
+  const lockedMonths = new Set(bills.map((b) => `${Number(b.year)}-${Number(b.month)}`));
+
+  const settingsCache = {};
+  const settingsFor = async (rowBranchId) => {
+    const key = String(rowBranchId || branchId || "");
+    if (!settingsCache[key]) settingsCache[key] = await loadLeaveCreditSettings(tenantId, rowBranchId || branchId);
+    return settingsCache[key];
+  };
+
+  const t = await leaveBalance.sequelize.transaction();
+  try {
+    const rows = await leaveBalance.findAll({
+      where: { employeeId, tenantId, leaveTypeId: { [Op.in]: casualTypeIds } },
+      order: [["year", "ASC"], ["month", "ASC"]],
+      transaction: t,
+      lock: t.LOCK.UPDATE,
+    });
+
+    for (const row of rows) {
+      const year = Number(row.year);
+      const month = Number(row.month);
+      const label = { id: row.id, year, month };
+      if (!year || !month) {
+        summary.skipped.push({ ...label, reason: "Month not set on balance row" });
+        continue;
+      }
+      if (lockedMonths.has(`${year}-${month}`)) {
+        summary.skipped.push({ ...label, reason: "Salary already generated for this month" });
+        continue;
+      }
+
+      const settings = await settingsFor(row.branchId);
+      const stored = Number(row.totalAssigned || 0);
+      const oldCandidates = storedCreditCandidates(oldDay ? oldDay.format("YYYY-MM-DD") : null, year, month, settings);
+      if (!oldCandidates.some((c) => sameCredit(c, stored))) {
+        summary.skipped.push({ ...label, reason: "Balance was assigned manually or with different settings" });
+        continue;
+      }
+
+      const newCredit = casualLeaveCreditForMonth(newDay.format("YYYY-MM-DD"), year, month, settings);
+      if (newCredit == null || sameCredit(newCredit, stored)) continue;
+
+      const oldRemaining = Number(row.remainingLeaves || 0);
+      const newRemaining = Number((oldRemaining + (newCredit - stored)).toFixed(1));
+      if (newRemaining < 0) {
+        summary.skipped.push({ ...label, reason: "Leave already used is more than the new credit" });
+        continue;
+      }
+
+      await leaveBalance.update(
+        {
+          totalAssigned: Number(newCredit).toFixed(1),
+          remainingLeaves: newRemaining.toFixed(1),
+          updatedBy: updatedBy || null,
+        },
+        { where: { id: row.id }, transaction: t },
+      );
+      summary.updated.push({
+        ...label,
+        leaveTypeId: row.leaveTypeId,
+        oldCredit: stored,
+        newCredit: Number(newCredit),
+        oldRemaining,
+        newRemaining,
+      });
+    }
+
+    await t.commit();
+  } catch (error) {
+    await t.rollback();
+    throw error;
+  }
+  summary.changed = summary.updated.length > 0;
+  return summary;
+}
+
+/**
+ * Called after an employee save. Never throws: a leave recalculation problem must
+ * not fail the profile update. Writes one audit row when balances changed.
+ * Returns the summary, or null when the joining date did not change.
+ */
+async function recalcLeaveAfterJoiningDateChange({ req, employeeId, tenantId, branchId, oldJoiningDate }) {
+  try {
+    const fresh = await empPersonal.findOne({
+      where: { id: employeeId, tenantId },
+      attributes: ["joiningDate", "branchId"],
+      raw: true,
+    });
+    if (!fresh) return null;
+    const oldDay = parseJoiningDay(oldJoiningDate);
+    const newDay = parseJoiningDay(fresh.joiningDate);
+    if (!newDay || (oldDay && oldDay.isSame(newDay, "day"))) return null;
+
+    const summary = await recalculateCasualLeaveForJoiningDate({
+      employeeId,
+      tenantId,
+      branchId: fresh.branchId || branchId,
+      oldJoiningDate,
+      newJoiningDate: fresh.joiningDate,
+      updatedBy: req?.users?.id,
+    });
+    if (summary.changed) {
+      const { writeAudit } = require("./auditLog");
+      await writeAudit({
+        req,
+        actionType: "LEAVE_BALANCE_JOINING_RECALC",
+        referenceId: employeeId,
+        employeeId,
+        oldValue: { joiningDate: summary.oldJoiningDate, rows: summary.updated.map((r) => ({ id: r.id, year: r.year, month: r.month, totalAssigned: r.oldCredit, remainingLeaves: r.oldRemaining })) },
+        newValue: { joiningDate: summary.newJoiningDate, rows: summary.updated.map((r) => ({ id: r.id, year: r.year, month: r.month, totalAssigned: r.newCredit, remainingLeaves: r.newRemaining })) },
+        remarks: `CL balance recalculated after joining date change (${summary.updated.length} month(s))`,
+      });
+    }
+    return summary;
+  } catch (error) {
+    console.error("Joining-date leave recalculation failed:", error?.message || error);
+    return { changed: false, error: "Leave balance could not be recalculated" };
+  }
+}
+
 module.exports = {
   assignInitialCasualLeave,
+  recalculateCasualLeaveForJoiningDate,
+  recalcLeaveAfterJoiningDateChange,
   casualLeaveCreditForMonth,
   loadLeaveCreditSettings,
   normalizeLeaveCreditSettings,
