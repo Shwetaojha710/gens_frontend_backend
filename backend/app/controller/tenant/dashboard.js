@@ -786,7 +786,7 @@ const mapLeaves = async (leaves, leaveMasterList, tenantId, branchId) => {
   const employees = employeeIds.length
     ? await empPersonal.findAll({
         where: { id: employeeIds, tenantId, branchId },
-        attributes: ["id", "firstName", "lastName", "empCode","email","mobile","designationId"],
+        attributes: ["id", "firstName", "lastName", "empCode","email","mobile","designationId","gender","profileImage"],
         raw: true,
       })
     : [];
@@ -808,6 +808,10 @@ const mapLeaves = async (leaves, leaveMasterList, tenantId, branchId) => {
     mobile: employeeMap[item.employeeId]?.mobile || null,
     type: leaveMap[item.leaveTypeId] || "N/A",
     designation: designationMap[employeeMap[item.employeeId]?.designationId] || "N/A",
+    gender: employeeMap[item.employeeId]?.gender || null,
+    profileImage: employeeMap[item.employeeId]?.profileImage
+      ? `${process.env.IMG_BASE_URL}/${employeeMap[item.employeeId].profileImage}`
+      : null,
   }));
 };
 

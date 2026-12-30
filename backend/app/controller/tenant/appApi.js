@@ -6658,7 +6658,10 @@ exports.getPendingApproverRequests = async (req, res) => {
       return Helper.response(false, "branchId is required!", {}, res, 200);
     }
 
-    const whereCondition = { status: status };
+    // status can be one value ("pending") or a list (["pending", "approved"]).
+    const whereCondition = {
+      status: Array.isArray(status) ? { [Op.in]: status.filter(Boolean) } : status,
+    };
 
     if (emp_id && emp_id !== "All") {
       whereCondition.employeeId = emp_id;

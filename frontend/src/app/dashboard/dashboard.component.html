@@ -406,7 +406,11 @@
 
                   <td>
                     <div class="employee">
-                      <img src="assets/img/avatars/1.png" alt="" />
+                      <img
+                        [src]="getEmployeeAvatar(item)"
+                        [alt]="item.name"
+                        (error)="onImageError($event, item, 'profileImage')"
+                      />
                       <div>
                         <strong>{{ item.name || '—' }}</strong>
                         <small>{{ item.designation || '—' }}</small>

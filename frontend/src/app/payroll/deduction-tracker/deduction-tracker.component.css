@@ -233,3 +233,54 @@
 :host-context([data-bs-theme='dark']) .dt-summary b {
   color: #f1f5f9;
 }
+
+/* Leave balance strip */
+.dt-lb {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border: 1px solid #e3e8ef;
+  border-radius: 10px;
+  background: #f8fafc;
+}
+.dt-lb__title {
+  font-size: 12px;
+  font-weight: 600;
+  color: #475569;
+  margin-bottom: 8px;
+}
+.dt-lb__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.dt-lb__item {
+  flex: 1 1 220px;
+  background: #fff;
+  border: 1px solid #e3e8ef;
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+.dt-lb__name {
+  font-size: 13px;
+  font-weight: 600;
+  color: #1e293b;
+  margin-bottom: 4px;
+}
+.dt-lb__nums {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-size: 12px;
+  color: #64748b;
+}
+.dt-lb__nums b { color: #1e293b; }
+.dt-lb__pending b { color: #b45309; }
+.dt-lb__avail b { color: #15803d; }
+:host-context(html.dark) .dt-lb,
+:host-context([data-bs-theme='dark']) .dt-lb { background: #1f2937; border-color: #374151; }
+:host-context(html.dark) .dt-lb__item,
+:host-context([data-bs-theme='dark']) .dt-lb__item { background: #111827; border-color: #374151; }
+:host-context(html.dark) .dt-lb__name,
+:host-context(html.dark) .dt-lb__nums b,
+:host-context([data-bs-theme='dark']) .dt-lb__name,
+:host-context([data-bs-theme='dark']) .dt-lb__nums b { color: #e5e7eb; }

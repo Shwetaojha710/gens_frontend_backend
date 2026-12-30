@@ -129,6 +129,17 @@ export class DeductionTrackerComponent implements OnInit {
     return Number(this.data?.summary?.dateWiseTotal || 0);
   }
 
+  /** Total of the rows shown in the table (follows the category filter). */
+  get visibleTotal(): number {
+    return Math.round(this.items.reduce((sum: number, i: any) => sum + Number(i?.amount || 0), 0) * 100) / 100;
+  }
+
+  /** Label of the active category chip, for the table footer. */
+  get filterLabel(): string {
+    const cat = (this.data?.categories || []).find((c: any) => c.key === this.categoryFilter);
+    return cat?.label || 'selected category';
+  }
+
   get grandTotal(): number {
     return Math.round((this.dateWiseTotal + this.rowPenalty) * 100) / 100;
   }

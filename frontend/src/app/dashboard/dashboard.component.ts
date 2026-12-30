@@ -547,14 +547,22 @@ export class DashboardComponent {
     // Remember the broken URL so the [src] binding doesn't request it again on every re-render
     if (data?.profileImage) this.failedImageUrls.add(String(data.profileImage));
     const img = event.target as HTMLImageElement;
-    img.src = data?.gender === 'Male' ? 'assets/img/avatars/5.png' : 'assets/img/avatars/4.png';
+    img.src = this.genderAvatar(data?.gender);
+  }
+
+  /** Default avatar by gender: male / female / neutral when gender is not set. */
+  genderAvatar(gender: any): string {
+    const g = String(gender || '').trim().toLowerCase();
+    if (g === 'male') return 'assets/img/avatars/5.png';
+    if (g === 'female') return 'assets/img/avatars/4.png';
+    return 'assets/img/avatars/1.png';
   }
 
   /** Image URLs that failed to load once — fallback avatar is used for them afterwards. */
   private failedImageUrls = new Set<string>();
 
   getEmployeeAvatar(item: any): string {
-    const fallback = item?.gender === 'Male' ? 'assets/img/avatars/5.png' : 'assets/img/avatars/4.png';
+    const fallback = this.genderAvatar(item?.gender);
     const url = item?.profileImage;
     if (!url || this.failedImageUrls.has(String(url))) return fallback;
     return url;

@@ -696,7 +696,7 @@ isAllAttendanceSelected() {
       emp_id: empId,
       startDate,
       endDate,
-      status: 'pending'   // backend default bhi pending hai; 'All' abhi kaam nahi karega
+      status: ['pending', 'approved']   // approved requests bhi dikhte hain (sirf pending par action)
     };
 
     this.master.getRegularizeList(payload).subscribe({
@@ -705,9 +705,17 @@ isAllAttendanceSelected() {
         const status = this.statusService.handleResponseStatus(response.status, message);
 
         if (status === true) {
-          this.regularizationList = response.data || [];   // ✅ direct array
+          // Pending first, then approved; each by date
+          this.regularizationList = (response.data || []).slice().sort((a: any, b: any) => {
+            const pa = String(a?.status).toLowerCase() === 'pending' ? 0 : 1;
+            const pb = String(b?.status).toLowerCase() === 'pending' ? 0 : 1;
+            if (pa !== pb) return pa - pb;
+            return String(b?.attendanceDate || '').localeCompare(String(a?.attendanceDate || ''));
+          });
         } else if (status === 'expired') {
           this.router.navigate(['login']);
+        } else if (String(response?.message || '').toLowerCase() === 'no data found') {
+          this.regularizationList = [];
         } else {
           this.regularizationList = [];
           this.notyf.error(message);

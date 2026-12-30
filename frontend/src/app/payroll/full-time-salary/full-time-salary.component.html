@@ -756,7 +756,11 @@
         <td>{{ item.inTimeRequested }}</td>
         <td>{{ item.outTimeRequested }}</td>
         <td>{{ item.reason }}</td>
-        <td>{{ item.status }}</td>
+        <td>
+          <span class="badge"
+            [class.bg-label-success]="item.status == 'approved'"
+            [class.bg-label-warning]="item.status == 'pending'">{{ item.status }}</span>
+        </td>
         <td>{{ item.createdAt | date:'dd-MM-yyyy hh:mm a' }}</td>
         <td>
           <button *ngIf="item.status == 'pending'" type="button"
@@ -770,6 +774,7 @@
             (click)="approveRegularization(item, 'rejected')">
             <i class="fa-solid fa-xmark"></i>
           </button>
+          <span *ngIf="item.status != 'pending'" class="text-muted small">—</span>
         </td>
       </tr>
       <tr *ngIf="regularizationList.length === 0">

@@ -7730,6 +7730,60 @@ exports.salaryDeductionBreakdown = async (req, res) => {
       .filter((c) => c.count > 0);
     const dateWiseTotal = Math.round(items.reduce((s, r) => s + r.amount, 0) * 100) / 100;
 
+    // Leave balance of this month per leave type (read-only):
+    // opening = carry forward + credit of the month; used/pending = leave days inside this month.
+    const balanceRows = await leave_balance.findAll({
+      where: { tenantId, employeeId, month: Number(month), year: Number(year) },
+      raw: true,
+    });
+    const balanceTypeIds = [...new Set(balanceRows.map((b) => b.leaveTypeId).filter(Boolean))]
+      .filter((id) => !leaveTypeName[id]);
+    if (balanceTypeIds.length) {
+      const extraTypes = await leaveMaster.findAll({ where: { id: { [Op.in]: balanceTypeIds } }, raw: true });
+      extraTypes.forEach((l) => { leaveTypeName[l.id] = l.leaveName; });
+    }
+    const monthLeaveDays = (l) => {
+      const from = moment(l.fromDate).startOf("day");
+      const to = moment(l.toDate).startOf("day");
+      const insideMonth = from.format("YYYY-MM-DD") >= monthStartStr && to.format("YYYY-MM-DD") <= monthEndStr;
+      if (insideMonth && l.days != null && l.days !== "") return Number(l.days) || 0;
+      const dt = String(l.duration_type || "full").toLowerCase();
+      const unit = dt.includes("half") ? 0.5 : dt === "short_leave" ? 0 : 1;
+      let count = 0;
+      for (const d = from.clone(); d.isSameOrBefore(to); d.add(1, "day")) {
+        const key = d.format("YYYY-MM-DD");
+        if (key >= monthStartStr && key <= monthEndStr) count += unit;
+      }
+      return count;
+    };
+    const usageByType = {};
+    leaveRows.forEach((l) => {
+      if (!l.leaveTypeId) return;
+      const st = String(l.status || "").toLowerCase();
+      const u = (usageByType[l.leaveTypeId] = usageByType[l.leaveTypeId] || { approved: 0, pending: 0 });
+      if (st === "approved") u.approved += monthLeaveDays(l);
+      else if (st === "pending" || st === "recommended" || st === "escalate") u.pending += monthLeaveDays(l);
+    });
+    const round1 = (n) => Math.round(Number(n || 0) * 10) / 10;
+    const leaveBalances = [...new Set([...balanceRows.map((b) => b.leaveTypeId), ...Object.keys(usageByType)])]
+      .filter(Boolean)
+      .map((typeId) => {
+        const b = balanceRows.find((r) => r.leaveTypeId === typeId) || null;
+        const u = usageByType[typeId] || { approved: 0, pending: 0 };
+        const opening = b ? round1(Number(b.carryForwarded || 0) + Number(b.totalAssigned || 0)) : null;
+        return {
+          leaveTypeId: typeId,
+          leaveType: leaveTypeName[typeId] || "Leave",
+          carryForwarded: b ? round1(b.carryForwarded) : null,
+          credit: b ? round1(b.totalAssigned) : null,
+          opening,
+          approvedThisMonth: round1(u.approved),
+          pendingThisMonth: round1(u.pending),
+          available: opening == null ? null : Math.max(0, round1(opening - u.approved)),
+        };
+      })
+      .sort((x, y) => String(x.leaveType).localeCompare(String(y.leaveType)));
+
     // Paid leaves (approved, not deducted) — shown for completeness, amount 0
     const deductedDates = new Set(items.map((i) => i.date));
     const paidLeaves = Object.entries(leaveByDate)
@@ -7789,6 +7843,7 @@ exports.salaryDeductionBreakdown = async (req, res) => {
         otherComponents: savedOther,
         employerComponents: savedComponents.filter((c) => c.isEmployer),
         paidLeaves,
+        leaveBalances,
         regularizations: regRows.map((r) => ({
           id: r.id,
           date: String(r.attendanceDate).slice(0, 10),

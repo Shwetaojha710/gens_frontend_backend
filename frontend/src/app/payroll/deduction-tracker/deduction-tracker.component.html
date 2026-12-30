@@ -41,6 +41,23 @@
         <div class="dt-summary__total"><span>Total deduction</span><b>₹{{ grandTotal }}</b></div>
       </div>
 
+      <!-- Leave balance of this month -->
+      <div class="dt-lb" *ngIf="(data.leaveBalances || []).length">
+        <div class="dt-lb__title"><i class="fas fa-umbrella-beach me-1"></i> Leave balance ({{ month }}/{{ year }})</div>
+        <div class="dt-lb__list">
+          <div class="dt-lb__item" *ngFor="let b of data.leaveBalances"
+            [title]="'Carry forward ' + (b.carryForwarded ?? '—') + ' + credit ' + (b.credit ?? '—') + ' = opening ' + (b.opening ?? '—')">
+            <div class="dt-lb__name">{{ b.leaveType }}</div>
+            <div class="dt-lb__nums">
+              <span>Opening <b>{{ b.opening ?? '—' }}</b></span>
+              <span>Used <b>{{ b.approvedThisMonth }}</b></span>
+              <span *ngIf="b.pendingThisMonth > 0" class="dt-lb__pending">Pending <b>{{ b.pendingThisMonth }}</b></span>
+              <span class="dt-lb__avail">Available <b>{{ b.available ?? '—' }}</b></span>
+            </div>
+          </div>
+        </div>
+      </div>
+
       <!-- Category totals (click to filter) -->
       <div class="dt-cats">
         <button type="button" class="dt-cat" [class.is-active]="categoryFilter === null" (click)="setFilter(null)">
@@ -157,8 +174,14 @@
           </tbody>
           <tfoot *ngIf="items.length">
             <tr>
-              <th colspan="4" class="text-end">Date-wise total</th>
-              <th class="text-end">₹{{ dateWiseTotal }}</th>
+              <th colspan="4" class="text-end">
+                <ng-container *ngIf="!categoryFilter">Date-wise total</ng-container>
+                <ng-container *ngIf="categoryFilter">
+                  Total · {{ filterLabel }}
+                  <small class="text-muted fw-normal d-block">All dates ₹{{ dateWiseTotal }}</small>
+                </ng-container>
+              </th>
+              <th class="text-end">₹{{ visibleTotal }}</th>
               <th colspan="2"></th>
             </tr>
           </tfoot>
